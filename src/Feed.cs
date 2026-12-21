@@ -19,6 +19,7 @@ namespace Pack
         public bool camo, bundled;
         public long size;
         [ScriptIgnore] public string Release;
+        [ScriptIgnore] public bool Discovered;
         [ScriptIgnore] public bool IsObject => group == "3D-объекты";
         public string Label => title + " " + version;
     }
@@ -46,7 +47,9 @@ namespace Pack
                 var json = new JavaScriptSerializer { RecursionLimit = 12 };
                 var result = json.Deserialize<Catalog>(Encoding.UTF8.GetString(buffer.ToArray()));
                 if (result?.items == null || result.schema != 1 || result.items.Length == 0 ||
-                    !Regex.IsMatch(result.tag ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+                    !Regex.IsMatch(result.tag ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") ||
+                    !Version.TryParse(result.tag.Substring(1), out var releaseVersion) ||
+                    !Regex.IsMatch(result.game ?? "", @"\A[0-9]+(?:\.[0-9]+){3}\z"))
                     throw new InvalidDataException("Формат каталога не поддерживается.");
                 foreach (var item in result.items) {
                     if (string.IsNullOrEmpty(item?.id)) throw new InvalidDataException("Нет ID пакета.");
@@ -61,8 +64,31 @@ namespace Pack
             using (var input = Resource("catalog.json")) return Read(input);
         }
 
-        // A patch needs the complete compatible set, even when individual versions haven't changed.
-        // Authorize by the embedded IDs and filenames, never by flags or paths supplied by the feed.
+        // Only the owner's curated release catalog can introduce packages. Never enumerate
+        // arbitrary release attachments, local work folders or URLs provided by a manifest.
+        static readonly Regex Excluded = new Regex(
+            @"inform(er|ator)|antisfac|arti(llery)?camera|enemytracker|onslaughtassist|spotchance|cleantanks|sealglow|solotraining|информатор|арткамера",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
+            && value.Length <= limit && !value.Any(char.IsControl) && !Regex.IsMatch(value, @"[\u202A-\u202E\u2066-\u2069]");
+        static bool Discoverable(Item row)
+        {
+            if (!Regex.IsMatch(row.id, @"\A(?:sergey\.)?(?:enchantress(?:ii)?|duppel)\.[a-zA-Z0-9][a-zA-Z0-9_.-]{0,110}\z",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) || row.id.Contains("..") ||
+                !Regex.IsMatch(row.key ?? "", row.camo ? @"\A[A-Za-z][A-Za-z0-9_]{0,78}\z" :
+                        @"\A(?:__)?Enchantress(?:II)?_[A-Za-z][A-Za-z0-9_]{0,78}\z") ||
+                !Caption(row.title, 80) || !Caption(row.description, 360) || !Caption(row.group, 48) ||
+                row.camo != (row.group == "Камуфляжи") ||
+                (!row.camo && row.key.StartsWith("__EnchantressII_Camouflage_", StringComparison.OrdinalIgnoreCase)))
+                return false;
+            string identity = Regex.Replace(row.id + " " + row.key + " " + row.title, @"[\W_]", "");
+            if (Excluded.IsMatch(identity)) return false;
+            string preview = row.camo ? "previews/" + row.key + ".png" : "";
+            if (!string.IsNullOrEmpty(row.preview) && row.preview != preview) return false;
+            row.preview = preview;
+            return true;
+        }
+
         public List<Item> Resolve(Catalog newer, string client)
         {
             if (newer.repo != repo) throw new InvalidDataException("Неизвестный источник модов.");
@@ -71,19 +97,32 @@ namespace Pack
                 throw new InvalidDataException("Пока нет сборки для WoT EU " + client + ".");
             var approved = items.ToDictionary(i => i.id);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var keys = new HashSet<string>(items.Select(i => i.key), StringComparer.OrdinalIgnoreCase);
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var result = new List<Item>();
             foreach (var row in newer.items)
             {
                 if (!seen.Add(row.id)) throw new InvalidDataException("Повторяющийся ID пакета.");
-                if (!approved.TryGetValue(row.id, out var old)) continue;
-                string prefix = old.file.Substring(0, old.file.Length - old.version.Length - ".wotmod".Length);
-                if (row.camo != old.camo || row.key != old.key ||
+                bool known = approved.TryGetValue(row.id, out var old);
+                if (!known && !Discoverable(row)) continue;
+                string prefix = known ? old.file.Substring(0, old.file.Length - old.version.Length - ".wotmod".Length) :
+                    (row.camo ? "__EnchantressII_Camouflage_" : "") + row.key + "_";
+                if ((known && (row.camo != old.camo || row.key != old.key)) ||
+                    (!known && !keys.Add(row.key)) || !files.Add(row.file) ||
                     !Regex.IsMatch(row.version ?? "", @"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z") ||
                     !Version.TryParse(row.version, out var version) ||
-                    row.file != prefix + row.version + ".wotmod" ||
+                    (row.camo && version.Build < 0) || row.file != prefix + row.version + ".wotmod" ||
                     row.size <= 0 || row.size >= 2147483648L ||
                     !Regex.IsMatch(row.sha256 ?? "", @"\A[0-9a-f]{64}\z"))
-                    throw new InvalidDataException("Некорректная запись в каталоге для " + old.title);
+                    throw new InvalidDataException("Некорректная запись в каталоге для " + (old?.title ?? row.title));
+                if (!known)
+                {
+                    if (new Version(newer.tag.Substring(1)) < new Version(tag.Substring(1))) continue;
+                    row.bundled = false;
+                    row.Discovered = true;
+                    result.Add(row);
+                    continue;
+                }
                 var previous = new Version(old.version);
                 if (version < previous)
                     throw new InvalidDataException("В каталоге устаревшая версия — " + old.title);
@@ -101,7 +140,7 @@ namespace Pack
         }
 
         public List<Item> Updates(Catalog newer) => Resolve(newer, game)
-            .Where(i => i.version != items.First(b => b.id == i.id).version).ToList();
+            .Where(i => i.Discovered || i.version != items.First(b => b.id == i.id).version).ToList();
     }
 
     internal sealed class Feed
@@ -154,7 +193,7 @@ namespace Pack
             throw new IOException("Слишком много перенаправлений.");
         }
 
-        Catalog Latest(CancellationToken token)
+        internal Catalog Latest(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Catalog result = null;

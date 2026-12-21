@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 namespace Pack
 {
     // The profile is a receipt for one EU installation. It contains no executable paths,
-    // URLs, or package filenames. Resolve each ID against the built-in allowlist on every run.
+    // URLs, or package filenames. Only Feed.Sync supplies installable packages.
     internal sealed class AutoUpdate
     {
         sealed class Profile
@@ -92,16 +92,17 @@ namespace Pack
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
 
-        public void Enable(string root)
+        public void Enable(string root, IEnumerable<Item> known = null)
         {
             root = Client(root);
             var game = Installer.GameVersion(root);
             var target = Installer.DetectTarget(root, game);
-            var installed = Directory.Exists(target) ? Installer.Scan(target, catalog.items)
+            var candidates = (known ?? catalog.items).ToArray();
+            var installed = Directory.Exists(target) ? Installer.Scan(target, candidates)
                 : new Dictionary<string, string>();
             var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
-            foreach (var item in catalog.items)
-                if (installed.TryGetValue(item.id, out var version)) p.versions.Add(item.id, version);
+            foreach (var item in candidates)
+                if (installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
             using (Lock())
             {
                 bool first = !File.Exists(profile);
@@ -127,22 +128,29 @@ namespace Pack
         public void Record(string root, IEnumerable<Item> added)
         {
             if (!File.Exists(profile)) return;
+            root = Client(root);
+            var items = added.ToArray();
+            var path = Installer.DetectTarget(root, Installer.GameVersion(root));
+            if (!Directory.Exists(path)) return;
+            var installed = Installer.Scan(path, items);
+            var confirmed = items.Where(i => installed.TryGetValue(i.id, out var version) && version == i.version).ToArray();
+            if (confirmed.Length == 0) return;
             using (Lock())
             {
                 var p = Load();
-                if (p == null || !Same(p.root, Client(root))) return;
-                foreach (var item in added) p.Remember(item);
+                if (p == null || !Same(p.root, root)) return;
+                foreach (var item in confirmed) p.Remember(item);
                 Save(p);
             }
         }
 
         // The launcher may remove the entire previous version folder. In that case the saved
         // selection is the only inventory left. Otherwise respect individual manual removals.
-        bool Reconcile(Profile p, string game, Dictionary<string, string> installed)
+        bool Reconcile(Profile p, string game, Item[] tracked, Dictionary<string, string> installed)
         {
             var oldPath = Path.Combine(p.root, "mods", p.game);
             if (!Directory.Exists(oldPath)) return false;
-            var previous = game == p.game ? installed : Installer.Scan(oldPath, catalog.items);
+            var previous = game == p.game ? installed : Installer.Scan(oldPath, tracked);
             if (game != p.game && !previous.Keys.Any(p.versions.ContainsKey)) return false;
             bool changed = false;
             foreach (var id in p.versions.Keys.ToArray())
@@ -169,10 +177,13 @@ namespace Pack
             Installer.CheckClosed(p.root);
             bool patch = game != p.game;
             var path = Installer.DetectTarget(p.root, game);
+            // Scan previously selected IDs, including additions missing from this executable or
+            // temporarily absent from the latest release. Never use these stubs for downloads.
+            var tracked = p.versions.Keys.Select(id => new Item { id = id }).ToArray();
             var installed = Directory.Exists(path)
-                ? Installer.Scan(path, catalog.items)
+                ? Installer.Scan(path, tracked)
                 : new Dictionary<string, string>();
-            if (Reconcile(p, game, installed))
+            if (Reconcile(p, game, tracked, installed))
             {
                 using (Lock())
                 {

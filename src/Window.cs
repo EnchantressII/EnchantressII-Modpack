@@ -32,6 +32,7 @@ namespace Pack
         readonly Dictionary<string, Choice> selected = new Dictionary<string, Choice>();
         readonly Dictionary<string, Action> refresh = new Dictionary<string, Action>();
         readonly Dictionary<string, BitmapImage> previews = new Dictionary<string, BitmapImage>();
+        readonly Dictionary<string, Task<BitmapImage>> thumbnails = new Dictionary<string, Task<BitmapImage>>();
         readonly HashSet<string> resources = new HashSet<string>(typeof(Catalog).Assembly.GetManifestResourceNames());
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly Grid list;
@@ -43,10 +44,11 @@ namespace Pack
         readonly Brush mint, sub, cyan;
         const int Mods = 0, Camo = 1, Objects = 2, Updates = 3;
         string target, clientRoot, clientGame, feedGame, autoRoot;
-        DateTime profileTime, nextPreviewCheck;
+        DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
         int page;
         bool checking, applying, checkedFeed, disposed;
+        int checkNumber;
         string notice = "";
         static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
         T Find<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
@@ -114,15 +116,15 @@ namespace Pack
                     try { SetTarget(autoRoot); }
                     catch (Exception ex) { notice = ex.Message; }
                 }
-                if (clientRoot != null) window.ContentRendered += (s,e) => CheckForUpdates();
             }
+            window.ContentRendered += async (s,e) => await CheckForUpdates(true);
             for (int i = 0; i < tabs.Length; i++)
             {
                 int index = i;
                 tabs[i].Checked += (s,e) => {
                     page = index;
                     if (search.Text != "") search.Clear(); else Render();
-                    if (index == Updates && !checkedFeed && !checking) CheckForUpdates();
+                    if (index == Updates && !checkedFeed && !checking) _ = CheckForUpdates();
                 };
             }
             search.TextChanged += (s, e) => Render();
@@ -140,10 +142,11 @@ namespace Pack
             };
             apply.Click += (s, e) => Apply();
             choose.Click += (s, e) => Browse();
-            check.Click += (s, e) => CheckForUpdates();
+            check.Click += async (s, e) => await CheckForUpdates();
             automatic.Click += (s, e) => ChangeAutomatic();
             var monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
+            nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
             monitor.Tick += (s,e) => RefreshClient();
             monitor.Start();
             window.Closing += (s, e) => {
@@ -160,7 +163,7 @@ namespace Pack
             var game = Installer.GameVersion(root);
             var next = Installer.DetectTarget(root, game);
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var contents = Directory.Exists(next) ? Installer.Scan(next, catalog.items, repeated)
+            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values, repeated)
                 : new Dictionary<string, string>();
             clientRoot = Directory.GetParent(next).Parent.FullName;
             clientGame = game;
@@ -184,7 +187,7 @@ namespace Pack
                     SetTarget(dialog.SelectedPath);
                     notice = "";
                     Render();
-                    if (!Compatible || !checkedFeed) CheckForUpdates();
+                    if (!Compatible || !checkedFeed) _ = CheckForUpdates();
                     return true;
                 }
                 catch (Exception ex) { Error(ex.Message); }
@@ -199,9 +202,11 @@ namespace Pack
         // or a background installation, without resetting an active selection or scrolling.
         async void RefreshClient()
         {
-            if (disposed || checking || applying || clientRoot == null || selected.Count != 0) return;
+            if (disposed || checking || applying || selected.Count != 0) return;
             try
             {
+                if (DateTime.UtcNow >= nextCatalogCheck) await CheckForUpdates(true);
+                if (disposed || clientRoot == null || selected.Count != 0) return;
                 if (demo && Watching && DateTime.UtcNow >= nextPreviewCheck)
                 {
                     nextPreviewCheck = DateTime.UtcNow.AddMinutes(15);
@@ -217,7 +222,7 @@ namespace Pack
                 SetTarget(clientRoot);
                 profileTime = modified;
                 Render();
-                if (!Compatible) CheckForUpdates();
+                if (!Compatible) await CheckForUpdates();
             }
             catch (Exception ex) { notice = ex.Message; Update(); }
         }
@@ -239,7 +244,7 @@ namespace Pack
                         if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
                             MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                     }
-                    updater.Enable(clientRoot);
+                    updater.Enable(clientRoot, available.Values);
                     autoRoot = clientRoot;
                     nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
                 }
@@ -272,39 +277,54 @@ namespace Pack
         {
             if (!Compatible) yield break;
             string q = search.Text.Trim();
-            foreach (var baseline in catalog.items
-                .OrderByDescending(i => page == Camo && resources.Contains("previews/" + i.key + ".gif"))
+            foreach (var i in available.Values
+                .OrderByDescending(x => x.Discovered && !installed.ContainsKey(x.id))
+                .ThenByDescending(i => page == Camo && resources.Contains("previews/" + i.key + ".gif"))
                 .ThenBy(i => i.camo ? i.title : "", StringComparer.CurrentCultureIgnoreCase))
             {
-                if (!available.TryGetValue(baseline.id, out var i)) continue;
                 if (page == Updates ? !InUpdates(i) : page != (i.camo ? Camo : i.IsObject ? Objects : Mods)) continue;
                 if (q.Length == 0 || (i.title + " " + i.key + " " + i.group).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
                     yield return i;
             }
         }
 
-        async void CheckForUpdates()
+        internal async Task CheckForUpdates(bool background = false)
         {
-            if (checking || applying || selected.Values.Any(s => s.path == null && s.error == null)) return;
-            checking = true;
-            notice = "Проверяю версии…";
-            Update();
+            if (checking || applying || (background && selected.Count != 0) ||
+                selected.Values.Any(s => s.path == null && s.error == null)) return;
+            int number = ++checkNumber;
+            nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
+            if (!background)
+            {
+                checking = true;
+                notice = "Проверяю версии…";
+                Update();
+            }
+            bool redraw = !background;
             try
             {
-                if (clientRoot != null) SetTarget(clientRoot);
-                var game = clientGame ?? catalog.game;
-                var next = await Task.Run(() => feed.Sync(game, lifetime.Token));
-                if (disposed) return;
+                if (!background && clientRoot != null) SetTarget(clientRoot);
+                var previousRoot = clientRoot;
+                var latest = await Task.Run(() => feed.Latest(lifetime.Token));
+                if (disposed || number != checkNumber || previousRoot != clientRoot) return;
+                if (background && (applying || selected.Count != 0)) {
+                    nextCatalogCheck = DateTime.UtcNow.AddMinutes(1);
+                    return;
+                }
+                var game = clientGame ?? latest.game;
+                var next = catalog.Resolve(latest, game);
                 if (clientRoot != null && Installer.GameVersion(clientRoot) != game)
                     throw new InvalidDataException("Версия игры изменилась. Повторите проверку.");
                 var resolved = next.ToDictionary(i => i.id);
                 foreach (var row in next)
                     if (available.TryGetValue(row.id, out var prior) &&
-                        (new Version(row.version) < new Version(prior.version) ||
+                        (row.key != prior.key || row.camo != prior.camo || row.IsObject != prior.IsObject ||
+                         new Version(row.version) < new Version(prior.version) ||
                          (row.version == prior.version && row.sha256 != prior.sha256)))
                         throw new InvalidDataException("Проверьте версию пакета «" + row.title + "».");
                 feedGame = game;
                 checkedFeed = true;
+                redraw = true;
                 int changed = 0;
                 foreach (var job in selected.Values.ToArray())
                 {
@@ -317,15 +337,26 @@ namespace Pack
                 }
                 available.Clear();
                 foreach (var row in next) available.Add(row.id, row);
-                notice = "";
+                if (clientRoot != null) SetTarget(clientRoot);
+                if (!background) notice = "";
                 if (changed > 0) notice = "Версии изменились. Выберите обновления заново.";
             }
             catch (Exception ex) {
+                if (number != checkNumber) return;
                 checkedFeed = false;
-                notice = ex is InvalidDataException || ex is InvalidOperationException ? ex.Message :
-                    "GitHub недоступен. Повторите проверку позже.";
+                if (!background || !Compatible)
+                    notice = ex is InvalidDataException || ex is InvalidOperationException ? ex.Message :
+                        "GitHub недоступен. Повторите проверку позже.";
+                if (!Compatible) redraw = true;
             }
-            finally { checking = false; if (!disposed) Render(); }
+            finally {
+                if (!background) checking = false;
+                if (!disposed && redraw && number == checkNumber) {
+                    double position = Find<ScrollViewer>("Scroll").VerticalOffset;
+                    Render();
+                    if (background && position > 0) Find<ScrollViewer>("Scroll").ScrollToVerticalOffset(position);
+                }
+            }
         }
 
         async void Select(Item item, bool on)
@@ -504,7 +535,7 @@ namespace Pack
                 VerticalAlignment = VerticalAlignment.Center, Background = Paint("#322D4D"), Margin = new Thickness(0,0,16,0) };
             if (item.camo)
             {
-                icon.Background = new ImageBrush(PreviewImage(item)) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
+                PaintPreview(icon, item);
                 return icon;
             }
             string data;
@@ -595,6 +626,7 @@ namespace Pack
             border.Child = body;
             string label = !allowed ? "Установлено" : item.bundled && !updateRow && !HasUpdate(item) ? "" : Size(item.size);
             if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
+            if (item.Discovered && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
             if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
             if (item.key == "Mirium" && item.version == "3.0.2" && !updateRow && allowed) label += "  ·  Тестовая версия";
             refresh[item.id] = () => {
@@ -635,10 +667,23 @@ namespace Pack
             }
         }
 
-        BitmapImage PreviewImage(Item item)
+        async void PaintPreview(Border tile, Item item)
         {
-            if (!previews.TryGetValue(item.key, out var png)) previews[item.key] = png = ReadImage(item.preview);
-            return png;
+            BitmapImage png;
+            if (resources.Contains(item.preview))
+            {
+                if (!previews.TryGetValue(item.key, out png)) previews[item.key] = png = ReadImage(item.preview);
+            }
+            else
+            {
+                tile.Background = new ImageBrush(window.Icon) { Stretch = Stretch.Uniform, Opacity = .52 };
+                string key = item.Release + "/" + item.key;
+                if (!thumbnails.TryGetValue(key, out var task))
+                    thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token);
+                png = await task;
+                if (disposed || png == null) return;
+            }
+            tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
         }
 
         FrameworkElement Preview(Item item)
@@ -647,10 +692,9 @@ namespace Pack
             mask.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
             mask.GradientStops.Add(new GradientStop(Colors.Black, .26));
             var image = new Border { Width = 174, CornerRadius = new CornerRadius(0,6,6,0),
-                OpacityMask = mask, Background = new ImageBrush(PreviewImage(item)) {
-                    Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left
-                }
+                OpacityMask = mask
             };
+            PaintPreview(image, item);
             var gifName = "previews/" + item.key + ".gif";
             if (resources.Contains(gifName)) Gif.Attach(image, gifName);
             return image;

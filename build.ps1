@@ -26,7 +26,7 @@ try {
         if ($preview.Extension -in '.gif','.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
     $engine = @('src/Feed.cs','src/Installer.cs','src/AutoUpdate.cs','src/UpdateTask.cs')
-    $app = $engine + @('src/Gif.cs','src/Window.cs')
+    $app = $engine + @('src/Gif.cs','src/Thumbnails.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
@@ -47,6 +47,7 @@ try {
     }
     $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
     if ($Tests) {
+        Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
         Build-Executable 'out/Smoke.exe' @('src/Feed.cs','src/Installer.cs','tests/Smoke.cs','/target:exe','/main:Pack.Smoke')
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
         Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))

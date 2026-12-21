@@ -13,8 +13,8 @@ namespace Pack
         {
             try
             {
-                if (args.Length != 1 || !Regex.IsMatch(args[0], @"\Ahttp://127\.0\.0\.1(?::[0-9]+)?/?\z"))
-                    throw new ArgumentException("Expected one URL: http://127.0.0.1:PORT/");
+                if (args.Length != 1 || !Regex.IsMatch(args[0], @"\Ahttp://127\.0\.0\.1:[0-9]+/(?:[0-9a-f]{48}/)?\z"))
+                    throw new ArgumentException("Expected a loopback URL");
                 var work = new DirectoryInfo(Environment.CurrentDirectory);
                 var marker = Path.Combine(work.FullName, "isolated-test");
                 if (!File.Exists(marker) || File.GetAttributes(marker).HasFlag(FileAttributes.ReparsePoint))
@@ -30,8 +30,8 @@ namespace Pack
                 var expected = catalog.items.ToDictionary(i => i.id);
                 var feed = new Feed(catalog, Path.Combine(work.FullName, "cache"), testEndpoint: args[0]);
                 var remote = feed.Sync(catalog.game, CancellationToken.None);
-                if (expected.Count != 47 || remote.Count != 47 || remote.Select(i => i.id).Distinct().Count() != 47)
-                    throw new InvalidDataException("Expected 47 unique packages");
+                if (remote.Count != expected.Count || remote.Select(i => i.id).Distinct().Count() != expected.Count)
+                    throw new InvalidDataException("Expected the complete release catalog");
                 foreach (var item in remote)
                 {
                     if (!expected.TryGetValue(item.id, out var local) || item.Release != catalog.tag ||
@@ -54,7 +54,7 @@ namespace Pack
                 var target = Installer.EnsureTarget(client, catalog.game);
                 Installer.Apply(target, files);
                 var installed = Installer.Scan(target, catalog.items);
-                if (installed.Count != 47 || Directory.EnumerateFiles(target).Count() != 47 ||
+                if (installed.Count != expected.Count || Directory.EnumerateFiles(target).Count() != expected.Count ||
                     catalog.items.Any(i => !installed.TryGetValue(i.id, out var version) || version != i.version))
                     throw new InvalidDataException("Installed versions differ from the embedded catalog");
                 Console.WriteLine($"OK  {installed.Count} packages installed and scanned");

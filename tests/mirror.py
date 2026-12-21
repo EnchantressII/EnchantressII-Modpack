@@ -13,11 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def mirror(directory, catalog, fault=None):
+def mirror(directory, catalog, fault=None, nonce=''):
     names = {r['file']: directory / r['file'] for r in catalog['items']}
     names['catalog.json'] = directory / 'catalog.json'
     hits = []
-    prefix = '/' + catalog['repo'] + '/releases/'
+    mount = '/' + nonce if nonce else ''
+    prefix = mount + '/' + catalog['repo'] + '/releases/'
+    asset_path = mount + '/assets/'
     versioned = prefix + 'download/' + catalog['tag'] + '/'
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -33,11 +35,11 @@ def mirror(directory, catalog, fault=None):
                 return
             if self.path.startswith(versioned) and self.path[len(versioned):] in names:
                 self.send_response(302)
-                self.send_header('Location', '/assets/' + self.path[len(versioned):])
+                self.send_header('Location', asset_path + self.path[len(versioned):])
                 self.end_headers()
                 return
-            name = self.path.removeprefix('/assets/')
-            if name not in names or self.path != '/assets/' + name:
+            name = self.path.removeprefix(asset_path)
+            if name not in names or self.path != asset_path + name:
                 self.send_error(404)
                 return
             path = names[name]
@@ -56,7 +58,7 @@ def mirror(directory, catalog, fault=None):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield 'http://127.0.0.1:%d/' % server.server_port, hits
+            yield 'http://127.0.0.1:%d%s/' % (server.server_port, mount), hits
         finally:
             server.shutdown()
             thread.join()

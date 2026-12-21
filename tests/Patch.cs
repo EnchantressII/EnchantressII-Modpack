@@ -46,8 +46,16 @@ namespace Pack
                         ValidateSchedule();
                         job.Enable(root);
                         return 0;
+                    case "enable-feed":
+                        job.Enable(root, feed.Sync(Installer.GameVersion(root), CancellationToken.None));
+                        return 0;
+                    case "record-feed":
+                        var latest = feed.Sync(Installer.GameVersion(root), CancellationToken.None);
+                        var selected = latest.Single(i => i.key == "Aurora" && i.camo && !i.bundled);
+                        job.Record(root, new[] { selected });
+                        return 0;
                     case "record":
-                        job.Record(root, new[] { catalog.items.Single(i => i.IsObject) });
+                        job.Record(root, new[] { catalog.items.Single(i => i.key == "__EnchantressII_DOOM_Collection") });
                         return 0;
                     case "disable":
                         job.Disable();

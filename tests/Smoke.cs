@@ -37,13 +37,13 @@ namespace Pack
             var nextGame = new Version(catalog.game);
             remote.game = new Version(nextGame.Major, nextGame.Minor, nextGame.Build, nextGame.Revision + 1).ToString();
             Reject<InvalidDataException>(() => catalog.Resolve(remote, catalog.game), "Wrong game accepted");
-            var obj = remote.items.Single(i => i.IsObject);
+            var obj = remote.items.Single(i => i.key == "__EnchantressII_DOOM_Collection");
             obj.group = "Моды";
             obj.title = "unexpected";
             obj.bundled = false;
             remote.items.First(i => i.camo).bundled = true;
             var resolved = catalog.Resolve(remote, remote.game);
-            Check(resolved.Count == catalog.items.Length && resolved.Single(i => i.IsObject).title != "unexpected"
+            Check(resolved.Count == catalog.items.Length && resolved.Single(i => i.key == obj.key).title != "unexpected"
                 && resolved.All(i => i.bundled == catalog.items.Single(b => b.id == i.id).bundled),
                 "Local category, caption or source changed by remote manifest");
             remote.repo = "wrong/project";
@@ -53,6 +53,26 @@ namespace Pack
             unknown.id = "test.unapproved";
             SetVersion(unknown, "999.0.0");
             Check(catalog.Updates(other).Count == 0, "Unknown ID offered as an update");
+
+            other = Catalog.BuiltIn();
+            var rejected = new[] { "Informer", "ArtiCamera", "AntiSFACDepartment", "EnemyTracker",
+                "OnslaughtAssist", "Spot_ChanceMarker", "CleanTanks", "SealGlow", "SoloTraining" };
+            foreach (string key in rejected)
+            {
+                var test = new Item {
+                    id = "enchantressii." + key.ToLowerInvariant(), key = "EnchantressII_" + key,
+                    file = "EnchantressII_" + key + "_1.0.0.wotmod", version = "1.0.0",
+                    title = "Тест", description = "Новая запись", group = "Интерфейс",
+                    size = 1024, sha256 = new string('a',64), Release = other.tag
+                };
+                other.items = other.items.Concat(new[]{test}).ToArray();
+            }
+            Check(catalog.Resolve(other, catalog.game).Count == catalog.items.Length, "Excluded package discovered");
+            var last = other.items.Last();
+            last.key = "EnchantressII_Test";
+            last.id = "enchantressii.fresh";
+            last.file = "../EnchantressII_Test_1.0.0.wotmod";
+            Reject<InvalidDataException>(() => catalog.Resolve(other, catalog.game), "Traversal in a new package accepted");
 
             other = Catalog.BuiltIn();
             SetVersion(other.items[0], "999.0.0");

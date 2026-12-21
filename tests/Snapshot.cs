@@ -49,9 +49,11 @@ namespace Pack
                 var all = Get<CheckBox>("All");
                 var autoUpdate = Get<CheckBox>("AutoUpdate");
                 var catalog = Catalog.BuiltIn();
-                var doom = catalog.items.Single(i => i.IsObject);
+                var objects = catalog.items.Where(i => i.IsObject).ToArray();
+                var doom = objects.Single(i => i.key == "__EnchantressII_DOOM_Collection");
                 Check(doom.key == "__EnchantressII_DOOM_Collection" && !doom.camo, "Wrong 3D object");
-                Check(Get<TextBlock>("ObjectCount").Text == "1" && Get<TextBlock>("ModCount").Text == "24",
+                Check(Get<TextBlock>("ObjectCount").Text == objects.Length.ToString() &&
+                      Get<TextBlock>("ModCount").Text == catalog.items.Count(i => !i.camo && !i.IsObject).ToString(),
                       "Wrong object or mod count");
                 if (args.Contains("--update-test"))
                 {
@@ -181,8 +183,8 @@ namespace Pack
                 search.Text = "DOOM";
                 Check(list.Children.Count == 0, "DOOM leaked into mod search");
                 Get<RadioButton>("Objects").IsChecked = true;
-                Check(search.Text == "" && list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == doom.file,
-                      "Expected only DOOM under 3D objects");
+                Check(search.Text == "" && list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(n => n)
+                      .SequenceEqual(objects.Select(i => i.file).OrderBy(n => n)), "Invalid 3D objects list");
                 Save("objects", 1120, 620);
                 search.Text = "TankMan";
                 Check(list.Children.Count == 0, "Camouflage leaked into object search");
@@ -202,7 +204,7 @@ namespace Pack
                 Check(all.IsChecked == false && !Get<Button>("Apply").IsEnabled, "Clear objects failed");
                 Console.WriteLine("OK  Separate DOOM tab, search, select all and clear");
                 Get<RadioButton>("Mods").IsChecked = true;
-                SaveList("mods-full", 24);
+                SaveList("mods-full", mods.Count());
                 Save("mods");
                 var additions = new [] {"Rancorous", "PenetrationMarker", "Reticle"};
                 var cards = list.Children.OfType<Border>().Where(b =>
@@ -226,7 +228,7 @@ namespace Pack
                     ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 for (int j=0; j<800 && pending.Length > 0 && !ui.ReadyToInstall; j++) { Thread.Sleep(10); Pump(); }
                 Check(pending.Length == 0 || (ui.ReadyToInstall && Get<TextBlock>("ApplyLabel").Text == "Обновить"), "Update selection");
-                SaveList("updates", 6, 840);
+                SaveList("updates", int.Parse(Get<TextBlock>("UpdateCount").Text), 840);
                 Console.WriteLine("OK  Native UI, checkboxes, search, GIF hover, local download and tabs");
                 w.Close();
                 return 0;
