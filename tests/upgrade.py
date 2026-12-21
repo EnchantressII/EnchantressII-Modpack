@@ -1,4 +1,4 @@
-"""Check 0.2.0 -> 1.0.0 with a saved selection, history and cache. No live client."""
+"""Check upgrades to 1.0.1 with a saved selection, history and cache. No live client."""
 import hashlib
 import json
 import shutil
@@ -14,11 +14,11 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def exercise(work):
+def exercise(work, tag):
     prior = json.loads(subprocess.check_output(
-        ["git", "show", "v0.2.0:catalog/catalog.json"], cwd=ROOT))
+        ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    check(prior["tag"] == "v0.2.0" and current["tag"] == "v1.0.0", "Use the two release tags")
+    check(prior["tag"] == tag and current["tag"] == "v1.0.1", "Unexpected release tag")
     check(dict(prior, tag=current["tag"]) == current, "Unexpected change to the original packages")
     selected = [i for i in prior["items"] if i["key"] in
                 ("TankMan", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection")]
@@ -71,21 +71,21 @@ def exercise(work):
     run(current, 0)
     check(profile.read_bytes() == saved and json.loads(history.read_bytes()) == seen, "Lost user state")
     check({p.name: p.stat().st_mtime_ns for p in target.iterdir()} == timestamps, "Unnecessary reinstall")
-    print("OK  0.2.0 profile, discovery times and installed packages retained without re-download")
+    print(f"OK  {tag} profile, discovery times and installed packages retained without re-download")
 
-    updated = dict(current, game="2.4.2.3", tag="v1.0.1")
+    updated = dict(current, game="2.4.2.3", tag="v1.0.2")
     set_client(updated["game"])
     run(updated, 3)
     new = target.parent / updated["game"]
     check({f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in new.iterdir()}
           == {i["file"]: i["sha256"] for i in selected}, "Cache migration failed")
     check(json.loads(profile.read_bytes())["versions"] == versions, "Selection changed after migration")
-    print("OK  Verified 0.2.0 cache reused for a simulated game patch")
+    print(f"OK  Verified {tag} cache reused for a simulated game patch")
 
     # An existing folder emptied by the user is different from a missing version directory.
     for row in selected:
         (new / row["file"]).unlink()
-    updated = dict(current, game="2.4.2.4", tag="v1.0.2")
+    updated = dict(current, game="2.4.2.4", tag="v1.0.3")
     set_client(updated["game"])
     run(updated, 0, expect_request=False)
     check(not json.loads(profile.read_bytes())["versions"] and not (target.parent / updated["game"]).exists(),
@@ -94,5 +94,6 @@ def exercise(work):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
-        exercise(Path(directory))
+    for source in ("v0.2.0", "v1.0.0"):
+        with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
+            exercise(Path(directory), source)

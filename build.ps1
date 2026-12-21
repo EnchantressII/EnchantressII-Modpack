@@ -32,7 +32,7 @@ try {
         "[assembly: AssemblyFileVersion(`"$version.0`")]"
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/News.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/News.cs','src/InstallDialog.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }

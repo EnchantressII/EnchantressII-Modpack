@@ -163,6 +163,16 @@ namespace Pack
                         writer.Write(xml);
         }
 
+        static void Fingerprint(Item item, string file)
+        {
+            using (var input = File.OpenRead(file))
+            using (var hash = SHA256.Create())
+            {
+                item.size = input.Length;
+                item.sha256 = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
         static void InstallSafetyChecks(string work, string game)
         {
             // These tiny packages and all their neighbours belong to this temporary client only.
@@ -188,15 +198,6 @@ namespace Pack
             var originals = Directory.GetFiles(mods, "*", SearchOption.AllDirectories)
                 .ToDictionary(path => path, File.ReadAllBytes);
             var files = new[] { first, second }.ToDictionary(i => i, i => Path.Combine(work, i.file));
-            void Fingerprint(Item item)
-            {
-                using (var input = File.OpenRead(files[item]))
-                using (var hash = SHA256.Create())
-                {
-                    item.size = input.Length;
-                    item.sha256 = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
-                }
-            }
             void OriginalsIntact()
             {
                 Check(Directory.GetFiles(mods, "*", SearchOption.AllDirectories).Length == originals.Count &&
@@ -211,7 +212,7 @@ namespace Pack
             foreach (var pair in files)
             {
                 Fixture(pair.Value, pair.Key.id, pair.Key.version);
-                Fingerprint(pair.Key);
+                Fingerprint(pair.Key, pair.Value);
             }
 
             // The backup path is occupied by a user file. Installation must stop without replacing it.
@@ -226,7 +227,7 @@ namespace Pack
             {
                 void Invalid<T>(string reason) where T : Exception
                 {
-                    Fingerprint(second); // Valid transport hash isolates archive and metadata validation.
+                    Fingerprint(second, files[second]); // Valid transport hash isolates archive and metadata validation.
                     Reject<T>(() => Installer.Apply(target, files), reason);
                     Unchanged();
                 }
@@ -244,11 +245,11 @@ namespace Pack
                 Fixture(files[second], second.id, "1.1");
                 Invalid<InvalidOperationException>("Wrong package version accepted");
                 Fixture(files[second], second.id, second.version);
-                Fingerprint(second);
+                Fingerprint(second, files[second]);
                 second.sha256 = new string('0', 64);
                 Reject<InvalidOperationException>(() => Installer.Apply(target, files), "Wrong staged hash accepted");
                 Unchanged();
-                Fingerprint(second);
+                Fingerprint(second, files[second]);
                 using (var busy = File.Open(files[second], FileMode.Open, FileAccess.Read, FileShare.None))
                     Reject<IOException>(() => Installer.Apply(target, files), "Unreadable cache entry accepted");
                 Unchanged();
@@ -325,6 +326,73 @@ namespace Pack
             }
             Check(files.All(p => File.ReadAllBytes(Path.Combine(target, p.Key.file)).SequenceEqual(File.ReadAllBytes(p.Value))),
                   "Retry did not install the verified files");
+        }
+
+        static void InstallNowChecks(string work, string game)
+        {
+            var client = Path.Combine(work, "install-now");
+            var mods = Directory.CreateDirectory(Path.Combine(client, "mods")).FullName;
+            var target = Path.Combine(mods, game);
+            var backups = Path.Combine(client, "EnchantressII_Backups");
+            File.WriteAllText(Path.Combine(client, "version.xml"),
+                $"<version.xml><version>v.{game} #1018</version><meta><realm>EU</realm></meta></version.xml>");
+            try
+            {
+                Installer.TestClientRunning = root =>
+                {
+                    Check(string.Equals(root, client, StringComparison.OrdinalIgnoreCase), "Wrong client checked");
+                    return true;
+                };
+                Reject<Installer.ClientRunningException>(() => Installer.EnsureTarget(client, game),
+                    "Created a game folder without explicit consent");
+                Check(!Directory.Exists(target), "Deferred install created a folder");
+                Reject<InvalidOperationException>(() => Installer.EnsureTargetNow(client, game + ".0"),
+                    "Immediate install bypassed game version validation");
+                Check(Installer.EnsureTargetNow(client, game) == target && Directory.Exists(target),
+                    "Explicit immediate install failed to create target");
+
+                var files = new Dictionary<Item, string>();
+                foreach (var name in new[] { "One", "Two" })
+                {
+                    var item = new Item { id = "test." + name, version = "2.0", file = name + "_2.0.wotmod" };
+                    var source = Path.Combine(work, item.file);
+                    Fixture(Path.Combine(target, name + "_1.0.wotmod"), item.id, "1.0");
+                    Fixture(source, item.id, item.version);
+                    Fingerprint(item, source);
+                    files.Add(item, source);
+                }
+                var originals = Directory.GetFiles(target).ToDictionary(path => path, File.ReadAllBytes);
+                void Unchanged()
+                {
+                    Check(Directory.GetFiles(mods, "*", SearchOption.AllDirectories).Length == originals.Count &&
+                          originals.All(p => File.ReadAllBytes(p.Key).SequenceEqual(p.Value)),
+                          "Refused immediate installation changed originals");
+                    Check(!Directory.Exists(backups) ||
+                          (!Directory.EnumerateFiles(backups, "*", SearchOption.AllDirectories).Any() &&
+                           !Directory.EnumerateDirectories(backups, "*.pending").Any()),
+                          "Refused immediate installation left staged files or backups");
+                }
+                Reject<Installer.ClientRunningException>(() => Installer.Apply(target, files),
+                    "Immediate folder creation disabled normal deferral");
+                Unchanged();
+
+                // Allow inspection, but prevent moving a file still held by the simulated client.
+                using (var held = File.Open(Path.Combine(target, "Two_1.0.wotmod"), FileMode.Open,
+                                            FileAccess.Read, FileShare.Read))
+                    Reject<IOException>(() => Installer.ApplyNow(target, files), "Replaced a locked package");
+                Unchanged();
+                Reject<Installer.ClientRunningException>(() => Installer.Apply(target, files),
+                    "Explicit immediate install bypass leaked into a later request");
+                Unchanged();
+
+                var saved = Installer.ApplyNow(target, files);
+                Check(Directory.GetParent(saved).FullName == backups && originals.All(p => !File.Exists(p.Key) &&
+                      File.ReadAllBytes(Path.Combine(saved, Path.GetFileName(p.Key))).SequenceEqual(p.Value)),
+                      "Immediate install did not back up both originals");
+                Check(files.All(p => File.ReadAllBytes(Path.Combine(target, p.Key.file))
+                      .SequenceEqual(File.ReadAllBytes(p.Value))), "Immediate install failed with a running client");
+            }
+            finally { Installer.TestClientRunning = null; }
         }
 
         static void VersionChecks(string work)
@@ -445,6 +513,8 @@ namespace Pack
                 CatalogChecks(catalog);
                 InstallSafetyChecks(work, catalog.game);
                 Console.WriteLine("OK  Failed staging, metadata, concurrent install, client launch, rollback, retry and nested backups");
+                InstallNowChecks(work, catalog.game);
+                Console.WriteLine("OK  Running client, explicit immediate install, locked file rollback and backups");
                 DiscoveryChecks(work, catalog);
                 Console.WriteLine("OK  Shared discovery history, new installer and exact 24-hour expiry");
                 var mods = catalog.items.Where(i => !i.camo).OrderBy(i => i.size).ToArray();

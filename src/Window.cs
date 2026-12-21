@@ -409,6 +409,13 @@ namespace Pack
             waiting = false;
         }
 
+        void WaitForExit()
+        {
+            waiting = true;
+            waitForExit.Start();
+            Update();
+        }
+
         internal void ResumeAfterExit()
         {
             if (disposed || !waiting || applying) return;
@@ -436,16 +443,31 @@ namespace Pack
             if (target == null) { Browse(); return; }
             if (selected.Values.Any(j => j.path == null)) return;
             var files = selected.Values.ToDictionary(j => j.item, j => j.path);
-            if (!demo && !confirmed)
+            bool immediate = false, committed = false;
+            string warnings = "";
+            if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
+                warnings += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
+            if (files.Keys.Any(i => i.key == "EnchantressII_WotGuesser"))
+                warnings += "\n\n«Угадай место» передаёт сервису рейтинга игровой ID, ник и результаты, включая обычные завершённые игры.";
+            if (!confirmed)
             {
-                string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
-                    "?\n\nЕсли игра открыта, установщик дождётся её закрытия. Оставьте это окно открытым." +
-                    " Прежние версии будут сохранены в EnchantressII_Backups.";
-                if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
-                    message += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
-                if (files.Keys.Any(i => i.key == "EnchantressII_WotGuesser"))
-                    message += "\n\n«Угадай место» передаёт сервису рейтинга игровой ID, ник и результаты, включая обычные завершённые игры.";
-                if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                bool open;
+                try { open = Installer.ClientRunning(clientRoot); }
+                catch (Exception ex) { Error(ex.Message); return; }
+                if (open)
+                {
+                    var choice = InstallDialog.Ask(window, files.Count, target, warnings);
+                    if (choice == InstallChoice.AfterExit) { WaitForExit(); return; }
+                    if (choice != InstallChoice.Now) return;
+                    immediate = true;
+                }
+                else if (!demo)
+                {
+                    string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
+                        "?\n\nПрежние версии будут сохранены в EnchantressII_Backups." + warnings;
+                    if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo,
+                        MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                }
             }
             applying = true;
             window.IsEnabled = false;
@@ -453,11 +475,14 @@ namespace Pack
             try
             {
                 var backup = await Task.Run(() => {
+                    if (immediate) return Installer.ApplyNow(Installer.EnsureTargetNow(clientRoot, clientGame), files);
                     Installer.CheckClosed(clientRoot);
                     return Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files);
                 });
+                committed = true;
                 foreach (var i in files.Keys) Select(i, false);
                 notice = "Установлено " + files.Count + (backup.Length > 0 ? ". Прежние версии сохранены." : "");
+                if (immediate) notice += " Перезапустите игру.";
                 status.ToolTip = backup.Length > 0 ? backup : null;
                 SetTarget(clientRoot);
                 try { updater.Record(clientRoot, files.Keys); profileTime = updater.Modified; }
@@ -466,8 +491,14 @@ namespace Pack
             catch (Installer.ClientRunningException)
             {
                 // Keep the confirmed selection in this window only. Closing the window cancels it.
-                waiting = true;
-                waitForExit.Start();
+                WaitForExit();
+            }
+            catch (IOException ex) when (immediate && !committed &&
+                ((ex.HResult & 0xffff) == 32 || (ex.HResult & 0xffff) == 33))
+            {
+                window.IsEnabled = true;
+                if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true) == InstallChoice.AfterExit)
+                    WaitForExit();
             }
             catch (Exception ex) { Error(ex.Message); }
             finally { applying = false; window.IsEnabled = true; Render(); }

@@ -89,12 +89,15 @@ namespace Pack
             return target;
         }
 
-        public static string EnsureTarget(string root, string game)
+        public static string EnsureTarget(string root, string game) => PrepareTarget(root, game, false);
+        public static string EnsureTargetNow(string root, string game) => PrepareTarget(root, game, true);
+
+        static string PrepareTarget(string root, string game, bool immediate)
         {
             var target = DetectTarget(root, game);
             if (!Directory.Exists(target))
             {
-                CheckClosed(Path.GetFullPath(root));
+                if (!immediate) CheckClosed(Path.GetFullPath(root));
                 Directory.CreateDirectory(target);
             }
             return ValidateRoot(root, game);
@@ -211,24 +214,32 @@ namespace Pack
                     Names.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), item.sha256);
         }
 
-        public static string Apply(string target, Dictionary<Item, string> selected)
+        public static string Apply(string target, Dictionary<Item, string> selected) =>
+            WithLock(target, selected, false);
+
+        // Only a one-time choice in the interactive installer can request a live installation.
+        // Never persist this option in a profile or pass it to the background worker.
+        public static string ApplyNow(string target, Dictionary<Item, string> selected) =>
+            WithLock(target, selected, true);
+
+        static string WithLock(string target, Dictionary<Item, string> selected, bool immediate)
         {
             if (selected.Count == 0) return "";
             using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
             {
                 try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
                 catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
-                try { return ApplyExclusive(new DirectoryInfo(target), selected); }
+                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
 
-        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected)
+        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate)
         {
             Require(Names.Equals(folder.Parent?.Name, "mods"), "Некорректная папка модов.");
             string root = folder.Parent.Parent.FullName;
             string target = ValidateRoot(root, folder.Name);
-            CheckClosed(root);
+            if (!immediate) CheckClosed(root);
             var installed = Inventory(target).ToList();
             if (selected.Keys.Any(i => i.key == "Reaper" || i.key == "Vozdayanie"))
                 Require(!installed.Any(p => Names.Equals(p.Id, "enchantressii.camouflage.sealglow")),
@@ -258,6 +269,13 @@ namespace Pack
                 install.Add(item);
             }
             if (install.Count == 0) return "";
+            void CheckInUse()
+            {
+                // Ask the OS for exclusive read access without changing the file.
+                foreach (var old in remove)
+                    using (File.Open(old.Path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+            }
+            if (immediate) CheckInUse();
 
             var backups = Path.Combine(root, "EnchantressII_Backups");
             Directory.CreateDirectory(backups);
@@ -290,7 +308,8 @@ namespace Pack
                             "Данные meta.xml расходятся с каталогом для " + item.file);
                 }
                 ValidateRoot(root, folder.Name);
-                CheckClosed(root);
+                if (!immediate) CheckClosed(root);
+                else CheckInUse();
                 foreach (var old in remove)
                 {
                     var current = Inspect(old.Path);
@@ -299,7 +318,7 @@ namespace Pack
                     var saved = Path.Combine(backup, old.Path.Substring(target.Length + 1));
                     Directory.CreateDirectory(Path.GetDirectoryName(saved));
                     PlainPath(Path.GetDirectoryName(saved));
-                    CheckClosed(root);
+                    if (!immediate) CheckClosed(root);
                     File.Move(old.Path, saved);
                     undo.Push(() => File.Move(saved, old.Path));
                 }
@@ -307,11 +326,11 @@ namespace Pack
                 {
                     var src = Path.Combine(incoming, item.file);
                     var dest = Path.Combine(target, item.file);
-                    CheckClosed(root);
+                    if (!immediate) CheckClosed(root);
                     File.Move(src, dest);
                     undo.Push(() => File.Move(dest, src));
                 }
-                CheckClosed(root);
+                if (!immediate) CheckClosed(root);
                 ValidateRoot(root, folder.Name);
                 return remove.Count == 0 ? "" : backup;
             }

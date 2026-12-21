@@ -51,6 +51,31 @@ namespace Pack
                 var news = Get<RadioButton>("News");
                 Check(news.IsChecked == true && ((StackPanel)news.Parent).Children[0] == news, "News must be first and active");
                 var catalog = Catalog.BuiltIn();
+                void Answer(Window dialog, string answer, bool locked, string image = null)
+                {
+                    var panel = (DockPanel)dialog.Content;
+                    double width = dialog.Width - 16;
+                    panel.Measure(new Size(width, dialog.MaxHeight - 42));
+                    panel.Arrange(new Rect(0,0,width,panel.DesiredSize.Height));
+                    panel.UpdateLayout();
+                    var buttons = ((WrapPanel)((Border)panel.Children[0]).Child).Children.OfType<Button>().ToArray();
+                    Button Pick(string text) => buttons.Single(b => (string)b.Content == text);
+                    Check(buttons.Length == 3 && Pick("Отмена").IsCancel && Pick("После закрытия игры").IsDefault &&
+                          Pick("Установить сейчас").IsEnabled == !locked && Pick(answer).IsEnabled, "Dialog choices");
+                    if (image != null)
+                    {
+                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width), (int)Math.Ceiling(panel.ActualHeight),
+                                                           96, 96, PixelFormats.Pbgra32);
+                        panel.Background = dialog.Background;
+                        panel.UpdateLayout();
+                        bitmap.Render(panel);
+                        var png = new PngBitmapEncoder();
+                        png.Frames.Add(BitmapFrame.Create(bitmap));
+                        using (var stream = File.Create(image)) png.Save(stream);
+                    }
+                    Pick(answer).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    dialog.Close();
+                }
                 var objects = catalog.items.Where(i => i.IsObject).ToArray();
                 var doom = objects.Single(i => i.key == "__EnchantressII_DOOM_Collection");
                 Check(doom.key == "__EnchantressII_DOOM_Collection" && !doom.camo, "Wrong 3D object");
@@ -78,6 +103,15 @@ namespace Pack
                     var apply = Get<Button>("Apply");
                     for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
                     Check(apply.IsEnabled && ui.ReadyToInstall, "Package not ready");
+                    int asked = 0;
+                    InstallDialog.TestDialog = dialog => { asked++; Answer(dialog, "Отмена", false); };
+                    apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(asked == 1 && ui.ReadyToInstall && w.IsEnabled && list.IsEnabled && File.Exists(original),
+                          "Dialog cancellation lost selection");
+                    InstallDialog.TestDialog = dialog => {
+                        asked++;
+                        Answer(dialog, asked == 2 ? "Установить сейчас" : "После закрытия игры", asked == 3);
+                    };
                     void SubmitAndWait()
                     {
                         apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -90,7 +124,10 @@ namespace Pack
                               Directory.GetFiles(folderForMods, "*.wotmod").Length == 1 &&
                               !Directory.Exists(Path.Combine(client, "EnchantressII_Backups")), "Modified the open client");
                     }
-                    SubmitAndWait();
+                    using (var held = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        SubmitAndWait();
+                    Check(asked == 3, "Missing fallback choice after locked file");
+                    InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false);
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     gameOpen = false;
                     ui.ResumeAfterExit();
@@ -112,7 +149,6 @@ namespace Pack
                     gameOpen = false;
                     // Exercise the real timer rather than manually triggering the final resume.
                     for (int j=0; j<1200 && (list.Children.Count > 0 || !w.IsEnabled); j++) { Thread.Sleep(10); Pump(); }
-                    Installer.TestClientRunning = null;
                     Check(w.IsEnabled && list.Children.Count == 0 && !apply.IsEnabled, "Update still offered");
                     Console.WriteLine("OK  Open game simulated, no writes, Cancel/Reset and timed resume after exit");
                     Get<RadioButton>("Mods").IsChecked = true;
@@ -132,8 +168,16 @@ namespace Pack
                     search.Clear();
                     for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
                     Check(apply.IsEnabled && ui.ReadyToInstall, "Downloads not ready");
+                    gameOpen = true;
+                    int livePrompts = 0;
+                    InstallDialog.TestDialog = dialog => { livePrompts++; Answer(dialog, "Установить сейчас", false); };
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                    Check(livePrompts == 1 && Get<TextBlock>("Status").Text.Contains("Перезапустите игру"),
+                          "Immediate choice did not lead to restart notice");
+                    Installer.TestClientRunning = null;
+                    InstallDialog.TestDialog = null;
+                    Console.WriteLine("OK  Open game dialog, cancel, busy-file fallback, immediate install and restart notice");
                     Check(w.IsEnabled && !apply.IsEnabled, "Mod selection did not finish installing");
                     Console.WriteLine("OK  Selected Rancorous, PenetrationMarker and Reticle individually in WPF");
                     Get<RadioButton>("Updates").IsChecked = true;
@@ -158,6 +202,11 @@ namespace Pack
                 }
                 var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "screens");
                 Directory.CreateDirectory(folder);
+                InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false,
+                    Path.Combine(folder, "install-choice.png"));
+                Check(InstallDialog.Ask(w, 3, @"C:\Games\World_of_Tanks_EU\mods\" + catalog.game, "") ==
+                      InstallChoice.AfterExit, "Default choice not delivered");
+                InstallDialog.TestDialog = null;
                 void Layout(int width, int height)
                 {
                     root.Measure(new Size(width, height));
