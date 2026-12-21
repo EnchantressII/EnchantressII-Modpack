@@ -19,6 +19,8 @@ def exercise(work, tag):
         ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
     check(prior["tag"] == tag and current["tag"] == "v1.0.2", "Unexpected release tag")
+    prior["items"] = [row for row in prior["items"] if row["id"] not in
+                      ("enchantressii.maneuvers", "enchantressii.local_camouflage")]
     check(dict(prior, tag=current["tag"]) == current, "Unexpected change to the original packages")
     selected = [i for i in prior["items"] if i["key"] in
                 ("TankMan", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection")]

@@ -593,20 +593,6 @@
       "bundled": false
     },
     {
-      "id": "enchantressii.maneuvers",
-      "key": "EnchantressII_Maneuvers",
-      "title": "Манёвры",
-      "description": "Показывает, сколько стоит восстановить танк в «Манёврах».",
-      "group": "Кланы",
-      "camo": false,
-      "file": "EnchantressII_Maneuvers_1.3.2.wotmod",
-      "version": "1.3.2",
-      "size": 1669700,
-      "sha256": "aa594d14c422bd2e3e5d0903280cbc2bfe906f0daf8f61a035cd5e97e93ba367",
-      "preview": "",
-      "bundled": false
-    },
-    {
       "id": "sergey.enchantressii.tournamentmap",
       "key": "EnchantressII_TournamentMap",
       "title": "Турнирная карта",
@@ -617,20 +603,6 @@
       "version": "2.0",
       "size": 85498,
       "sha256": "91c4b4c37496e92ac3f059afce3ece049d1c7b9772a3ef048c759184ac124c16",
-      "preview": "",
-      "bundled": false
-    },
-    {
-      "id": "enchantressii.local_camouflage",
-      "key": "__EnchantressII_LocalCamouflage",
-      "title": "Примерка стилей",
-      "description": "Позволяет примерить стили во «Внешнем виде». Для анимаций мод не нужен.",
-      "group": "Ангар",
-      "camo": false,
-      "file": "__EnchantressII_LocalCamouflage_1.3.9.wotmod",
-      "version": "1.3.9",
-      "size": 52359,
-      "sha256": "0a00c17bb72c6e1fe82fd076c20b5c4d678340f24cf008278f051ecd71a63bdc",
       "preview": "",
       "bundled": false
     },
