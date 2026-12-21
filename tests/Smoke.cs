@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
+using System.Xml;
 
 namespace Pack
 {
@@ -46,6 +48,9 @@ namespace Pack
                 "Local category or caption changed by remote manifest");
             remote.repo = "wrong/project";
             Reject<InvalidDataException>(() => catalog.Resolve(remote, remote.game), "Wrong repo accepted");
+            var stale = Catalog.BuiltIn();
+            stale.tag = "v0.0.0";
+            Reject<InvalidDataException>(() => catalog.Resolve(stale, catalog.game), "Stale catalog accepted");
             var other = Catalog.BuiltIn();
             var unknown = other.items[0];
             unknown.id = "test.unapproved";
@@ -146,10 +151,180 @@ namespace Pack
 
         static void Fixture(string file, string id, string version)
         {
+            FixtureMetadata(file, "<root><id>" + id + "</id><version>" + version + "</version></root>");
+        }
+
+        static void FixtureMetadata(string file, params string[] entries)
+        {
             using (var stream = File.Create(file))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-            using (var writer = new StreamWriter(zip.CreateEntry("meta.xml").Open()))
-                writer.Write("<root><id>" + id + "</id><version>" + version + "</version></root>");
+                foreach (var xml in entries)
+                    using (var writer = new StreamWriter(zip.CreateEntry("meta.xml").Open()))
+                        writer.Write(xml);
+        }
+
+        static void InstallSafetyChecks(string work, string game)
+        {
+            // These tiny packages and all their neighbours belong to this temporary client only.
+            var client = Path.Combine(work, "safety");
+            var mods = Path.Combine(client, "mods");
+            var target = Directory.CreateDirectory(Path.Combine(mods, game)).FullName;
+            var backup = Path.Combine(client, "EnchantressII_Backups");
+            File.WriteAllText(Path.Combine(client, "version.xml"),
+                $"<version.xml><version>v.{game} #1018</version><meta><realm>EU</realm></meta></version.xml>");
+            var first = new Item { id = "test.alpha", file = "Alpha_1.0.wotmod", version = "1.0" };
+            var second = new Item { id = "test.beta", file = "Beta_1.0.wotmod", version = "1.0" };
+            var old = Path.Combine(target, "Alpha_0.9.wotmod");
+            var nested = Directory.CreateDirectory(Path.Combine(target, "prior")).FullName;
+            var duplicate = Path.Combine(nested, Path.GetFileName(old));
+            var prior = Path.Combine(nested, "Beta_0.8.wotmod");
+            Fixture(old, first.id, "0.9");
+            Fixture(duplicate, first.id, "0.8");
+            Fixture(prior, second.id, "0.8");
+            Fixture(Path.Combine(nested, "third-party.wotmod"), "test.foreign", "1.0");
+            File.WriteAllText(Path.Combine(target, "unrecognized.wotmod"), "not a package");
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(mods, "configs")).FullName,
+                                           "settings.json"), "{\"enabled\":true}");
+            var originals = Directory.GetFiles(mods, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllBytes);
+            var files = new[] { first, second }.ToDictionary(i => i, i => Path.Combine(work, i.file));
+            void Fingerprint(Item item)
+            {
+                using (var input = File.OpenRead(files[item]))
+                using (var hash = SHA256.Create())
+                {
+                    item.size = input.Length;
+                    item.sha256 = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+                }
+            }
+            void OriginalsIntact()
+            {
+                Check(Directory.GetFiles(mods, "*", SearchOption.AllDirectories).Length == originals.Count &&
+                      originals.All(p => File.ReadAllBytes(p.Key).SequenceEqual(p.Value)), "Partial installation");
+            }
+            void Unchanged()
+            {
+                OriginalsIntact();
+                Check(!Directory.Exists(backup) || !Directory.EnumerateFileSystemEntries(backup).Any(),
+                      "Staging or backup survived a failure before commit");
+            }
+            foreach (var pair in files)
+            {
+                Fixture(pair.Value, pair.Key.id, pair.Key.version);
+                Fingerprint(pair.Key);
+            }
+
+            // The backup path is occupied by a user file. Installation must stop without replacing it.
+            File.WriteAllText(backup, "keep");
+            Reject<IOException>(() => Installer.Apply(target, files), "Backup path conflict ignored");
+            Check(File.ReadAllText(backup) == "keep", "Existing file at backup path changed");
+            Unchanged();
+            File.Delete(backup);
+
+            // A read-sharing lock lets inventory run, but would fail any premature move of the original.
+            using (var held = File.Open(old, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                void Invalid<T>(string reason) where T : Exception
+                {
+                    Fingerprint(second); // Valid transport hash isolates archive and metadata validation.
+                    Reject<T>(() => Installer.Apply(target, files), reason);
+                    Unchanged();
+                }
+                File.WriteAllText(files[second], new string('x', 64));
+                Invalid<InvalidDataException>("Corrupt archive accepted");
+                FixtureMetadata(files[second]);
+                Invalid<InvalidOperationException>("Missing meta.xml accepted");
+                FixtureMetadata(files[second], "<root><id>test.beta</id>");
+                Invalid<XmlException>("Incomplete XML accepted");
+                const string xml = "<root><id>test.beta</id><version>1.0</version></root>";
+                FixtureMetadata(files[second], xml, xml);
+                Invalid<InvalidOperationException>("Duplicate meta.xml accepted");
+                Fixture(files[second], "test.other", second.version);
+                Invalid<InvalidOperationException>("Wrong package ID accepted");
+                Fixture(files[second], second.id, "1.1");
+                Invalid<InvalidOperationException>("Wrong package version accepted");
+                Fixture(files[second], second.id, second.version);
+                Fingerprint(second);
+                second.sha256 = new string('0', 64);
+                Reject<InvalidOperationException>(() => Installer.Apply(target, files), "Wrong staged hash accepted");
+                Unchanged();
+                Fingerprint(second);
+                using (var busy = File.Open(files[second], FileMode.Open, FileAccess.Read, FileShare.None))
+                    Reject<IOException>(() => Installer.Apply(target, files), "Unreadable cache entry accepted");
+                Unchanged();
+            }
+
+            // Acquire the production lock on one thread and make a real Apply call on another.
+            using (var active = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
+            {
+                Check(active.WaitOne(0), "Another installer is already running");
+                Exception rejected = null;
+                var contender = new Thread(() =>
+                {
+                    try { Installer.Apply(target, files); }
+                    catch (Exception ex) { rejected = ex; }
+                }) { IsBackground = true };
+                try
+                {
+                    contender.Start();
+                    Check(contender.Join(5000) && rejected is InvalidOperationException,
+                          "Concurrent installation was not rejected promptly");
+                }
+                finally { active.ReleaseMutex(); }
+            }
+            Unchanged();
+
+            // Trigger each simulated launch from disk state, independently of check count or package order.
+            void RejectWhileRunning(string stage, Func<bool> started)
+            {
+                bool running = false;
+                Installer.TestClientRunning = root =>
+                {
+                    Check(string.Equals(root, client, StringComparison.OrdinalIgnoreCase), "Wrong client checked");
+                    running = running || started();
+                    return running;
+                };
+                Reject<Installer.ClientRunningException>(() => Installer.Apply(target, files),
+                    "Ignored running client during " + stage);
+                Check(running, "Did not simulate client launch during " + stage);
+                OriginalsIntact();
+                Check(!Directory.Exists(backup) ||
+                      (!Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories).Any() &&
+                       !Directory.EnumerateDirectories(backup, "*.pending").Any()),
+                      "Leftover staged files or backups after " + stage);
+            }
+
+            string saved;
+            try
+            {
+                RejectWhileRunning("initial check", () =>
+                {
+                    Unchanged();
+                    return true;
+                });
+                RejectWhileRunning("staging", () => Directory.Exists(backup) &&
+                    Directory.EnumerateDirectories(backup, "*.pending").Any(dir =>
+                        files.Keys.All(item => File.Exists(Path.Combine(dir, item.file)))));
+                RejectWhileRunning("first backup", () => new[] { old, duplicate, prior }.Count(File.Exists) == 2);
+                RejectWhileRunning("first replacement", () =>
+                    files.Keys.Count(item => File.Exists(Path.Combine(target, item.file))) == 1);
+                RejectWhileRunning("last replacement", () =>
+                    files.Keys.All(item => File.Exists(Path.Combine(target, item.file))));
+
+                // Closing the simulated client must allow a retry, preserving both same-named originals.
+                Installer.TestClientRunning = root => false;
+                saved = Installer.Apply(target, files);
+            }
+            finally { Installer.TestClientRunning = null; }
+            foreach (var entry in originals)
+            {
+                bool moved = entry.Key == old || entry.Key == duplicate || entry.Key == prior;
+                string path = moved ? Path.Combine(saved, entry.Key.Substring(target.Length + 1)) : entry.Key;
+                Check((!moved || !File.Exists(entry.Key)) && File.ReadAllBytes(path).SequenceEqual(entry.Value),
+                      "Lost original or unrelated file: " + entry.Key);
+            }
+            Check(files.All(p => File.ReadAllBytes(Path.Combine(target, p.Key.file)).SequenceEqual(File.ReadAllBytes(p.Value))),
+                  "Retry did not install the verified files");
         }
 
         static void VersionChecks(string work)
@@ -268,6 +443,8 @@ namespace Pack
                 Console.WriteLine("OK  EU version parsing, read-only detection and patch folder creation");
                 var catalog = Catalog.BuiltIn();
                 CatalogChecks(catalog);
+                InstallSafetyChecks(work, catalog.game);
+                Console.WriteLine("OK  Failed staging, metadata, concurrent install, client launch, rollback, retry and nested backups");
                 DiscoveryChecks(work, catalog);
                 Console.WriteLine("OK  Shared discovery history, new installer and exact 24-hour expiry");
                 var mods = catalog.items.Where(i => !i.camo).OrderBy(i => i.size).ToArray();

@@ -35,6 +35,7 @@ namespace Pack
         readonly Dictionary<string, Task<BitmapImage>> thumbnails = new Dictionary<string, Task<BitmapImage>>();
         readonly HashSet<string> resources = new HashSet<string>(typeof(Catalog).Assembly.GetManifestResourceNames());
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        readonly DispatcherTimer waitForExit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         readonly Grid list;
         readonly CheckBox all, automatic;
         readonly Button apply, check, reset, choose;
@@ -47,7 +48,7 @@ namespace Pack
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
         int page;
-        bool checking, applying, checkedFeed, disposed;
+        bool checking, applying, checkedFeed, disposed, waiting;
         int checkNumber;
         string notice = "";
         static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
@@ -90,7 +91,7 @@ namespace Pack
             tabs = new[] { Find<RadioButton>("News"), Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
                 Find<RadioButton>("Objects"), Find<RadioButton>("Updates") };
             StartNews(home, utcNow ?? (() => DateTime.UtcNow));
-            window.Title = (demo ? "Предпросмотр • " : "") + window.Title;
+            window.Title = (demo ? "Предпросмотр • " : "") + window.Title + " " + catalog.tag;
             window.Icon = ReadImage("brand.png");
             Find<Image>("Brand").Source = window.Icon;
             Find<Image>("Crest").Source = ReadImage("gf1r3.png");
@@ -137,11 +138,16 @@ namespace Pack
                 Update();
             };
             reset.Click += (s, e) => {
+                StopWaiting();
                 foreach (var job in selected.Values.ToArray()) Select(job.item, false);
                 notice = "";
                 Update();
             };
-            apply.Click += (s, e) => Apply();
+            apply.Click += (s, e) => {
+                if (waiting) { StopWaiting(); Update(); }
+                else Apply();
+            };
+            waitForExit.Tick += (s,e) => ResumeAfterExit();
             choose.Click += (s, e) => Browse();
             check.Click += async (s, e) => await CheckForUpdates();
             automatic.Click += (s, e) => ChangeAutomatic();
@@ -152,6 +158,7 @@ namespace Pack
             monitor.Start();
             window.Closing += (s, e) => {
                 if (applying) { e.Cancel = true; return; }
+                StopWaiting();
                 monitor.Stop();
                 newsTimer.Stop();
                 disposed = true;
@@ -396,9 +403,27 @@ namespace Pack
             if (!disposed) Update();
         }
 
-        async void Apply()
+        void StopWaiting()
         {
-            if (applying || checking || selected.Count == 0 || !Compatible) return;
+            waitForExit.Stop();
+            waiting = false;
+        }
+
+        internal void ResumeAfterExit()
+        {
+            if (disposed || !waiting || applying) return;
+            try
+            {
+                if (Installer.ClientRunning(clientRoot)) return;
+                StopWaiting();
+                Apply(confirmed: true);
+            }
+            catch (Exception ex) { StopWaiting(); notice = ex.Message; Update(); }
+        }
+
+        async void Apply(bool confirmed = false)
+        {
+            if (disposed || applying || waiting || checking || selected.Count == 0 || !Compatible) return;
             if (selected.Values.Any(j => j.error != null))
             {
                 foreach (var j in selected.Values.Where(j => j.error != null).ToArray()) {
@@ -411,12 +436,15 @@ namespace Pack
             if (target == null) { Browse(); return; }
             if (selected.Values.Any(j => j.path == null)) return;
             var files = selected.Values.ToDictionary(j => j.item, j => j.path);
-            if (!demo)
+            if (!demo && !confirmed)
             {
                 string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
-                    "?\n\nЗакройте игру. Заменяемые версии будут сохранены в EnchantressII_Backups.";
+                    "?\n\nЕсли игра открыта, установщик дождётся её закрытия. Оставьте это окно открытым." +
+                    " Прежние версии будут сохранены в EnchantressII_Backups.";
                 if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
                     message += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
+                if (files.Keys.Any(i => i.key == "EnchantressII_WotGuesser"))
+                    message += "\n\n«Угадай место» передаёт сервису рейтинга игровой ID, ник и результаты, включая обычные завершённые игры.";
                 if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             }
             applying = true;
@@ -424,13 +452,22 @@ namespace Pack
             Update();
             try
             {
-                var backup = await Task.Run(() => Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files));
+                var backup = await Task.Run(() => {
+                    Installer.CheckClosed(clientRoot);
+                    return Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files);
+                });
                 foreach (var i in files.Keys) Select(i, false);
                 notice = "Установлено " + files.Count + (backup.Length > 0 ? ". Прежние версии сохранены." : "");
                 status.ToolTip = backup.Length > 0 ? backup : null;
                 SetTarget(clientRoot);
                 try { updater.Record(clientRoot, files.Keys); profileTime = updater.Modified; }
                 catch (Exception ex) { notice += " Не удалось сохранить выбор для автообновления. " + ex.Message; }
+            }
+            catch (Installer.ClientRunningException)
+            {
+                // Keep the confirmed selection in this window only. Closing the window cancels it.
+                waiting = true;
+                waitForExit.Start();
             }
             catch (Exception ex) { Error(ex.Message); }
             finally { applying = false; window.IsEnabled = true; Render(); }
@@ -455,7 +492,7 @@ namespace Pack
             bool busy = active.Any(j => j.error == null && j.path == null);
             var set = Current().Where(CanSelect).ToArray();
             int count = set.Count(i => selected.ContainsKey(i.id));
-            all.IsEnabled = set.Length > 0 && !checking;
+            all.IsEnabled = set.Length > 0 && !checking && !waiting;
             all.Visibility = Show(set.Length > 0);
             all.IsChecked = count == 0 ? false : count == set.Length ? true : (bool?)null;
             all.Content = all.IsChecked == true ? "Снять все" : "Выбрать все";
@@ -463,21 +500,23 @@ namespace Pack
             int n = Compatible ? available.Values.Count(InUpdates) : 0;
             Text("UpdateCount").Text = n.ToString();
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
-            check.IsEnabled = !checking && !busy;
-            choose.IsEnabled = !checking;
-            automatic.IsEnabled = !applying && (!checking || Watching);
+            check.IsEnabled = !checking && !busy && !waiting;
+            choose.IsEnabled = !checking && !waiting;
+            automatic.IsEnabled = !applying && !waiting && (!checking || Watching);
             automatic.IsChecked = Watching;
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
-            list.IsEnabled = !checking;
+            list.IsEnabled = !checking && !waiting;
             apply.IsEnabled = !checking && !busy && selected.Count > 0;
+            Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting);
             bool onlyUpdates = active.Count > 0 ? active.All(x => InUpdates(x.item)) : page == Updates;
-            Text("ApplyLabel").Text = broken != null ? "Повторить" : target == null ? "Папка игры" :
+            Text("ApplyLabel").Text = waiting ? "Отменить" : broken != null ? "Повторить" : target == null ? "Папка игры" :
                 onlyUpdates ? "Обновить" : "Установить";
             reset.Visibility = Show(active.Count > 0);
             Text("Summary").Text = active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
             Text("Total").Text = active.Count > 0 ? Size(total) : "";
-            status.Foreground = broken != null ? Paint("#FF9BAA") : sub;
-            status.Text = applying ? "Установка…" : broken != null ? "Не удалось загрузить «" + broken.item.title + "»." :
+            status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
+            status.Text = waiting ? "Жду закрытия игры. Оставьте установщик открытым." :
+                applying ? "Установка…" : broken != null ? "Не удалось загрузить «" + broken.item.title + "»." :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) : notice;
             if (broken != null) status.ToolTip = broken.error;
             else if (!notice.StartsWith("Установлено ")) status.ToolTip = null;

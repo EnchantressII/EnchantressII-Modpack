@@ -79,13 +79,16 @@ def exercise(work):
         name = items[key]["file"]
         shutil.copyfile(release / name, folder / name)
 
-    def run(operation, remote, files=None, expect_catalog=True):
+    def run(operation, remote, files=None, expect_catalog=True, before_download=None):
         # Refuse any unexpected package request, including requests for large non-selected assets.
         allowed = files or {}
         payload = json.dumps(remote, ensure_ascii=False).encode("utf-8")
 
         def serve(handler, name, path):
             if name == "catalog.json":
+                if operation == "unavailable":
+                    handler.send_error(503)
+                    return True
                 body = payload
             elif name not in allowed:
                 handler.send_error(404)
@@ -94,6 +97,9 @@ def exercise(work):
                 return False  # Serve the staged package in place.
             else:
                 body = allowed[name]
+                if before_download:
+                    # The worker has read the profile and client, but cannot apply a file yet.
+                    before_download()
             handler.send_response(200)
             handler.send_header("Content-Length", str(len(body)))
             handler.end_headers()
@@ -136,6 +142,18 @@ def exercise(work):
     clock_data = new_package(clock, "1.0.0")
     aurora_data = new_package(aurora, "1.0.0")
     patch["items"].extend([clock, aurora])
+
+    # A running game must defer patch migration before scanning away a selection or fetching metadata.
+    profile = work / "sandbox" / "auto.json"
+    running = work / "sandbox" / "client-running"
+    original_profile = profile.read_bytes()
+    running.touch()
+    run("running", patch, expect_catalog=False)
+    check(not current.exists() and inventory(old) == originals and profile.read_bytes() == original_profile,
+          "Running game changed migration state or created the patch folder")
+    running.unlink()
+    print("OK  Open game postponed patch migration without a catalog request")
+
     incomplete = copy.deepcopy(patch)
     incomplete["items"] = [i for i in incomplete["items"] if i["key"] != DOOM]
     for rejected in (catalog, incomplete):
@@ -158,7 +176,6 @@ def exercise(work):
     (current / clock["file"]).write_bytes(clock_data)
     run("enable-feed", patch)
     run("record-feed", patch)
-    profile = work / "sandbox" / "auto.json"
     tracked = json.loads(profile.read_text(encoding="utf-8-sig"))["versions"]
     check(clock["id"] in tracked and aurora["id"] not in tracked, "Profile ignored installation state")
     (current / aurora["file"]).write_bytes(aurora_data)
@@ -227,10 +244,107 @@ def exercise(work):
     check(inventory(current) == expected, "Lost stored selection when old version folder vanished")
     print("OK  Recreated missing mods folder from cache, remembered manual removal and checked saved hashes")
 
-    run("disable", update, expect_catalog=False)
-    update["tag"] = bump(update["tag"])
-    new_package(rows[CHAT])
+    # Fail before any requests when the worker cannot recover a valid opt-in.
+    saved = profile.read_bytes()
+    state = json.loads(saved.decode("utf-8-sig"))
+    profile.unlink()
     run(0, update, expect_catalog=False)
+    check(not profile.exists(), "Missing profile was silently recreated")
+    chat_id = rows[CHAT]["id"]
+    versions, hashes = state["versions"], state["hashes"]
+    invalid_fields = [
+        {"revision": ""}, {"game": "2.4"}, {"versions": None}, {"hashes": None},
+        {"versions": {**versions, chat_id: "1.invalid.0"}},
+        {"versions": {**versions, "": "1.0.0"}},
+        {"hashes": {**hashes, chat_id: "z" * 64}},
+        {"hashes": {**hashes, "enchantressii.untracked": "1" * 64}},
+    ]
+    invalid_profiles = [b'{"versions":', b' ' * 65537]
+    invalid_profiles.extend(json.dumps(dict(state, **change)).encode("utf-8") for change in invalid_fields)
+    for bad in invalid_profiles:
+        profile.write_bytes(bad)
+        run("bad-profile", update, expect_catalog=False)
+        check(profile.read_bytes() == bad and inventory(current) == expected,
+              "Worker modified a damaged profile or installed files")
+    profile.write_bytes(saved)
+    run("unavailable", update)
+    check(profile.read_bytes() == saved and inventory(current) == expected,
+          "Unavailable catalog changed the saved selection or client")
+    print("OK  Missing, truncated, oversized and invalid profiles, catalog unavailable (503)")
+
+    # Invalidate the user selection, then the target client, during independent transfers.
+    # Use distinct fixture versions so the second request cannot be satisfied by the first cache hit.
+    pending = copy.deepcopy(update)
+    change = next(row for row in pending["items"] if row["key"] == CHAT)
+    backups = client / "EnchantressII_Backups"
+    prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
+    pending["tag"] = bump(pending["tag"])
+    data = new_package(change)
+    run(0, pending, {change["file"]: data}, before_download=profile.unlink)
+    check(not profile.exists() and inventory(current) == expected, "Worker ignored opt-out during download")
+    profile.write_bytes(saved)
+
+    pending["tag"] = bump(pending["tag"])
+    data = new_package(change)
+    newer = bump(next_game)
+    run("client-changed", pending, {change["file"]: data}, before_download=lambda: set_game(newer))
+    check(profile.read_bytes() == saved and inventory(current) == expected and
+          not (client / "mods" / newer).exists(), "Stale package applied after a second game patch")
+    check({p.relative_to(backups) for p in backups.rglob("*")} == prior_backups and
+          not list((work / "sandbox").rglob("*.part")), "Aborted check left uncommitted changes")
+    set_game(next_game)
+    run(1, pending)
+    expected.pop(rows[CHAT]["file"])
+    expected[change["file"]] = change["sha256"]
+    check(inventory(current) == expected, "Retry after interrupted download failed")
+    run(0, pending)
+    print("OK  Profile removal and version switch during download, safe retry from verified cache")
+
+    # Open the simulated client only after the package request reaches the mirror.
+    # While it stays open, even a verified cache hit must not trigger installation.
+    installed_chat = change["file"]
+    prior_hash = expected[installed_chat]
+    saved = profile.read_bytes()
+    prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
+    pending["tag"] = bump(pending["tag"])
+    data = new_package(change)
+    run("opened-during-download", pending, {change["file"]: data}, before_download=running.touch)
+    cached = work / "sandbox" / "cache" / (change["sha256"] + ".pkg")
+    check(cached.read_bytes() == data, "Completed download missing from verified cache")
+    run("running", pending, expect_catalog=False)
+    check(profile.read_bytes() == saved and inventory(current) == expected and inventory(old) == originals and
+          config.read_bytes() == b'{"keep":true}' and
+          {p.relative_to(backups) for p in backups.rglob("*")} == prior_backups and
+          not list((work / "sandbox").rglob("*.part")), "Open game did not preserve files and profile")
+    running.unlink()
+    run(1, pending)  # Only the catalog is allowed, so a second download fails this test.
+    expected.pop(installed_chat)
+    expected[change["file"]] = change["sha256"]
+    archived, = backups.glob("*/" + installed_chat)
+    check(inventory(current) == expected and hashlib.sha256(archived.read_bytes()).hexdigest() == prior_hash and
+          json.loads(profile.read_text(encoding="utf-8-sig"))["hashes"][chat_id] == change["sha256"],
+          "Update after game exit did not preserve the old package or save the new one")
+    run(0, pending)
+    check(inventory(current) == expected, "Repeated check after game exit changed installed packages")
+    print("OK  Game opened during transfer, update deferred and installed once from cache after exit")
+
+    # Removing a package in the game folder while its replacement is in transit is an opt-out.
+    installed_chat = change["file"]
+    pending["tag"] = bump(pending["tag"])
+    data = new_package(change)
+    run(0, pending, {change["file"]: data}, before_download=(current / installed_chat).unlink)
+    expected.pop(installed_chat)
+    check(inventory(current) == expected, "A manually removed package was reinstalled during transfer")
+    run(0, pending)
+    check(inventory(current) == expected and
+          chat_id not in json.loads(profile.read_text(encoding="utf-8-sig"))["versions"],
+          "A manually removed package was still tracked on the next check")
+    print("OK  Manual removal during a download persists after the next check")
+
+    run("disable", pending, expect_catalog=False)
+    pending["tag"] = bump(pending["tag"])
+    new_package(next(row for row in pending["items"] if row["key"] == CLOCK))
+    run(0, pending, expect_catalog=False)
     check(inventory(current) == expected and inventory(old) == originals, "Client files unexpectedly changed")
     check(config.read_bytes() == b'{"keep":true}', "User settings changed")
     print("OK  Disabled profile skipped network and installation, previous version and config intact")

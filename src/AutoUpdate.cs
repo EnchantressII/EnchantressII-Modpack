@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 
@@ -61,10 +62,17 @@ namespace Pack
             using (var reader = new StreamReader(file))
             {
                 if (file.Length > 65536) throw new InvalidDataException("Проверьте настройки автообновления.");
-                var p = json.Deserialize<Profile>(reader.ReadToEnd());
-                if (p?.versions == null || p.hashes == null || string.IsNullOrEmpty(p.revision) ||
+                Profile p;
+                try { p = json.Deserialize<Profile>(reader.ReadToEnd()); }
+                catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
+                                           ex is FormatException || ex is OverflowException)
+                { throw new InvalidDataException("Проверьте настройки автообновления.", ex); }
+                if (p?.versions == null || p.hashes == null || !Guid.TryParseExact(p.revision, "N", out _) ||
+                    p.versions.Any(v => string.IsNullOrWhiteSpace(v.Key) || !Version.TryParse(v.Value, out _)) ||
+                    p.hashes.Any(h => !p.versions.ContainsKey(h.Key) ||
+                        !Regex.IsMatch(h.Value ?? "", @"\A[0-9a-f]{64}\z")) ||
                     !Version.TryParse(p.game, out var game) || game.Revision < 0 || game.ToString(4) != p.game ||
-                    !Path.IsPathRooted(p.root) || !Same(Client(p.root), p.root))
+                    string.IsNullOrWhiteSpace(p.root) || !Path.IsPathRooted(p.root) || !Same(Client(p.root), p.root))
                     throw new InvalidDataException("Проверьте настройки автообновления.");
                 return p;
             }
@@ -146,12 +154,9 @@ namespace Pack
 
         // The launcher may remove the entire previous version folder. In that case the saved
         // selection is the only inventory left. Otherwise respect individual manual removals.
-        bool Reconcile(Profile p, string game, Item[] tracked, Dictionary<string, string> installed)
+        bool Reconcile(Profile p, Dictionary<string, string> previous, Dictionary<string, string> installed)
         {
-            var oldPath = Path.Combine(p.root, "mods", p.game);
-            if (!Directory.Exists(oldPath)) return false;
-            var previous = game == p.game ? installed : Installer.Scan(oldPath, tracked);
-            if (game != p.game && !previous.Keys.Any(p.versions.ContainsKey)) return false;
+            if (previous == null) return false;
             bool changed = false;
             foreach (var id in p.versions.Keys.ToArray())
             {
@@ -174,16 +179,19 @@ namespace Pack
             var game = Installer.GameVersion(p.root);
             if (new Version(game) < new Version(p.game))
                 throw new InvalidOperationException("Версия игры стала ниже. Проверьте папку клиента.");
-            Installer.CheckClosed(p.root);
+            if (Installer.ClientRunning(p.root)) return 0;
             bool patch = game != p.game;
             var path = Installer.DetectTarget(p.root, game);
             // Scan previously selected IDs, including additions missing from this executable or
             // temporarily absent from the latest release. Never use these stubs for downloads.
             var tracked = p.versions.Keys.Select(id => new Item { id = id }).ToArray();
-            var installed = Directory.Exists(path)
-                ? Installer.Scan(path, tracked)
-                : new Dictionary<string, string>();
-            if (Reconcile(p, game, tracked, installed))
+            var oldPath = Path.Combine(p.root, "mods", p.game);
+            Dictionary<string, string> Snapshot(string directory) =>
+                Directory.Exists(directory) ? Installer.Scan(directory, tracked) : null;
+            var current = Snapshot(path);
+            var installed = current ?? new Dictionary<string, string>();
+            var previous = patch ? Snapshot(oldPath) : current;
+            if (Reconcile(p, previous, installed))
             {
                 using (Lock())
                 {
@@ -230,9 +238,29 @@ namespace Pack
             using (Lock())
             {
                 token.ThrowIfCancellationRequested();
-                if (Load()?.revision != p.revision) return 0;
-                var target = Installer.EnsureTarget(p.root, game);
-                Installer.Apply(target, files);
+                if (Load()?.revision != p.revision || Installer.GameVersion(p.root) != game) return 0;
+                // A download can take minutes. Respect a manual removal, a new installation
+                // or a changed source directory even if the updater profile didn't change.
+                bool Unchanged(string directory, Dictionary<string, string> snapshot)
+                {
+                    var now = Snapshot(directory);
+                    return snapshot == null ? now == null : now != null && snapshot.Count == now.Count &&
+                        snapshot.All(row => now.TryGetValue(row.Key, out var version) && version == row.Value);
+                }
+                if (!Unchanged(path, current) || (patch && !Unchanged(oldPath, previous))) return 0;
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    Installer.CheckClosed(p.root);
+                    var target = Installer.EnsureTarget(p.root, game);
+                    Installer.Apply(target, files);
+                }
+                catch (Installer.ClientRunningException)
+                {
+                    // The client started during the transfer or installation. Keep the profile
+                    // and verified cache for the next scheduled check after the client exits.
+                    return 0;
+                }
                 p.game = game;
                 foreach (var item in pending) p.Remember(item);
                 Save(p);

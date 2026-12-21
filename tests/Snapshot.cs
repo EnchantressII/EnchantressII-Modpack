@@ -68,13 +68,53 @@ namespace Pack
                     var card = (Border)list.Children[0];
                     var item = catalog.items.Single(i => i.key == "TankMan");
                     Check((string)card.Tag == item.file, "Expected TankMan update");
+                    var client = Path.Combine(here, "sandbox", "Client");
+                    var folderForMods = Path.Combine(client, "mods", catalog.game);
+                    var original = Directory.GetFiles(folderForMods, "*.wotmod").Single();
+                    var before = File.ReadAllBytes(original);
+                    bool gameOpen = true;
+                    Installer.TestClientRunning = path => gameOpen;
                     ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     var apply = Get<Button>("Apply");
                     for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
                     Check(apply.IsEnabled && ui.ReadyToInstall, "Package not ready");
+                    void SubmitAndWait()
+                    {
+                        apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                        Check(w.IsEnabled && apply.IsEnabled && Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
+                              Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
+                              !Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state");
+                        ui.ResumeAfterExit();
+                        Check(File.ReadAllBytes(original).SequenceEqual(before) &&
+                              Directory.GetFiles(folderForMods, "*.wotmod").Length == 1 &&
+                              !Directory.Exists(Path.Combine(client, "EnchantressII_Backups")), "Modified the open client");
+                    }
+                    SubmitAndWait();
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                    gameOpen = false;
+                    ui.ResumeAfterExit();
+                    Pump();
+                    Check(list.IsEnabled && ui.ReadyToInstall && w.IsEnabled && File.Exists(original),
+                          "Cancelled installation resumed or lost selection");
+                    gameOpen = true;
+                    SubmitAndWait();
+                    Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    gameOpen = false;
+                    ui.ResumeAfterExit();
+                    Check(!ui.ReadyToInstall && !apply.IsEnabled && File.Exists(original), "Reset did not cancel");
+                    gameOpen = true;
+                    card = (Border)list.Children[0];
+                    ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                    Check(ui.ReadyToInstall, "Retry not ready");
+                    SubmitAndWait();
+                    gameOpen = false;
+                    // Exercise the real timer rather than manually triggering the final resume.
+                    for (int j=0; j<1200 && (list.Children.Count > 0 || !w.IsEnabled); j++) { Thread.Sleep(10); Pump(); }
+                    Installer.TestClientRunning = null;
                     Check(w.IsEnabled && list.Children.Count == 0 && !apply.IsEnabled, "Update still offered");
+                    Console.WriteLine("OK  Open game simulated, no writes, Cancel/Reset and timed resume after exit");
                     Get<RadioButton>("Mods").IsChecked = true;
                     foreach (string key in new[] { "Rancorous", "PenetrationMarker", "Reticle" })
                     {

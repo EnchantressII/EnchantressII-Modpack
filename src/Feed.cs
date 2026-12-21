@@ -92,6 +92,8 @@ namespace Pack
         public List<Item> Resolve(Catalog newer, string client)
         {
             if (newer.repo != repo) throw new InvalidDataException("Неизвестный источник модов.");
+            if (new Version(newer.tag.Substring(1)) < new Version(tag.Substring(1)))
+                throw new InvalidDataException("Каталог устарел. Повторите проверку позже.");
             if (newer.game != client || !Version.TryParse(client, out var current) ||
                 current.Revision < 0 || current < new Version(game))
                 throw new InvalidDataException("Пока нет сборки для WoT EU " + client + ".");
@@ -117,7 +119,6 @@ namespace Pack
                     throw new InvalidDataException("Некорректная запись в каталоге для " + (old?.title ?? row.title));
                 if (!known)
                 {
-                    if (new Version(newer.tag.Substring(1)) < new Version(tag.Substring(1))) continue;
                     row.Discovered = true;
                     result.Add(row);
                     continue;

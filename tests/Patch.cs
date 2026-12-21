@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Xml;
 
@@ -37,6 +38,17 @@ namespace Pack
 
                 var data = Path.Combine(here, "sandbox");
                 var root = Path.Combine(data, "Client");
+                // Simulate only this disposable client. No real process is started or queried.
+                bool sawClosed = false, sawRunning = false;
+                Installer.TestClientRunning = requested =>
+                {
+                    if (!string.Equals(Path.GetFullPath(requested), root, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("Unexpected client path in process check");
+                    bool running = File.Exists(Path.Combine(data, "client-running"));
+                    if (running) sawRunning = true;
+                    else sawClosed = true;
+                    return running;
+                };
                 var catalog = Catalog.BuiltIn();
                 var feed = new Feed(catalog, Path.Combine(data, "cache"), testEndpoint: endpoint.AbsoluteUri);
                 var job = new AutoUpdate(data, catalog, feed, true);
@@ -60,6 +72,38 @@ namespace Pack
                     case "disable":
                         job.Disable();
                         return 0;
+                    case "running":
+                    case "opened-during-download":
+                        if (job.Run(CancellationToken.None) != 0 || !sawRunning ||
+                            sawClosed != (args[1] == "opened-during-download"))
+                            throw new Exception("Expected update to defer while the game was running");
+                        return 0;
+                    case "bad-profile":
+                        try { job.Run(CancellationToken.None); }
+                        catch (InvalidDataException) { return 0; }
+                        catch (ArgumentException) { return 0; } // Truncated JSON in JavaScriptSerializer.
+                        throw new Exception("Damaged profile was accepted");
+                    case "unavailable":
+                        try { job.Run(CancellationToken.None); }
+                        catch (WebException ex) when (ex.Response is HttpWebResponse response &&
+                                                      response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                        {
+                            ex.Response.Close();
+                            return 0;
+                        }
+                        throw new Exception("Unavailable catalog was accepted");
+                    case "client-changed":
+                        var initial = Installer.GameVersion(root);
+                        try
+                        {
+                            if (job.Run(CancellationToken.None) == 0 && Installer.GameVersion(root) != initial)
+                                return 0;
+                        }
+                        catch (InvalidOperationException) when (Installer.GameVersion(root) != initial)
+                        {
+                            return 0;
+                        }
+                        throw new Exception("Unexpected installation after the client version changed");
                     case "reject":
                         try { job.Run(CancellationToken.None); }
                         catch (Exception ex)

@@ -295,7 +295,7 @@
           <Button x:Name="Reset" Grid.Column="1" Content="Сбросить" Background="Transparent" BorderBrush="Transparent" Foreground="#B4B5CB" Margin="0,0,9,0"/>
           <Button x:Name="Apply" Grid.Column="2" MinWidth="170" FontSize="15" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
             <StackPanel Orientation="Horizontal">
-              <Path Style="{StaticResource LineIcon}" Width="17" Height="17" Data="M11,1 V14 M5.5,9 L11,14.5 16.5,9 M2,14 V20 H20 V14"/>
+              <Path x:Name="ApplyIcon" Style="{StaticResource LineIcon}" Width="17" Height="17" Data="M11,1 V14 M5.5,9 L11,14.5 16.5,9 M2,14 V20 H20 V14"/>
               <TextBlock x:Name="ApplyLabel" Text="Установить" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>

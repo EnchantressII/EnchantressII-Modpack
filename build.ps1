@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $catalog = Get-Content -LiteralPath 'catalog/catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($catalog.tag -cnotmatch '^v(\d+\.\d+\.\d+)$') { throw 'Invalid release tag' }
+    $version = $Matches[1]
     $release = Join-Path 'out' $catalog.tag
     if ((Get-FileHash -LiteralPath 'catalog/catalog.json').Hash -ne (Get-FileHash -LiteralPath "$release/catalog.json").Hash) {
         throw 'Staged catalog and embedded catalog do not match.'
@@ -21,7 +23,16 @@ try {
     }
     $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs')
     $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs')
-    $app = $engine + @('src/Gif.cs','src/Thumbnails.cs','src/News.cs','src/Window.cs')
+    $info = 'out/ReleaseInfo.g.cs'
+    @(
+        'using System.Reflection;'
+        '[assembly: AssemblyTitle("EnchantressII Modpack")]'
+        '[assembly: AssemblyProduct("EnchantressII Modpack")]'
+        "[assembly: AssemblyVersion(`"$version.0`")]"
+        "[assembly: AssemblyFileVersion(`"$version.0`")]"
+        "[assembly: AssemblyInformationalVersion(`"$version`")]"
+    ) | Set-Content -LiteralPath $info -Encoding Ascii
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/News.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
@@ -32,6 +43,7 @@ try {
     # Check the final PE, including resources added by any future build steps.
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
+    if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'EXE version does not match the catalog.' }
     $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png') +
         @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -In '.png','.gif' | ForEach-Object { "previews/$($_.Name)" })
     if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
@@ -50,8 +62,10 @@ try {
     }
     $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
     if ($Tests) {
+        $common += '/define:ISOLATED_TESTS'
         Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
+        Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
         Build-Executable 'out/PublicSync.exe' ($core + @('tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))
         Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))

@@ -159,27 +159,48 @@ namespace Pack
             return result;
         }
 
+        internal sealed class ClientRunningException : InvalidOperationException
+        {
+            public ClientRunningException() : base("Дождитесь закрытия World of Tanks.") { }
+        }
+
+#if ISOLATED_TESTS
+        internal static Func<string, bool> TestClientRunning;
+#endif
+
+        internal static bool ClientRunning(string root)
+        {
+#if ISOLATED_TESTS
+            if (TestClientRunning != null) return TestClientRunning(root);
+#endif
+            var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (var name in new[] { "WorldOfTanks", "WorldOfTanks64", "WorldOfTanks32" })
+            {
+                var processes = Process.GetProcessesByName(name);
+                try
+                {
+                    foreach (var process in processes)
+                    {
+                        string path;
+                        try { path = process.MainModule?.FileName; }
+                        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception ||
+                                                   ex is InvalidOperationException || ex is NotSupportedException)
+                        {
+                            // An inaccessible process may be the target client. Defer until a later check.
+                            return true;
+                        }
+                        if (string.IsNullOrEmpty(path) || Path.GetFullPath(path).StartsWith(prefix,
+                            StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                finally { foreach (var process in processes) process.Dispose(); }
+            }
+            return false;
+        }
+
         internal static void CheckClosed(string root)
         {
-            string prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            var processes = Process.GetProcessesByName("WorldOfTanks");
-            try
-            {
-                foreach (var process in processes)
-                {
-                    string path;
-                    try { path = process.MainModule?.FileName; }
-                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception ||
-                                               ex is InvalidOperationException || ex is NotSupportedException)
-                    {
-                        throw new InvalidOperationException("Не удалось проверить папку запущенного World of Tanks. Закройте игру.", ex);
-                    }
-                    Require(!string.IsNullOrEmpty(path) &&
-                            !Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase),
-                            "Закройте World of Tanks перед установкой модов.");
-                }
-            }
-            finally { foreach (var process in processes) process.Dispose(); }
+            if (ClientRunning(root)) throw new ClientRunningException();
         }
 
         static bool Matches(string path, Item item)
@@ -278,6 +299,7 @@ namespace Pack
                     var saved = Path.Combine(backup, old.Path.Substring(target.Length + 1));
                     Directory.CreateDirectory(Path.GetDirectoryName(saved));
                     PlainPath(Path.GetDirectoryName(saved));
+                    CheckClosed(root);
                     File.Move(old.Path, saved);
                     undo.Push(() => File.Move(saved, old.Path));
                 }
@@ -285,9 +307,12 @@ namespace Pack
                 {
                     var src = Path.Combine(incoming, item.file);
                     var dest = Path.Combine(target, item.file);
+                    CheckClosed(root);
                     File.Move(src, dest);
                     undo.Push(() => File.Move(dest, src));
                 }
+                CheckClosed(root);
+                ValidateRoot(root, folder.Name);
                 return remove.Count == 0 ? "" : backup;
             }
             catch (Exception failure)
