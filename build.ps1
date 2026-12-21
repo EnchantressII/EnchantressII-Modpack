@@ -14,13 +14,7 @@ try {
     $libs = 'mscorlib','System','System.Core','Microsoft.CSharp','System.Xml','System.Web.Extensions','System.IO.Compression','System.Drawing','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms'
     $common = @('/nologo','/nostdlib+','/langversion:latest','/deterministic+','/optimize+','/platform:x64','/codepage:65001','/nowarn:0649','/resource:catalog/catalog.json,catalog.json')
     foreach ($lib in $libs) { $common += "/r:$refs\$lib.dll" }
-    foreach ($item in $catalog.items) {
-        if ($item.bundled) {
-            $inputFile = Join-Path $release $item.file
-            if ((Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash -ne $item.sha256) { throw $inputFile }
-            $common += "/resource:$inputFile,$($item.file)"
-        }
-    }
+    if ($catalog.items | Where-Object bundled) { throw 'All packages must be downloadable.' }
     $ui = @('/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -in '.gif','.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
@@ -35,6 +29,14 @@ try {
     }
     $exe = Join-Path $release 'EnchantressII.exe'
     Build-Executable $exe ($app + $ui + '/target:winexe')
+    # Check the final PE, including resources added by any future build steps.
+    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
+    $resources = $assembly.GetManifestResourceNames()
+    $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png') +
+        @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -In '.png','.gif' | ForEach-Object { "previews/$($_.Name)" })
+    if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
+        throw 'Unexpected installer resources. Only the catalog and interface assets are allowed.'
+    }
     Build-Executable 'out/Preview.exe' ($app + $ui + '/target:winexe' + '/define:DEMO')
     $client = 'out/sandbox/Client'
     New-Item -ItemType Directory -Path "$client/mods/$($catalog.game)" -Force | Out-Null
@@ -51,6 +53,7 @@ try {
         Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
+        Build-Executable 'out/PublicSync.exe' ($core + @('tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))
         Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))
         if (Test-Path -LiteralPath 'tests/Snapshot.cs') {
             Build-Executable 'out/Snapshot.exe' ($app + $ui + 'tests/Snapshot.cs' + '/target:exe' + '/main:Pack.Snapshot')

@@ -69,7 +69,7 @@ def inspect(path, key, title, description, group, seen):
             (ROOT / preview).write_bytes(z.read(image))
     return dict(id=uid, key=key, title=title, description=description, group=group, camo=camo,
                 file=path.name, version=version, size=path.stat().st_size, sha256=sha(path),
-                preview=preview, bundled=not camo and path.stat().st_size < 16 * 1024**2)
+                preview=preview, bundled=False)
 
 
 def table(row):

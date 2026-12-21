@@ -338,7 +338,7 @@
       "size": 243105,
       "sha256": "5035be562515b3f16c3f8f37fc3791b86aa1474f7ca2211d4044a4cfbfe4d6e4",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.sensitivityeditor",
@@ -352,7 +352,7 @@
       "size": 20053,
       "sha256": "6bc331cd86ac5f6f8b599e8609bdcf44f94fabd46682419d658701cb60718b76",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.battlechatfocus",
@@ -366,7 +366,7 @@
       "size": 4472,
       "sha256": "479ea5f20e0be26a80bfc5c87ea5fab4cb276624ab1d7fd0a2f0987723d1f174",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.marker",
@@ -380,7 +380,7 @@
       "size": 4812,
       "sha256": "30538e55bddd2fd18f9e975617597c493e4ef84648a76919bc18e81ac64c621e",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.marks",
@@ -394,7 +394,7 @@
       "size": 271791,
       "sha256": "f4135073951ee731bfd2238ecd5cd377c92ad4ae3de55886ec0832cf742b7c3f",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantress.statistics",
@@ -408,7 +408,7 @@
       "size": 614386,
       "sha256": "18fafa422a49c40fbbc4fdcde66b4b177ae2baea1a177ea394968efe44f506e7",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.distancechecker",
@@ -422,7 +422,7 @@
       "size": 37842,
       "sha256": "fde3b8ea2652f5ba2d4c0bef321519cea24329ba40b217c1e878df40c74879e4",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.distance_marker",
@@ -436,7 +436,7 @@
       "size": 36592,
       "sha256": "19e32429deb69181096442eef2e17a9926f5781f67a3d29f9e79685529a6568b",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.rancorous",
@@ -450,7 +450,7 @@
       "size": 5013010,
       "sha256": "5ebaeae73ac0d7aacfffefbe11dd3ad1d75084ba31a6e58d0869a52ed89a693c",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.penetrationmarker",
@@ -464,7 +464,7 @@
       "size": 238774,
       "sha256": "f843f7710037b3f3b3d34df3aa317c41d9481415efde19d4d5a8b81eea5de21e",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.reticle",
@@ -478,7 +478,7 @@
       "size": 15398,
       "sha256": "42562b867007c1ff40ae1900678787993a6c3b1277daa6c4c6f43355e0cd67e2",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.dispersion",
@@ -492,7 +492,7 @@
       "size": 4797,
       "sha256": "cdcb295234f3a9bbca6b2558dab149f1602075a62eb8a27218bc97cdfc2a6e71",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.duppel.gunhighlight",
@@ -506,7 +506,7 @@
       "size": 57750,
       "sha256": "0b9d351289e98a158a7ed971b1e86979edebc6f752b01623c55704928a488753",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.loadinfo",
@@ -520,7 +520,7 @@
       "size": 48279,
       "sha256": "b916f774e5d8a80f843f65fe8275bc15a6af5e8dd5fd013f07b1b760ec33baff",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.commandercamera",
@@ -534,7 +534,7 @@
       "size": 39229,
       "sha256": "cc36d64839ea26640f58915455636b709f3957c2b0a19308865b063016ede2fe",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.duppel.instantcameraswitch",
@@ -548,7 +548,7 @@
       "size": 3786,
       "sha256": "e38a4f17d7f6bb5dc42ccbee8a33dab13c425fe0a3e2aeee3f404b56d6d7c603",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.breakage_sound",
@@ -562,7 +562,7 @@
       "size": 595020,
       "sha256": "290420eb928c18081fc05597feefd2b17c62ff99e8f5db81dab83052a3279cfd",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.shot_sound",
@@ -576,7 +576,7 @@
       "size": 732663,
       "sha256": "c922fd5589f74d29546211ed6e4335f24cc54429c51e452e47ddc2172960b225",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.elocalc",
@@ -590,7 +590,7 @@
       "size": 265769,
       "sha256": "a3105389c85eb4f59e1f76148c4808cb833092beeb1a181487be4bb822009a84",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.maneuvers",
@@ -604,7 +604,7 @@
       "size": 1669700,
       "sha256": "aa594d14c422bd2e3e5d0903280cbc2bfe906f0daf8f61a035cd5e97e93ba367",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantressii.tournamentmap",
@@ -618,7 +618,7 @@
       "size": 85498,
       "sha256": "91c4b4c37496e92ac3f059afce3ece049d1c7b9772a3ef048c759184ac124c16",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.local_camouflage",
@@ -632,7 +632,7 @@
       "size": 52359,
       "sha256": "0a00c17bb72c6e1fe82fd076c20b5c4d678340f24cf008278f051ecd71a63bdc",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "enchantressii.doom.collection",
@@ -646,7 +646,7 @@
       "size": 67668,
       "sha256": "2cc7beca40b960ca7ae211fe3a5e2540dc8b853efd940b1747ea37a21f06c0a1",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.enchantress.loot",
@@ -660,7 +660,7 @@
       "size": 49437,
       "sha256": "c67e5e2b7d94b7f3dbc8a6f1b09b2fb21928d42577b47362a98d99631eb053c1",
       "preview": "",
-      "bundled": true
+      "bundled": false
     },
     {
       "id": "sergey.wotguesser",
@@ -669,10 +669,10 @@
       "description": "Отметьте на миникарте, откуда сделан снимок. Сервис рейтинга получает ваш ID, ник и результаты.",
       "group": "Ангар",
       "camo": false,
-      "file": "EnchantressII_WotGuesser_1.2.wotmod",
-      "version": "1.2",
-      "size": 714004447,
-      "sha256": "a6e2994f38b680e966331bce573135d817f2d14332f73cd938c98fc8becda254",
+      "file": "EnchantressII_WotGuesser_1.2.1.wotmod",
+      "version": "1.2.1",
+      "size": 713903727,
+      "sha256": "93edd1d32bbac037a6e2057bbbd658927208b0d21ee76331d729b3257e29aa4d",
       "preview": "",
       "bundled": false
     }

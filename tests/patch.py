@@ -145,7 +145,7 @@ def exercise(work):
 
     current.mkdir(exist_ok=True)
     shutil.copyfile(old / "foreign.wotmod", current / "foreign.wotmod")
-    run(3, patch, {items[TANK]["file"]: None})
+    run(3, patch, {items[key]["file"]: None for key in (CHAT, TANK, DOOM)})
     expected = {"foreign.wotmod": originals["foreign.wotmod"]}
     expected.update({items[key]["file"]: items[key]["sha256"] for key in (CHAT, TANK, DOOM)})
     check(inventory(current) == expected, "Patch did not restore exactly the recorded selections")

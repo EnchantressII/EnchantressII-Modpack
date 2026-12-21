@@ -27,7 +27,7 @@ def package(folder, key, uid, version, title, description, group):
         archive.writestr(zipfile.ZipInfo("meta.xml"), f"<root><id>{uid}</id><version>{version}</version></root>")
         archive.writestr(zipfile.ZipInfo(f"res/discovery/{key}.txt"), version)
     content = path.read_bytes()
-    # A future installer's bundled resources are absent from this executable.
+    # Even a legacy catalog claiming embedded resources must use the download path.
     return dict(id=uid, key=key, title=title, description=description, group=group, camo=camo,
                 file=name, version=version, size=len(content), sha256=hashlib.sha256(content).hexdigest(),
                 preview=f"previews/{key}.png" if camo else "", bundled=not camo)

@@ -23,10 +23,11 @@ def prepare(catalog, release):
     camo = read(CAT / "camo.json")
     mods = read(CAT / "mods.json")
     rows = sorted(catalog["items"], key=lambda r: not r['camo'])
+    require(all(r["bundled"] is False for r in rows), "Every package must be downloaded separately")
     require(len(rows) == len(camo) + len(mods) and
             {r["key"] for r in rows if r["camo"]} == set(camo) and
             {r["key"] for r in rows if not r["camo"]} == set(mods),
-            "The release must include every reviewed package, including embedded mods and 3D objects")
+            "The release must include every reviewed mod, camouflage and 3D object")
     for row in rows:
         key = row["key"]
         details = [row["title"], row["description"]]

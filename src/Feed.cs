@@ -16,7 +16,7 @@ namespace Pack
     internal sealed class Item
     {
         public string id, key, title, description, group, file, version, sha256, preview;
-        public bool camo, bundled;
+        public bool camo;
         public long size;
         [ScriptIgnore] public string Release;
         [ScriptIgnore] public bool Discovered;
@@ -118,7 +118,6 @@ namespace Pack
                 if (!known)
                 {
                     if (new Version(newer.tag.Substring(1)) < new Version(tag.Substring(1))) continue;
-                    row.bundled = false;
                     row.Discovered = true;
                     result.Add(row);
                     continue;
@@ -132,7 +131,6 @@ namespace Pack
                 row.preview = old.preview;
                 row.description = old.description;
                 row.group = old.group;
-                row.bundled = version == previous && old.bundled;
                 result.Add(row);
             }
             if (result.Count == 0) throw new InvalidDataException("В каталоге нет знакомых модов.");
@@ -209,7 +207,7 @@ namespace Pack
 
         static string Hash(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
 
-        // Both HTTP downloads and embedded assets go through the same bounded byte stream.
+        // Verify the exact bytes before moving a download into the cache.
         static void Save(Stream src, string dest, Item item, CancellationToken token, Action<long> progress)
         {
             using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -252,9 +250,7 @@ namespace Pack
                 }
                 temp = dest + "." + Guid.NewGuid().ToString("N") + ".part";
                 Action<Stream> save = s => Save(s, temp, item, token, progress);
-                if (item.bundled) {
-                    using (var stream = Catalog.Resource(item.file)) save(stream);
-                } else if (local != null) {
+                if (local != null) {
                     using (var stream = File.OpenRead(Path.Combine(local, item.Release, item.file))) save(stream);
                 } else Request("download/" + item.Release + "/" + item.file, token, save);
                 token.ThrowIfCancellationRequested();

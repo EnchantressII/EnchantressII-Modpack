@@ -40,12 +40,10 @@ namespace Pack
             var obj = remote.items.Single(i => i.key == "__EnchantressII_DOOM_Collection");
             obj.group = "Моды";
             obj.title = "unexpected";
-            obj.bundled = false;
-            remote.items.First(i => i.camo).bundled = true;
             var resolved = catalog.Resolve(remote, remote.game);
-            Check(resolved.Count == catalog.items.Length && resolved.Single(i => i.key == obj.key).title != "unexpected"
-                && resolved.All(i => i.bundled == catalog.items.Single(b => b.id == i.id).bundled),
-                "Local category, caption or source changed by remote manifest");
+            var resolvedObject = resolved.Single(i => i.key == obj.key);
+            Check(resolved.Count == catalog.items.Length && resolvedObject.title != "unexpected" && resolvedObject.IsObject,
+                "Local category or caption changed by remote manifest");
             remote.repo = "wrong/project";
             Reject<InvalidDataException>(() => catalog.Resolve(remote, remote.game), "Wrong repo accepted");
             var other = Catalog.BuiltIn();
@@ -136,7 +134,7 @@ namespace Pack
             var feed = new Feed(old, cache, testEndpoint: endpoint);
             var update = feed.Check(None).Single();
             Check(update.id == sample.id && update.version == sample.version &&
-                  update.Release == catalog.tag && !update.bundled, "Wrong update selected");
+                  update.Release == catalog.tag, "Wrong update selected");
             // The mirror changes one byte without changing the length on the first attempt.
             Reject<InvalidDataException>(() => Download(feed, update), "Corrupt response accepted");
             Check(!Directory.EnumerateFiles(cache).Any(), "Invalid download left in cache");
@@ -272,27 +270,17 @@ namespace Pack
                 CatalogChecks(catalog);
                 DiscoveryChecks(work, catalog);
                 Console.WriteLine("OK  Shared discovery history, new installer and exact 24-hour expiry");
-                var bundled = catalog.items.Where(i => i.bundled).OrderBy(i => i.size).ToArray();
-                var tank = catalog.items.Single(i => i.key == "TankMan");
+                var mods = catalog.items.Where(i => !i.camo).OrderBy(i => i.size).ToArray();
                 var feed = new Feed(catalog, Path.Combine(work, "cache"), testEndpoint: endpoint.AbsoluteUri);
                 Check(feed.Check(None).Count == 0, "Unexpected updates");
-                UpdateChecks(catalog, bundled[0], endpoint.AbsoluteUri, work);
+                UpdateChecks(catalog, mods[0], endpoint.AbsoluteUri, work);
                 Console.WriteLine("OK  Catalog, update, SHA-256 rejection, retry and cache");
 
                 var selected = new Dictionary<Item, string>();
-                foreach (var item in bundled) selected.Add(item, Download(feed, item));
-                if (full)
-                {
-                    // Also download normally embedded packages over HTTP, using a distinct cache.
-                    var http = new Feed(catalog, Path.Combine(work, "http"), testEndpoint: endpoint.AbsoluteUri);
-                    foreach (var item in catalog.items)
-                    {
-                        item.bundled = false;
-                        selected[item] = Download(http, item);
-                    }
-                }
-                else selected.Add(tank, Download(feed, tank));
-                InstallationChecks(work, catalog, bundled[0], bundled[1], selected);
+                foreach (var item in catalog.items.Where(i => full || i == mods[0] || i == mods[1] ||
+                                                              i.IsObject || i.key == "TankMan"))
+                    selected.Add(item, Download(feed, item));
+                InstallationChecks(work, catalog, mods[0], mods[1], selected);
                 Console.WriteLine("OK  Install, backup, rollback, version scan, preservation of unrelated files");
                 return 0;
             }

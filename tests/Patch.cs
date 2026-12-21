@@ -51,7 +51,7 @@ namespace Pack
                         return 0;
                     case "record-feed":
                         var latest = feed.Sync(Installer.GameVersion(root), CancellationToken.None);
-                        var selected = latest.Single(i => i.key == "Aurora" && i.camo && !i.bundled);
+                        var selected = latest.Single(i => i.key == "Aurora" && i.camo);
                         job.Record(root, new[] { selected });
                         return 0;
                     case "record":

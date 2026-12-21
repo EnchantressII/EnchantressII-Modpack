@@ -27,7 +27,9 @@ def check_ui_update(catalog, release):
         shutil.copyfile(ROOT / "out" / exe.name, exe)
         assets = work / catalog["tag"]
         assets.mkdir()
-        for name in (item["file"], "catalog.json"):
+        requested = {"EnchantressII_" + name for name in ("Rancorous", "PenetrationMarker", "Reticle")}
+        added = [row for row in catalog["items"] if row["key"] in requested]
+        for name in (item["file"], "catalog.json", *(row["file"] for row in added)):
             shutil.copyfile(release / name, assets / name)
         client = work / "sandbox" / "Client"
         target = client / "mods" / catalog["game"]
@@ -48,14 +50,12 @@ def check_ui_update(catalog, release):
               "Incorrect UI update backup")
         check(hashlib.sha256((target / item["file"]).read_bytes()).hexdigest() == item["sha256"],
               "Incorrect UI update package")
-        requested = {"EnchantressII_" + name for name in ("Rancorous", "PenetrationMarker", "Reticle")}
-        added = [row for row in catalog["items"] if row["key"] in requested]
         check(len(added) == 3 and {p.name for p in target.iterdir()} == {item["file"], *(r["file"] for r in added)},
-              "Unexpected files after selecting three embedded mods")
+              "Unexpected files after selecting three mods")
         for row in added:
             check(hashlib.sha256((target / row["file"]).read_bytes()).hexdigest() == row["sha256"],
-                  "Embedded mod failed verification " + row["file"])
-        print("OK  Three selected mods installed offline with matching hashes, no extra packages")
+                  "Downloaded mod failed verification " + row["file"])
+        print("OK  Three selected mods installed from local mirror with matching hashes, no extra packages")
         print("OK  TankMan upgrade, file and backup verified")
 
 
@@ -66,7 +66,10 @@ def verify(full):
           "Release catalog differs from catalog/catalog.json")
     check_ui_update(catalog, release)
     items = catalog["items"]
-    update = min((i for i in items if i["bundled"]), key=lambda item: item["size"])
+    check(all(i["bundled"] is False for i in items), "Expected a download-only catalog")
+    samples = sorted((i for i in items if not i["camo"]), key=lambda item: item["size"])[:2]
+    update = samples[0]
+    selected = [i for i in items if full or i in samples or i["key"] == "TankMan" or i["group"] == "3D-объекты"]
     damaged = False
 
     def corrupt_once(handler, name, path):
@@ -95,14 +98,13 @@ def verify(full):
         for route in [prefix + "latest/download/catalog.json", versioned + "catalog.json", "/assets/catalog.json"]:
             check(hits.count(route) == 2, f"Missing catalog redirects for {route}")
         for item in items:
-            expected = int(full or item["key"] == "TankMan")
+            expected = int(item in selected)
             if item == update:
                 expected += 3  # Corrupt response, retry and recovery after local cache damage.
             for route in [versioned + item["file"], "/assets/" + item["file"]]:
                 check(hits.count(route) == expected, f"Unexpected downloads for {route}")
 
         target = Path(directory) / "client" / "mods" / catalog["game"]
-        selected = [i for i in items if full or i["bundled"] or i["key"] == "TankMan"]
         names = {i["file"] for i in selected} | {"foreign.wotmod"}
         check({p.name for p in target.iterdir()} == names, "Unexpected installed files")
         for item in selected:

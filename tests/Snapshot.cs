@@ -79,7 +79,7 @@ namespace Pack
                     foreach (string key in new[] { "Rancorous", "PenetrationMarker", "Reticle" })
                     {
                         var mod = catalog.items.Single(i => i.key == "EnchantressII_" + key);
-                        Check(!mod.camo && mod.bundled, "Expected embedded mod " + key);
+                        Check(!mod.camo && !mod.IsObject, "Expected mod " + key);
                         search.Text = key;
                         Check(list.Children.Count == 1, "Search by mod name " + key);
                         var entry = (Border)list.Children[0];
@@ -91,7 +91,7 @@ namespace Pack
                     }
                     search.Clear();
                     for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(apply.IsEnabled && ui.ReadyToInstall, "Embedded files not ready");
+                    Check(apply.IsEnabled && ui.ReadyToInstall, "Downloads not ready");
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
                     Check(w.IsEnabled && !apply.IsEnabled, "Mod selection did not finish installing");

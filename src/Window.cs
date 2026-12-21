@@ -646,10 +646,10 @@ namespace Pack
                 body.Children.Add(fields);
             }
             border.Child = body;
-            string label = !allowed ? "Установлено" : item.bundled && !updateRow && !HasUpdate(item) ? "" : Size(item.size);
+            string label = !allowed ? "Установлено" : Size(item.size);
             if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
             bool isNew = recent.Contains(item.id);
-            if (!news && isNew && !installed.ContainsKey(item.id)) label = label == "" ? "Новинка" : "Новинка  ·  " + label;
+            if (!news && isNew && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
             if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
             if (item.key == "Mirium" && item.version == "3.0.2" && !updateRow && allowed) label += "  ·  Тестовая версия";
             refresh[item.id] = () => {

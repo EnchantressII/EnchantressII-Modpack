@@ -38,7 +38,6 @@ namespace Pack
                         item.file != local.file || item.version != local.version ||
                         item.sha256 != local.sha256 || item.size != local.size)
                         throw new InvalidDataException("Catalog mismatch for " + item.id);
-                    item.bundled = false;
                 }
                 Console.WriteLine($"OK  Catalog {catalog.tag}, WoT EU {catalog.game}, {remote.Count} packages");
                 var files = new Dictionary<Item, string>();
