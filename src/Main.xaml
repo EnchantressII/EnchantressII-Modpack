@@ -52,7 +52,7 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="Tab" BorderBrush="Transparent" Background="Transparent" BorderThickness="0,0,0,2" Padding="17,2,17,0">
+          <Border x:Name="Tab" BorderBrush="Transparent" Background="Transparent" BorderThickness="0,0,0,2" Padding="14,2,14,0">
             <ContentPresenter VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -112,6 +112,21 @@
               <Setter TargetName="Tick" Property="Stroke" Value="{StaticResource Green}"/>
               <Setter TargetName="Tick" Property="Data" Value="M 0 0 L 10 0"/>
             </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="News"/><Condition Property="IsChecked" Value="True"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="Background" Value="#FFAA63"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#FFBE78"/>
+              <Setter TargetName="Tick" Property="Stroke" Value="#30192E"/>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="News"/><Condition Property="IsChecked" Value="{x:Null}"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#FFA966"/>
+              <Setter TargetName="Tick" Property="Stroke" Value="#FFA966"/>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="News"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#FFBE78"/>
+            </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -171,6 +186,38 @@
     <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="#30323D" Background="#191B25">
       <DockPanel Margin="4,0,26,0">
         <StackPanel Orientation="Horizontal">
+          <RadioButton x:Name="News" AutomationProperties.Name="Новинки" ToolTip="Новые пакеты за последние 24 часа">
+            <RadioButton.Template>
+              <ControlTemplate TargetType="RadioButton">
+                <Border x:Name="Band" Background="#382B2030" Padding="15,2,15,0" BorderThickness="0,0,0,2" BorderBrush="Transparent">
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Band" Property="Background" Value="#42293D"/></Trigger>
+                  <Trigger Property="IsChecked" Value="True">
+                    <Setter TargetName="Band" Property="Background"><Setter.Value>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#4B2B28" Offset="0"/><GradientStop Color="#342349" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Setter.Value></Setter>
+                    <Setter TargetName="Band" Property="BorderBrush"><Setter.Value>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FF733E" Offset="0"/><GradientStop Color="#FFBC69" Offset=".45"/><GradientStop Color="#AD75FF" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Setter.Value></Setter>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Band" Property="BorderBrush" Value="#FFCB85"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </RadioButton.Template>
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M9 3 Q10 12 18 13 Q10 14 9 23 Q8 14 0 13 Q8 12 9 3 Z M19 0 V8 M15 4 H23 M20 17 V21 M18 19 H22"/>
+              <TextBlock Text="Новинки"/>
+              <Border Name="NewsBadge" Background="#623126" CornerRadius="9" Padding="6,1" Margin="9,1,0,0">
+                <TextBlock Name="NewsCount" Foreground="#FFD09B" FontSize="12" FontWeight="Bold"/>
+              </Border>
+            </StackPanel>
+          </RadioButton>
           <RadioButton x:Name="Mods" AutomationProperties.Name="Моды">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource LineIcon}" Data="M1,6 L11,1 21,6 11,11 Z M1,11 L11,16 21,11 M1,16 L11,21 21,16"/>
@@ -202,7 +249,7 @@
         <CheckBox x:Name="All" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="9,0,0,0"/>
       </DockPanel>
     </Border>
-    <Grid Grid.Row="2" ClipToBounds="True">
+    <Grid x:Name="Panel" Grid.Row="2" ClipToBounds="True">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -239,7 +286,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
             <StackPanel Orientation="Horizontal">
-              <Path Style="{StaticResource LineIcon}" Stroke="{StaticResource Mint}" Data="M1,6 L11,1 21,6 21,17 11,22 1,17 Z M1,6 L11,11 21,6 M11,11 V22 M6,3.5 L16,8.5"/>
+              <Path x:Name="BoxIcon" Style="{StaticResource LineIcon}" Stroke="{StaticResource Mint}" Data="M1,6 L11,1 21,6 21,17 11,22 1,17 Z M1,6 L11,11 21,6 M11,11 V22 M6,3.5 L16,8.5"/>
               <TextBlock Name="Summary" FontSize="15" VerticalAlignment="Center" FontWeight="SemiBold"/>
               <TextBlock Name="Total" Margin="12,0,0,0" Foreground="{StaticResource Mint}" FontSize="15" FontWeight="SemiBold"/>
             </StackPanel>

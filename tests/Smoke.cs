@@ -86,6 +86,34 @@ namespace Pack
             Reject<InvalidDataException>(() => catalog.Updates(other), "Duplicate ID accepted");
         }
 
+        static void DiscoveryChecks(string work, Catalog catalog)
+        {
+            var folder = Path.Combine(work, "history");
+            var first = new DiscoveryHistory(folder, catalog);
+            var second = new DiscoveryHistory(folder, catalog);
+            var now = new DateTime(2026, 12, 21, 23, 55, 0, DateTimeKind.Utc).AddTicks(123);
+            var camo = new Item { id = "enchantressii.camouflage.aurora", version = "1.0.0", camo = true };
+            var mod = new Item { id = "enchantressii.hangarclock", version = "1.0.0" };
+            first.Observe(new[] { camo }, now);
+            second.Observe(new[] { mod, camo }, now.AddHours(1));
+            first.Observe(Array.Empty<Item>(), now.AddHours(2));
+            Check(catalog.items.All(i => !first.FirstSeen(i.id).HasValue) &&
+                  second.FirstSeen(camo.id) == now && first.FirstSeen(mod.id) == now.AddHours(1),
+                  "Discovery history lost another installer's records");
+
+            var extra = new Item { id = "enchantressii.another" };
+            var expanded = new Catalog { game = "2.4.2.3", items = catalog.items.Concat(new[] { mod, extra }).ToArray() };
+            var restarted = new DiscoveryHistory(folder, expanded);
+            restarted.Observe(expanded.items, now.AddHours(3));
+            Check(restarted.FirstSeen(extra.id) == now.AddHours(3) && restarted.IsNew(mod.id, now.AddDays(1)),
+                  "Expanded installer reset the original baseline");
+            camo.version = "1.0.1";
+            restarted.Observe(new[] { camo }, now.AddDays(1));
+            Check(restarted.FirstSeen(camo.id)?.Kind == DateTimeKind.Utc &&
+                  restarted.IsNew(camo.id, now.AddDays(1).AddTicks(-1)) && !restarted.IsNew(camo.id, now.AddDays(1)),
+                  "Returning style or version update extended the 24-hour window");
+        }
+
         static string Download(Feed feed, Item item)
         {
             long progress = 0;
@@ -242,6 +270,8 @@ namespace Pack
                 Console.WriteLine("OK  EU version parsing, read-only detection and patch folder creation");
                 var catalog = Catalog.BuiltIn();
                 CatalogChecks(catalog);
+                DiscoveryChecks(work, catalog);
+                Console.WriteLine("OK  Shared discovery history, new installer and exact 24-hour expiry");
                 var bundled = catalog.items.Where(i => i.bundled).OrderBy(i => i.size).ToArray();
                 var tank = catalog.items.Single(i => i.key == "TankMan");
                 var feed = new Feed(catalog, Path.Combine(work, "cache"), testEndpoint: endpoint.AbsoluteUri);

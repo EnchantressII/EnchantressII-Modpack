@@ -6,6 +6,8 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace Pack
@@ -38,7 +40,7 @@ namespace Pack
         }
 
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
             try
             {
@@ -49,8 +51,16 @@ namespace Pack
                 var next = Path.Combine(here, "next.json");
                 var mods = Path.Combine(here, "sandbox", "Client", "mods", original.game);
                 var cache = Path.Combine(here, "sandbox", "cache");
-                Check(!Directory.EnumerateFileSystemEntries(mods).Any() && !Directory.Exists(cache),
-                      "Expected an empty, isolated client");
+                bool restart = args.SequenceEqual(new[] { "--restart" });
+                var clockPath = Path.Combine(here, "first-utc.txt");
+                if (!restart)
+                {
+                    Check(args.Length == 0 && !Directory.EnumerateFileSystemEntries(mods).Any() && !Directory.Exists(cache),
+                          "Expected an empty, isolated client");
+                    File.WriteAllText(clockPath, (DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond).ToString());
+                }
+                var firstSeen = new DateTime(long.Parse(File.ReadAllText(clockPath)) * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+                var now = restart ? firstSeen.AddMinutes(1439) : firstSeen;
                 Catalog Read(string path)
                 {
                     using (var stream = File.OpenRead(path)) return Catalog.Read(stream);
@@ -67,7 +77,7 @@ namespace Pack
 
                 var app = new Application();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-                var ui = new MainWindow(true);
+                var ui = new MainWindow(true, null, () => now);
                 var window = ui.window;
                 T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
                 var list = Get<Grid>("List");
@@ -85,6 +95,38 @@ namespace Pack
                     search.Clear();
                     Get<RadioButton>(name).IsChecked = true;
                     Pump();
+                }
+                void Save(string name)
+                {
+                    const int width = 1120, height = 650;
+                    var root = (FrameworkElement)window.Content;
+                    root.Measure(new Size(width, height));
+                    root.Arrange(new Rect(0, 0, width, height));
+                    root.UpdateLayout();
+                    Pump();
+                    root.UpdateLayout();
+                    var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(root);
+                    var output = new PngBitmapEncoder();
+                    output.Frames.Add(BitmapFrame.Create(bitmap));
+                    using (var file = File.Create(Path.Combine(here, name + ".png"))) output.Save(file);
+                }
+                void News(params Item[] expected)
+                {
+                    Tab("News");
+                    var files = list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(n => n).ToArray();
+                    var count = Get<TextBlock>("NewsCount").Text;
+                    Check(files.SequenceEqual(expected.Select(i => i.file).OrderBy(n => n)),
+                          "Wrong news at " + (now - firstSeen) + ": " + string.Join(", ", files));
+                    Check(count == expected.Length.ToString() || (expected.Length == 0 && count == ""),
+                          "Wrong news count at " + (now - firstSeen) + ": " + count);
+                }
+                void PreviewLoaded(Item item)
+                {
+                    var row = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
+                    Wait(() => ((DockPanel)row.Child).Children.OfType<Border>().Any(tile =>
+                            tile.Background is ImageBrush brush && brush.Opacity == 1 && brush.ImageSource != window.Icon),
+                         "New PNG was not loaded from the release");
                 }
                 void Inventory(params Item[] expected)
                 {
@@ -113,11 +155,15 @@ namespace Pack
                     Page("Camo", "CamoCount", style, original.items.Count(i => i.camo) + 1);
                     Page("Objects", "ObjectCount", obj, original.items.Count(i => i.IsObject) + 1);
                 }
-                void Pick(string tab, Item item)
+                CheckBox Choice(string tab, Item item)
                 {
                     Tab(tab);
                     var row = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
-                    var box = ((DockPanel)row.Child).Children.OfType<CheckBox>().Single();
+                    return ((DockPanel)row.Child).Children.OfType<CheckBox>().Single();
+                }
+                void Pick(string tab, Item item)
+                {
+                    var box = Choice(tab, item);
                     Check(box.IsEnabled && box.IsChecked == false, "New package must be opt-in: " + item.key);
                     box.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Check(box.IsChecked == true, "Selection failed: " + item.key);
@@ -133,33 +179,50 @@ namespace Pack
                 }
 
                 Sync(true);
+                News(addon, camo, obj);
                 CheckPages(camo);
-                Sync();
-                CheckPages(camo);
-                Tab("Updates");
-                Check(list.Children.Count == 0 && !apply.IsEnabled, "Uninstalled items offered as updates");
-                Check(!Directory.Exists(cache) || !Directory.EnumerateFiles(cache, "*.pkg").Any(),
-                      "Discovery fetched an unselected package");
-                Inventory();
-                Pick("Mods", addon);
-                Install(false);
-                Inventory(addon);
-                Check(!File.Exists(Path.Combine(cache, camo.sha256 + ".pkg")) &&
-                      !File.Exists(Path.Combine(cache, obj.sha256 + ".pkg")), "Unselected downloads");
-                Pick("Camo", camo);
-                Pick("Objects", obj);
-                Install(false);
-                Inventory(addon, camo, obj);
-                Console.WriteLine("OK  Three new IDs in WPF, localized search, missing preview and selective installation");
+                if (!restart)
+                {
+                    File.Copy(Path.Combine(here, "illustrated.json"), latest, true);
+                    Sync();
+                    CheckPages(camo);
+                    Tab("Updates");
+                    Check(list.Children.Count == 0 && !apply.IsEnabled, "Uninstalled items offered as updates");
+                    Check(!Directory.Exists(cache) || !Directory.EnumerateFiles(cache, "*.pkg").Any(),
+                          "Discovery fetched an unselected package");
+                    Inventory();
+                    News(addon, camo, obj);
+                    PreviewLoaded(camo);
+                    Save("news-demo");
+                    Pick("News", addon);
+                    Check(Choice("Mods", addon).IsChecked == true, "News selection missing from Mods");
+                    Install(false);
+                    Inventory(addon);
+                    News(addon, camo, obj);
+                    Check(!File.Exists(Path.Combine(cache, camo.sha256 + ".pkg")) &&
+                          !File.Exists(Path.Combine(cache, obj.sha256 + ".pkg")), "Unselected downloads");
+                    Pick("Camo", camo);
+                    Check(Choice("News", camo).IsChecked == true, "Camo selection missing from News");
+                    Pick("News", obj);
+                    Check(Choice("Objects", obj).IsChecked == true, "News selection missing from Objects");
+                    Install(false);
+                    Inventory(addon, camo, obj);
+                    News(addon, camo, obj);
+                    window.Close();
+                    Console.WriteLine("OK  Three new IDs, localized search, remote preview and shared opt-in selection");
+                    return 0;
+                }
 
+                // Reopen the very same sandbox in a new process at 23h59, then change one version.
+                Inventory(addon, camo, obj);
+                Sync();
+                News(addon, camo, obj);
                 File.Copy(next, latest, true);
                 Sync(true);
                 Sync();
+                News(addon, updated, obj);
                 Tab("Camo");
-                var newCard = list.Children.OfType<Border>().Single(b => (string)b.Tag == updated.file);
-                var preview = ((DockPanel)newCard.Child).Children.OfType<Border>().Single();
-                Wait(() => preview.Background is System.Windows.Media.ImageBrush brush && brush.Opacity == 1,
-                      "New PNG was not loaded from the release");
+                PreviewLoaded(updated);
                 Tab("Updates");
                 Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == updated.file,
                       "Expected one update for the new camouflage ID");
@@ -169,9 +232,19 @@ namespace Pack
                 Inventory(addon, updated, obj);
                 Sync();
                 Check(list.Children.Count == 0 && !apply.IsEnabled, "Installed upgrade still offered");
+                News(addon, updated, obj);
+                now = firstSeen.AddHours(24);
+                ui.RefreshNewItems();
+                Pump();
+                Check(list.Children.Count == 0, "Expired news remained on the active tab");
+                News();
+                Save("news-empty");
+                Sync();
+                News();
                 CheckPages(updated);
+                Inventory(addon, updated, obj);
                 window.Close();
-                Console.WriteLine("OK  Same application recognized the new version without duplicate cards");
+                Console.WriteLine("OK  Restart at 23h59, upgrade without duplicates, news expired at 24h only");
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

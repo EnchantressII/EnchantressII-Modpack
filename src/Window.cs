@@ -19,7 +19,7 @@ using Forms = System.Windows.Forms;
 
 namespace Pack
 {
-    internal sealed class MainWindow
+    internal sealed partial class MainWindow
     {
         internal readonly Window window;
         readonly Catalog catalog = Catalog.BuiltIn();
@@ -42,7 +42,7 @@ namespace Pack
         readonly TextBox search;
         readonly RadioButton[] tabs;
         readonly Brush mint, sub, cyan;
-        const int Mods = 0, Camo = 1, Objects = 2, Updates = 3;
+        const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4;
         string target, clientRoot, clientGame, feedGame, autoRoot;
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
@@ -63,7 +63,7 @@ namespace Pack
             public CancellationTokenSource cancel;
         }
 
-        public MainWindow(bool sandbox, Action<Uri> openLink = null)
+        public MainWindow(bool sandbox, Action<Uri> openLink = null, Func<DateTime> utcNow = null)
         {
             using (var stream = Catalog.Resource("Main.xaml")) window = (Window)XamlReader.Load(stream);
             window.Height = Math.Min(window.Height, SystemParameters.WorkArea.Height - 12);
@@ -87,8 +87,9 @@ namespace Pack
             reset = Find<Button>("Reset");
             choose = Find<Button>("Choose");
             check = Find<Button>("Check");
-            tabs = new[] { Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
+            tabs = new[] { Find<RadioButton>("News"), Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
                 Find<RadioButton>("Objects"), Find<RadioButton>("Updates") };
+            StartNews(home, utcNow ?? (() => DateTime.UtcNow));
             window.Title = (demo ? "Предпросмотр • " : "") + window.Title;
             window.Icon = ReadImage("brand.png");
             Find<Image>("Brand").Source = window.Icon;
@@ -152,10 +153,11 @@ namespace Pack
             window.Closing += (s, e) => {
                 if (applying) { e.Cancel = true; return; }
                 monitor.Stop();
+                newsTimer.Stop();
                 disposed = true;
                 lifetime.Cancel();
             };
-            tabs[demo ? Camo : Mods].IsChecked = true;
+            tabs[News].IsChecked = true;
         }
 
         void SetTarget(string root)
@@ -278,11 +280,12 @@ namespace Pack
             if (!Compatible) yield break;
             string q = search.Text.Trim();
             foreach (var i in available.Values
-                .OrderByDescending(x => x.Discovered && !installed.ContainsKey(x.id))
+                .OrderByDescending(x => recent.Contains(x.id) ? history.FirstSeen(x.id) : null)
                 .ThenByDescending(i => page == Camo && resources.Contains("previews/" + i.key + ".gif"))
                 .ThenBy(i => i.camo ? i.title : "", StringComparer.CurrentCultureIgnoreCase))
             {
-                if (page == Updates ? !InUpdates(i) : page != (i.camo ? Camo : i.IsObject ? Objects : Mods)) continue;
+                if (page == News ? !recent.Contains(i.id) :
+                    page == Updates ? !InUpdates(i) : page != (i.camo ? Camo : i.IsObject ? Objects : Mods)) continue;
                 if (q.Length == 0 || (i.title + " " + i.key + " " + i.group).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
                     yield return i;
             }
@@ -339,6 +342,7 @@ namespace Pack
                 foreach (var row in next) available.Add(row.id, row);
                 if (clientRoot != null) SetTarget(clientRoot);
                 if (!background) notice = "";
+                ObserveNews(next);
                 if (changed > 0) notice = "Версии изменились. Выберите обновления заново.";
             }
             catch (Exception ex) {
@@ -488,19 +492,20 @@ namespace Pack
             list.Children.Clear();
             list.RowDefinitions.Clear();
             refresh.Clear();
+            RenderNews();
             var items = Current().ToList();
             Text("Hint").Visibility = Show(search.Text == "");
             Text("ModCount").Text = available.Values.Count(i => !i.camo && !i.IsObject).ToString();
             Text("CamoCount").Text = available.Values.Count(i => i.camo).ToString();
             Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
-            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0);
+            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && (page != News || search.Text.Trim() != ""));
             Text("Empty").Text = search.Text.Trim() != "" ? "Ничего не найдено" :
                 checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
                 target == null ? "Укажите папку игры" :
                 !checkedFeed ? "Проверьте обновления" : "Все моды обновлены";
             Find<ScrollViewer>("Scroll").ScrollToHome();
-            int columns = page == Updates || page == Objects ? 1 : 2;
+            int columns = page == Updates || page == Objects || page == News ? 1 : 2;
             for (int i = 0; i < items.Count; i++)
             {
                 if (i % columns == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -533,7 +538,7 @@ namespace Pack
         {
             var icon = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8),
                 VerticalAlignment = VerticalAlignment.Center, Background = Paint("#322D4D"), Margin = new Thickness(0,0,16,0) };
-            if (item.camo)
+            if (item.camo && page != News)
             {
                 PaintPreview(icon, item);
                 return icon;
@@ -555,8 +560,13 @@ namespace Pack
                 default:
                     data = "M1,6 L11,1 21,6 11,11 Z M1,11 L11,16 21,11 M1,16 L11,21 21,16"; break;
             }
+            if (page == News) {
+                icon.Background = Surface("#56313A","#41295D");
+                if (item.IsObject) data = "M2,6 L12,1 22,6 22,18 12,23 2,18 Z M2,6 L12,11 22,6 M12,11 V23 M7,3.5 L17,8.5";
+                if (item.camo) data = "M2,2 L9,2 9,18 A3.5,3.5 0 0 1 2,18 Z M9,8 L14,3 19,8 9,18 M15,13 H21 V21 H6 M2,8 H9 M2,14 H9 M5.4,17.5 H5.6";
+            }
             icon.Child = new System.Windows.Shapes.Path {
-                Data = Geometry.Parse(data), Stroke = Paint("#B4A3FF"), StrokeThickness = 1.7, Stretch = Stretch.Uniform,
+                Data = Geometry.Parse(data), Stroke = page == News ? tangerine : Paint("#B4A3FF"), StrokeThickness = 1.7, Stretch = Stretch.Uniform,
                 Width = 24, Height = 24, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
             };
@@ -565,15 +575,16 @@ namespace Pack
 
         Border Card(Item item)
         {
+            bool news = page == News;
             bool allowed = CanSelect(item), updateRow = page == Updates, art = item.camo && !updateRow;
             var border = new Border {
                 Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
-                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : art ? 110 : 92,
+                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : news || art ? 110 : 92,
                 Cursor = allowed ? Cursors.Hand : Cursors.Arrow
             };
             var body = new DockPanel();
             var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(16,0,15,0), IsEnabled = allowed, IsHitTestVisible = allowed };
+                Margin = new Thickness(16,0,15,0), Tag = news ? "News" : null, IsEnabled = allowed, IsHitTestVisible = allowed };
             AutomationProperties.SetName(box, item.Label);
             DockPanel.SetDock(box,Dock.Left);
             body.Children.Add(box);
@@ -585,7 +596,7 @@ namespace Pack
             }
             var detail = Label("", 13, cyan, true);
             var title = Label(item.title, 17, Paint("#F4F4FA"), true);
-            if (updateRow || item.IsObject)
+            if (updateRow || item.IsObject || news)
             {
                 var icon = ItemIcon(item);
                 DockPanel.SetDock(icon, Dock.Left);
@@ -615,18 +626,30 @@ namespace Pack
             else
             {
                 var fields = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,art ? 1 : 16,10) };
+                if (news)
+                {
+                    var type = Label(item.camo ? "Камуфляж" : item.IsObject ? "3D-объект" : "Мод", 12, tangerine, true);
+                    type.Margin = new Thickness(0,0,0,2);
+                    fields.Children.Add(type);
+                    detail.Margin = new Thickness(14,0,24,0);
+                    DockPanel.SetDock(detail, Dock.Right);
+                    body.Children.Add(detail);
+                }
                 fields.Children.Add(title);
-                var description = Label(item.description, 13.5, textSoft);
+                var description = Label(item.description, 13.5, news ? Paint("#D0C2DB") : textSoft);
                 description.Margin = new Thickness(0,3,0,0);
                 fields.Children.Add(description);
-                detail.Margin = new Thickness(0,6,0,0);
-                fields.Children.Add(detail);
+                if (!news) {
+                    detail.Margin = new Thickness(0,6,0,0);
+                    fields.Children.Add(detail);
+                }
                 body.Children.Add(fields);
             }
             border.Child = body;
             string label = !allowed ? "Установлено" : item.bundled && !updateRow && !HasUpdate(item) ? "" : Size(item.size);
             if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
-            if (item.Discovered && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
+            bool isNew = recent.Contains(item.id);
+            if (!news && isNew && !installed.ContainsKey(item.id)) label = label == "" ? "Новинка" : "Новинка  ·  " + label;
             if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
             if (item.key == "Mirium" && item.version == "3.0.2" && !updateRow && allowed) label += "  ·  Тестовая версия";
             refresh[item.id] = () => {
@@ -635,6 +658,13 @@ namespace Pack
                 border.Background = on ? marked : border.IsMouseOver && allowed ? hover : normal;
                 border.BorderBrush = on ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
                 detail.Foreground = choice?.error != null ? warning : !allowed ? sub : on ? mint : cyan;
+                if (news)
+                {
+                    border.Background = on ? newsMarked : border.IsMouseOver && allowed ? newsHover : newsSurface;
+                    border.BorderBrush = on ? tangerine : border.IsMouseOver && allowed ? newsFocus : newsEdge;
+                    if (choice?.error == null) detail.Foreground = on ? tangerine : newsLight;
+                }
+                else if (isNew && !installed.ContainsKey(item.id) && !on) detail.Foreground = tangerine;
                 detail.Text = !on || choice.path != null ? label : choice.error != null ? "Ошибка загрузки" :
                     (100L * choice.received / item.size) + " %";
                 detail.Visibility = Show(detail.Text.Length > 0);

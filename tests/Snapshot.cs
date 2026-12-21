@@ -48,6 +48,8 @@ namespace Pack
                 var search = Get<TextBox>("Search");
                 var all = Get<CheckBox>("All");
                 var autoUpdate = Get<CheckBox>("AutoUpdate");
+                var news = Get<RadioButton>("News");
+                Check(news.IsChecked == true && ((StackPanel)news.Parent).Children[0] == news, "News must be first and active");
                 var catalog = Catalog.BuiltIn();
                 var objects = catalog.items.Where(i => i.IsObject).ToArray();
                 var doom = objects.Single(i => i.key == "__EnchantressII_DOOM_Collection");
@@ -148,6 +150,8 @@ namespace Pack
                         b.TranslatePoint(new Point(0, b.ActualHeight), viewer).Y <= viewer.ActualHeight + 1),
                         "Clipped cards in " + key);
                 }
+                Save("news",1120,620);
+                Get<RadioButton>("Camo").IsChecked = true;
                 Save("camouflage");
                 var n = list.Children.Count;
                 Check(n == catalog.items.Count(i => i.camo) &&

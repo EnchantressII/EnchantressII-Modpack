@@ -299,6 +299,20 @@
       "bundled": false
     },
     {
+      "id": "enchantressii.camouflage.update",
+      "key": "Update",
+      "title": "Апдейт",
+      "description": "По полосам и надписям UPDATE пробегают синие и красные огни.",
+      "group": "Камуфляжи",
+      "camo": true,
+      "file": "__EnchantressII_Camouflage_Update_1.0.0.wotmod",
+      "version": "1.0.0",
+      "size": 20439397,
+      "sha256": "deb96aa6a1ff78510c84b72694add600e7c2a76ba33de668fd17967bc7b532e8",
+      "preview": "previews/Update.png",
+      "bundled": false
+    },
+    {
       "id": "enchantressii.camouflage.vozdayanie",
       "key": "Vozdayanie",
       "title": "Воздаяние",

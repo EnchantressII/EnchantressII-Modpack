@@ -1,4 +1,4 @@
-"""Exercise two future releases in one isolated copy of the old WPF installer."""
+"""Exercise discovery and the 24-hour news list across two isolated WPF sessions."""
 import hashlib
 import json
 import re
@@ -38,11 +38,11 @@ def release(work, original, tag, camo_version):
     folder.mkdir()
     added = [
         package(folder, "EnchantressII_TestAddon", "enchantressii.testaddon", "1.0.0",
-                "Тестовый компас", "Показывает направление движения.", "Интерфейс"),
+                "Компас", "Показывает, куда движется танк.", "Интерфейс"),
         package(folder, "TestCamo", "enchantressii.camouflage.testcamo", camo_version,
-                "Тестовый иней", "На броне появляются ледяные узоры.", "Камуфляжи"),
+                "Снежные вершины", "На броне мерцают заснеженные горы.", "Камуфляжи"),
         package(folder, "EnchantressII_TestObject", "enchantressii.testobject", "1.0.0",
-                "Тестовый фонарь", "На башне загорается фонарь.", "3D-объекты"),
+                "Сигнальный фонарь", "На башне загорается фонарь.", "3D-объекты"),
     ]
     catalog = dict(original, tag=tag, items=original["items"] + added)
     (folder / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
@@ -65,15 +65,20 @@ def exercise(work):
         f"<version.xml><version>v.{game} #1018</version><meta><realm>EU</realm></meta></version.xml>",
         encoding="utf-8")
     first, previous = release(work, original, tag, "1.0.0")
-    second, current = release(work, original, next_tag(tag), "1.0.1")
-    (second / 'previews').mkdir()
-    shutil.copyfile(ROOT / 'previews/TankMan.png', second / 'previews/TestCamo.png')
+    # First discover without artwork, then supply the preview before any installation.
+    illustrated, _ = release(work, original, next_tag(tag), "1.0.0")
+    updated, current = release(work, original, next_tag(illustrated.name), "1.0.1")
+    for folder in (illustrated, updated):
+        (folder / "previews").mkdir()
+        shutil.copyfile(ROOT / "previews/GlacierPulse.png", folder / "previews/TestCamo.png")
     latest = work / original["tag"]
     latest.mkdir()
     # Preview reads the catalog at the original tag, then assets at the resolved tag.
     shutil.copyfile(first / "catalog.json", latest / "catalog.json")
-    shutil.copyfile(second / "catalog.json", work / "next.json")
+    shutil.copyfile(illustrated / "catalog.json", work / "illustrated.json")
+    shutil.copyfile(updated / "catalog.json", work / "next.json")
     subprocess.run([str(exe)], cwd=work, check=True, timeout=60)
+    subprocess.run([str(exe), "--restart"], cwd=work, check=True, timeout=60)
 
     installed = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()}
     if installed != {r["file"]: r["sha256"] for r in current}:
@@ -82,7 +87,11 @@ def exercise(work):
     backup, = (client / "EnchantressII_Backups").rglob("*.wotmod")
     if backup.name != old["file"] or hashlib.sha256(backup.read_bytes()).hexdigest() != old["sha256"]:
         raise RuntimeError("Wrong backup for the newly discovered camouflage")
-    print(f"OK  {original['tag']} discovered {tag}, then upgraded the new camouflage from {second.name}")
+    screens = ROOT / "out" / "screens"
+    screens.mkdir(exist_ok=True)
+    for name in ("news-demo.png", "news-empty.png"):
+        shutil.copyfile(work / name, screens / name)
+    print(f"OK  {original['tag']} discovered {tag}, then upgraded the new camouflage from {updated.name}")
 
 
 if __name__ == "__main__":

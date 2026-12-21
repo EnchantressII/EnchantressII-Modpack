@@ -193,6 +193,10 @@ namespace Pack
             }
             if (p.versions.Count == 0) return 0;
             var release = feed.Sync(game, token).ToDictionary(i => i.id);
+            try { new DiscoveryHistory(folder, catalog).Observe(release.Values, DateTime.UtcNow); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+            { /* An unavailable history must not block patch migration. */ }
             var pending = new List<Item>();
             foreach (var pair in p.versions)
             {
