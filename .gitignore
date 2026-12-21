@@ -1,0 +1,10 @@
+/out/
+*.wotmod
+*.pkg
+*.part
+*.exe
+*.user
+__pycache__/
+.env
+.env.*
+.vs/

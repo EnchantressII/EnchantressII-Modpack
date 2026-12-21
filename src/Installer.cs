@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Xml;
+
+namespace Pack
+{
+    internal static class Installer
+    {
+        static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+        const int XmlLimit = 128 * 1024;
+
+        static void Require(bool ok, string error)
+        {
+            if (!ok) throw new InvalidOperationException(error);
+        }
+
+        // Check each component before opening a file or descending into a directory.
+        static void PlainPath(string path)
+        {
+            var parent = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(parent)) PlainPath(parent);
+            Require((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0,
+                    "Обнаружена ссылка или точка подключения в пути " + path);
+        }
+
+        static XmlDocument ReadXml(Stream source)
+        {
+            var xml = new XmlDocument { XmlResolver = null };
+            using (var reader = XmlReader.Create(source, new XmlReaderSettings {
+                XmlResolver = null, DtdProcessing = DtdProcessing.Prohibit,
+                MaxCharactersInDocument = XmlLimit
+            })) xml.Load(reader);
+            return xml;
+        }
+
+        public static string GameVersion(string root)
+        {
+            Require(!string.IsNullOrWhiteSpace(root), "Выберите папку World of Tanks.");
+            var file = Path.Combine(Path.GetFullPath(root), "version.xml");
+            Require(File.Exists(file), "В папке игры не найден version.xml.");
+            PlainPath(file);
+            XmlDocument xml;
+            using (var input = File.OpenRead(file)) xml = ReadXml(input);
+            var realms = xml.SelectNodes("/version.xml/meta/realm");
+            Require(realms.Count == 1 && realms[0].SelectSingleNode("*") == null &&
+                    Names.Equals(realms[0].InnerText.Trim(), "EU"), "Нужен клиент World of Tanks EU.");
+            var versions = xml.SelectNodes("/version.xml/version");
+            Require(versions.Count == 1 && versions[0].SelectSingleNode("*") == null,
+                    "В version.xml не удалось однозначно определить версию игры.");
+            var match = Regex.Match(versions[0].InnerText.Trim(),
+                @"\A(?:v\.)?([0-9]+(?:\.[0-9]+){3})(?:[ \t]+#[0-9]+)?\z");
+            if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var number))
+                throw new InvalidOperationException("Неизвестный формат версии игры в version.xml.");
+            return number.ToString(4);
+        }
+
+        static string TargetPath(string root, string game)
+        {
+            // Only a canonical four-part version from the local EU client can become a path component.
+            Require(GameVersion(root) == game,
+                    "Для этой сборки нужен клиент World of Tanks EU " + game + ".");
+            return Path.Combine(Path.GetFullPath(root), "mods", game);
+        }
+
+        public static string ValidateRoot(string root, string game)
+        {
+            var target = TargetPath(root, game);
+            Require(Directory.Exists(target), "Не найдена папка модов " + target);
+            PlainPath(target);
+            return target;
+        }
+
+        // A newly patched client may not have its version directory yet. Browsing stays read-only.
+        public static string DetectTarget(string root, string game)
+        {
+            var target = TargetPath(root, game);
+            var mods = Path.GetDirectoryName(target);
+            Require(Directory.Exists(mods), "Не найдена папка модов " + mods);
+            PlainPath(mods);
+            Require(!File.Exists(target), "Путь к папке модов занят файлом.");
+            if (Directory.Exists(target)) PlainPath(target);
+            return target;
+        }
+
+        public static string EnsureTarget(string root, string game)
+        {
+            var target = DetectTarget(root, game);
+            if (!Directory.Exists(target))
+            {
+                CheckClosed(Path.GetFullPath(root));
+                Directory.CreateDirectory(target);
+            }
+            return ValidateRoot(root, game);
+        }
+
+        sealed class Package
+        {
+            public string Path, Id, Version;
+        }
+
+        static Package Inspect(string path)
+        {
+            PlainPath(path);
+            using (var input = File.OpenRead(path))
+            using (var archive = new ZipArchive(input, ZipArchiveMode.Read))
+            {
+                var meta = archive.GetEntry("meta.xml");
+                if (meta == null || meta.Length > XmlLimit ||
+                    archive.Entries.Count(e => Names.Equals(e.FullName, "meta.xml")) != 1)
+                    return null;
+                XmlDocument xml;
+                using (var data = meta.Open()) xml = ReadXml(data);
+                if (xml.SelectNodes("/root/id").Count != 1 || xml.SelectNodes("/root/version").Count != 1)
+                    return null;
+                return new Package {
+                    Path = path,
+                    Id = xml.SelectSingleNode("/root/id").InnerText.Trim(),
+                    Version = xml.SelectSingleNode("/root/version").InnerText.Trim()
+                };
+            }
+        }
+
+        static IEnumerable<Package> Inventory(string folder)
+        {
+            PlainPath(folder);
+            foreach (var path in Directory.EnumerateFiles(folder, "*.wotmod"))
+            {
+                if (!Names.Equals(Path.GetExtension(path), ".wotmod")) continue;
+                Package entry;
+                // Unrecognised packages are never moved. A matching filename still blocks installation.
+                try { entry = Inspect(path); }
+                catch (InvalidDataException) { continue; }
+                catch (XmlException) { continue; }
+                if (entry != null) yield return entry;
+            }
+            foreach (var subfolder in Directory.EnumerateDirectories(folder))
+                foreach (var entry in Inventory(subfolder))
+                    yield return entry;
+        }
+
+        public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null)
+        {
+            var ids = new HashSet<string>(known.Select(i => i.id), Names);
+            var result = new Dictionary<string, string>(Names);
+            foreach (var p in Inventory(Path.GetFullPath(target)))
+            {
+                if (!ids.Contains(p.Id) || !Version.TryParse(p.Version, out var version)) continue;
+                if (result.ContainsKey(p.Id)) duplicates?.Add(p.Id);
+                if (!result.TryGetValue(p.Id, out var prev) || version > new Version(prev))
+                    result[p.Id] = p.Version;
+            }
+            return result;
+        }
+
+        internal static void CheckClosed(string root)
+        {
+            string prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var processes = Process.GetProcessesByName("WorldOfTanks");
+            try
+            {
+                foreach (var process in processes)
+                {
+                    string path;
+                    try { path = process.MainModule?.FileName; }
+                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception ||
+                                               ex is InvalidOperationException || ex is NotSupportedException)
+                    {
+                        throw new InvalidOperationException("Не удалось проверить папку запущенного World of Tanks. Закройте игру.", ex);
+                    }
+                    Require(!string.IsNullOrEmpty(path) &&
+                            !Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase),
+                            "Закройте World of Tanks перед установкой модов.");
+                }
+            }
+            finally { foreach (var process in processes) process.Dispose(); }
+        }
+
+        static bool Matches(string path, Item item)
+        {
+            using (var stream = File.OpenRead(path))
+            using (var hash = SHA256.Create())
+                return stream.Length == item.size &&
+                    Names.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), item.sha256);
+        }
+
+        public static string Apply(string target, Dictionary<Item, string> selected)
+        {
+            if (selected.Count == 0) return "";
+            using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
+            {
+                try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
+                catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
+                try { return ApplyExclusive(new DirectoryInfo(target), selected); }
+                finally { mutex.ReleaseMutex(); }
+            }
+        }
+
+        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected)
+        {
+            Require(Names.Equals(folder.Parent?.Name, "mods"), "Некорректная папка модов.");
+            string root = folder.Parent.Parent.FullName;
+            string target = ValidateRoot(root, folder.Name);
+            CheckClosed(root);
+            var installed = Inventory(target).ToList();
+            if (selected.Keys.Any(i => i.key == "Reaper" || i.key == "Vozdayanie"))
+                Require(!installed.Any(p => Names.Equals(p.Id, "enchantressii.camouflage.sealglow")),
+                    "Архивный SealGlow конфликтует с «Жнецом» и «Воздаянием». Перенесите SealGlow за пределы папки mods.");
+            var remove = new List<Package>();
+            var install = new List<Item>();
+            var names = new HashSet<string>(Names);
+            var ids = new HashSet<string>(Names);
+            foreach (var item in selected.Keys)
+            {
+                Require(!string.IsNullOrWhiteSpace(item.id) && ids.Add(item.id) && names.Add(item.file) &&
+                        Regex.IsMatch(item.file, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\z"),
+                        "Некорректное имя или дубликат пакета " + item.file);
+                var next = new Version(item.version);
+                var old = installed.Where(p => Names.Equals(p.Id, item.id)).ToList();
+                foreach (var p in old)
+                {
+                    Require(Version.TryParse(p.Version, out var previous),
+                            "Не удалось определить версию " + p.Path);
+                    Require(previous <= next, "Уже установлена более новая версия " + p.Path);
+                }
+                var dest = Path.Combine(target, item.file);
+                Require(!Directory.Exists(dest) && (!File.Exists(dest) || old.Any(p => Names.Equals(dest, p.Path))),
+                        "Имя занято другим пакетом. Проверьте " + dest);
+                if (old.Count == 1 && Names.Equals(old[0].Path, dest) && Matches(dest, item)) continue;
+                remove.AddRange(old);
+                install.Add(item);
+            }
+            if (install.Count == 0) return "";
+
+            var backups = Path.Combine(root, "EnchantressII_Backups");
+            Directory.CreateDirectory(backups);
+            PlainPath(backups);
+            var backup = Path.Combine(backups, DateTime.Now.ToString("yyyyMMdd-HHmmss-") + Guid.NewGuid().ToString("N").Substring(0, 12));
+            var incoming = backup + ".pending";
+            Require(!Directory.Exists(backup) && !Directory.Exists(incoming),
+                    "Папка резервной копии уже существует. Повторите установку.");
+            Directory.CreateDirectory(incoming);
+            PlainPath(incoming);
+            var created = new List<string>();
+            var undo = new Stack<Action>();
+            try
+            {
+                // Stage on the target volume. Verify the copied bytes before touching existing mods.
+                foreach (var item in install)
+                {
+                    string source = Path.GetFullPath(selected[item]);
+                    string path = Path.Combine(incoming, item.file);
+                    PlainPath(source);
+                    using (var src = File.OpenRead(source))
+                    using (var dst = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        created.Add(path);
+                        src.CopyTo(dst);
+                    }
+                    Require(Matches(path, item), "Не совпадает размер или SHA-256 файла " + item.file);
+                    var staged = Inspect(path);
+                    Require(staged != null && staged.Id == item.id && staged.Version == item.version,
+                            "Данные meta.xml расходятся с каталогом для " + item.file);
+                }
+                ValidateRoot(root, folder.Name);
+                CheckClosed(root);
+                foreach (var old in remove)
+                {
+                    var current = Inspect(old.Path);
+                    Require(current != null && current.Id == old.Id && current.Version == old.Version,
+                            "Состав модов изменился во время установки. Проверьте " + old.Path);
+                    var saved = Path.Combine(backup, old.Path.Substring(target.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(saved));
+                    PlainPath(Path.GetDirectoryName(saved));
+                    File.Move(old.Path, saved);
+                    undo.Push(() => File.Move(saved, old.Path));
+                }
+                foreach (var item in install)
+                {
+                    var src = Path.Combine(incoming, item.file);
+                    var dest = Path.Combine(target, item.file);
+                    File.Move(src, dest);
+                    undo.Push(() => File.Move(dest, src));
+                }
+                return remove.Count == 0 ? "" : backup;
+            }
+            catch (Exception failure)
+            {
+                var errors = new List<Exception> { failure };
+                while (undo.Count > 0)
+                {
+                    try { undo.Pop()(); }
+                    catch (Exception ex) { errors.Add(ex); }
+                }
+                if (errors.Count > 1)
+                    throw new AggregateException("Не удалось полностью отменить установку. Проверьте " + backup, errors);
+                throw;
+            }
+            finally
+            {
+                // Do not remove unknown files, even in our private staging directory.
+                try
+                {
+                    PlainPath(incoming);
+                    foreach (var path in created) File.Delete(path);
+                    Directory.Delete(incoming);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+}

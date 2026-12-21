@@ -1,0 +1,259 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WoT Modpack • EnchantressII"
+        Width="1136" Height="861" MinWidth="960" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Background="#14151C" Foreground="#E9EAF1" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+
+  <Window.Resources>
+    <SolidColorBrush x:Key="Mint" Color="#2EE6A6"/>
+    <SolidColorBrush x:Key="Green" Color="#50DF85"/>
+    <SolidColorBrush x:Key="Sub" Color="#A5A9BE"/>
+    <SolidColorBrush x:Key="Rule" Color="#30323D"/>
+    <SolidColorBrush x:Key="Lilac" Color="#9A89FF"/>
+    <SolidColorBrush x:Key="Cyan" Color="#45D8E6"/>
+    <SolidColorBrush x:Key="Primary" Color="#6B4DFF"/>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#1A1C25"/>
+      <Setter Property="BorderBrush" Value="#30323D"/>
+      <Setter Property="Foreground" Value="#D2D3E1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="16,9"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="Button">
+          <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="6"
+                  BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Lilac}"/>
+              <Setter TargetName="B" Property="Background" Value="#292640"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True"/>
+                <Condition Property="Tag" Value="Primary"/>
+              </MultiTrigger.Conditions>
+              <Setter TargetName="B" Property="Background" Value="#8B6DFF"/>
+            </MultiTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Cyan}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value=".75"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".48"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#B4B5CB"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="15"/><Setter Property="Height" Value="49"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Tab" BorderBrush="Transparent" Background="Transparent" BorderThickness="0,0,0,2" Padding="17,2,17,0">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter Property="Foreground" Value="White"/>
+              <Setter TargetName="Tab" Property="Background" Value="#20222E"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="#F3F6FF"/>
+              <Setter TargetName="Tab" Property="Background" Value="#292442"/>
+              <Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource Lilac}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource Cyan}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="LineIcon" TargetType="Path">
+      <Setter Property="Stroke" Value="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="StrokeThickness" Value="1.6"/>
+      <Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Stretch" Value="Uniform"/>
+      <Setter Property="Margin" Value="0,0,9,0"/>
+    </Style>
+    <Style x:Key="Counter" TargetType="TextBlock">
+      <Setter Property="Margin" Value="9,1,0,0"/>
+      <Setter Property="Foreground" Value="#AB9FFF"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#DCDDE9"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <DockPanel Background="Transparent">
+            <Border Name="Box" Width="20" Height="20" CornerRadius="4" BorderThickness="1.5" BorderBrush="#66697F" VerticalAlignment="Center">
+              <Path Name="Tick" Data="M 0 5 L 4 9 L 12 0" Stroke="#0C2821" StrokeThickness="2.2" Visibility="Hidden"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Cyan}"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Green}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{StaticResource Green}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Green}"/>
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Green}"/>
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Tick" Property="Stroke" Value="{StaticResource Green}"/>
+              <Setter TargetName="Tick" Property="Data" Value="M 0 0 L 10 0"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Border Background="#2C273D" CornerRadius="4"><Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+            <Track.Thumb><Thumb><Thumb.Template>
+              <ControlTemplate TargetType="Thumb"><Border Background="#8B6DFF" Width="6" CornerRadius="3"/></ControlTemplate>
+            </Thumb.Template></Thumb></Track.Thumb>
+          </Track></Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Background="#14151C">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="70"/><RowDefinition Height="50"/>
+      <RowDefinition/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Border Background="#0E0F16" BorderBrush="#252730" BorderThickness="0,0,0,1" Padding="22,0">
+      <DockPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Image x:Name="Brand" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,1">WoT Modpack <Hyperlink x:Name="Clan" NavigateUri="https://eu.wargaming.net/clans/wot/500185545/" ToolTip="GF1R3 · Galaxy on Fire"><Hyperlink.Style><Style TargetType="Hyperlink">
+            <Setter Property="Foreground" Value="#9A83FF"/><Setter Property="TextDecorations" Value="{x:Null}"/>
+            <Style.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Trigger>
+            </Style.Triggers>
+          </Style></Hyperlink.Style>EnchantressII</Hyperlink></TextBlock>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button x:Name="Choose" Height="36" Padding="13,0" Margin="0,0,12,0">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M1 4 L8 4 11 7 21 7 21 19 1 19 Z M1 9 H21"/>
+              <TextBlock Text="Папка игры" x:Name="Location" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Border Width="251" Height="36" CornerRadius="6" Background="#1A1C25" BorderThickness="1">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="#30323D"/>
+                <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{StaticResource Lilac}"/></Trigger></Style.Triggers>
+              </Style>
+            </Border.Style>
+            <Grid Margin="12,0">
+              <Path Style="{StaticResource LineIcon}" Stroke="#A7A8BD" Width="16" Height="16" Data="M 6,0 A 6,6 0 1 1 5.99,0 M 10,10 L 15,15" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="Hint" Margin="27,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Sub}" IsHitTestVisible="False">Поиск</TextBlock>
+              <TextBox x:Name="Search" Margin="25,0,0,0" Background="Transparent" CaretBrush="White" VerticalContentAlignment="Center" BorderThickness="0" Foreground="White" AutomationProperties.Name="Поиск"/>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="#30323D" Background="#191B25">
+      <DockPanel Margin="4,0,26,0">
+        <StackPanel Orientation="Horizontal">
+          <RadioButton x:Name="Mods" AutomationProperties.Name="Моды">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M1,6 L11,1 21,6 11,11 Z M1,11 L11,16 21,11 M1,16 L11,21 21,16"/>
+              <TextBlock Text="Моды"/><TextBlock x:Name="ModCount" Style="{StaticResource Counter}"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="Camo" AutomationProperties.Name="Камуфляжи">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M2,2 L9,2 9,18 A3.5,3.5 0 0 1 2,18 Z M9,8 L14,3 19,8 9,18 M15,13 H21 V21 H6 M2,8 H9 M2,14 H9 M5.4,17.5 H5.6"/>
+              <TextBlock Text="Камуфляжи"/><TextBlock x:Name="CamoCount" Style="{StaticResource Counter}"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="Objects" AutomationProperties.Name="3D-объекты">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M2,6 L12,1 22,6 22,18 12,23 2,18 Z M2,6 L12,11 22,6 M12,11 V23 M7,3.5 L17,8.5"/>
+              <TextBlock Text="3D-объекты"/><TextBlock x:Name="ObjectCount" Style="{StaticResource Counter}"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="Updates" AutomationProperties.Name="Обновления">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M2,12 A9,9 0 1 0 6,4 L2,8 M2,2 V8 H8 M11,7 V15 M7.5,11.5 L11,15 14.5,11.5"/>
+              <TextBlock Text="Обновления"/>
+              <Border Name="UpdateBadge" Background="#16433E" CornerRadius="9" Padding="6,1" Margin="9,1,0,0">
+                <TextBlock Name="UpdateCount" Foreground="{StaticResource Mint}" FontSize="12" FontWeight="Bold"/>
+              </Border>
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+        <CheckBox x:Name="All" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="9,0,0,0"/>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="2" ClipToBounds="True">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#171622" Offset="0"/>
+          <GradientStop Color="#101119" Offset=".54"/>
+          <GradientStop Color="#111A20" Offset="1"/>
+        </LinearGradientBrush>
+      </Grid.Background>
+      <Image x:Name="Crest" Grid.RowSpan="2" IsHitTestVisible="False" Opacity=".14" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <DockPanel x:Name="UpdateOptions" Margin="24,12,23,0" LastChildFill="False">
+        <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="10,0,0,0"/>
+        <Button x:Name="Check" DockPanel.Dock="Right" Padding="13,6" Foreground="#C3B0FF">
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource LineIcon}" Width="16" Height="16" Data="M2,9 A9,9 0 0 1 18,5 L20,8 M20,2 V8 H14 M20,13 A9,9 0 0 1 4,17 L2,14 M2,20 V14 H8"/>
+            <TextBlock Text="Проверить" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <TextBlock x:Name="ClientVersion" DockPanel.Dock="Right" Foreground="{StaticResource Sub}" Margin="16,0" VerticalAlignment="Center"/>
+      </DockPanel>
+      <ScrollViewer x:Name="Scroll" Grid.Row="1" Margin="16,16,8,7" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+        <Grid x:Name="List" Margin="0,0,4,0" VerticalAlignment="Top">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        </Grid>
+      </ScrollViewer>
+      <Border Name="EmptyPanel" Grid.Row="1" Background="#E91A1C25" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="8"
+              HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,14">
+        <TextBlock x:Name="Empty" TextWrapping="Wrap" FontSize="16" MaxWidth="520" TextAlignment="Center"/>
+      </Border>
+    </Grid>
+    <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#30323D" Background="#101118">
+      <Grid>
+        <Border x:Name="Progress" Height="3" VerticalAlignment="Top" Background="{StaticResource Mint}"/>
+        <Grid Margin="24,15,24,16">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Stroke="{StaticResource Mint}" Data="M1,6 L11,1 21,6 21,17 11,22 1,17 Z M1,6 L11,11 21,6 M11,11 V22 M6,3.5 L16,8.5"/>
+              <TextBlock Name="Summary" FontSize="15" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              <TextBlock Name="Total" Margin="12,0,0,0" Foreground="{StaticResource Mint}" FontSize="15" FontWeight="SemiBold"/>
+            </StackPanel>
+            <TextBlock Name="Status" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Sub}" FontSize="13"/>
+          </StackPanel>
+          <Button x:Name="Reset" Grid.Column="1" Content="Сбросить" Background="Transparent" BorderBrush="Transparent" Foreground="#B4B5CB" Margin="0,0,9,0"/>
+          <Button x:Name="Apply" Grid.Column="2" MinWidth="170" FontSize="15" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Width="17" Height="17" Data="M11,1 V14 M5.5,9 L11,14.5 16.5,9 M2,14 V20 H20 V14"/>
+              <TextBlock x:Name="ApplyLabel" Text="Установить" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

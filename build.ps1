@@ -1,0 +1,57 @@
+param([switch]$Tests)
+$ErrorActionPreference = 'Stop'
+Push-Location $PSScriptRoot
+try {
+    $catalog = Get-Content -LiteralPath 'catalog/catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $release = Join-Path 'out' $catalog.tag
+    if ((Get-FileHash -LiteralPath 'catalog/catalog.json').Hash -ne (Get-FileHash -LiteralPath "$release/catalog.json").Hash) {
+        throw 'Staged catalog and embedded catalog do not match.'
+    }
+    $sdk = (& dotnet --list-sdks | Select-Object -Last 1)
+    if ($sdk -notmatch '^(\S+) \[([^\]]+)\]') { throw 'A .NET SDK with Roslyn is required.' }
+    $compiler = Join-Path $Matches[2] "$($Matches[1])\Roslyn\bincore\csc.dll"
+    $refs = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+    $libs = 'mscorlib','System','System.Core','Microsoft.CSharp','System.Xml','System.Web.Extensions','System.IO.Compression','System.Drawing','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms'
+    $common = @('/nologo','/nostdlib+','/langversion:latest','/deterministic+','/optimize+','/platform:x64','/codepage:65001','/nowarn:0649','/resource:catalog/catalog.json,catalog.json')
+    foreach ($lib in $libs) { $common += "/r:$refs\$lib.dll" }
+    foreach ($item in $catalog.items) {
+        if ($item.bundled) {
+            $inputFile = Join-Path $release $item.file
+            if ((Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash -ne $item.sha256) { throw $inputFile }
+            $common += "/resource:$inputFile,$($item.file)"
+        }
+    }
+    $ui = @('/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
+    foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
+        if ($preview.Extension -in '.gif','.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
+    }
+    $engine = @('src/Feed.cs','src/Installer.cs','src/AutoUpdate.cs','src/UpdateTask.cs')
+    $app = $engine + @('src/Gif.cs','src/Window.cs')
+    function Build-Executable([string]$path, [string[]]$options) {
+        & dotnet $compiler @common "/out:$path" @options
+        if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
+        Write-Output "Built $path"
+    }
+    $exe = Join-Path $release 'EnchantressII.exe'
+    Build-Executable $exe ($app + $ui + '/target:winexe')
+    Build-Executable 'out/Preview.exe' ($app + $ui + '/target:winexe' + '/define:DEMO')
+    $client = 'out/sandbox/Client'
+    New-Item -ItemType Directory -Path "$client/mods/$($catalog.game)" -Force | Out-Null
+    $xml = "<version.xml><version>v.$($catalog.game) #1018</version><meta><realm>EU</realm></meta></version.xml>"
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot "$client/version.xml"), $xml)
+    $hashes = foreach ($name in (@($catalog.items.file) + 'catalog.json' + 'EnchantressII.exe')) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $row = $catalog.items | Where-Object file -EQ $name
+        if ($row -and $hash -ne $row.sha256) { throw "SHA-256 mismatch $name" }
+        "$hash  $name"
+    }
+    $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
+    if ($Tests) {
+        Build-Executable 'out/Smoke.exe' @('src/Feed.cs','src/Installer.cs','tests/Smoke.cs','/target:exe','/main:Pack.Smoke')
+        Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
+        Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))
+        if (Test-Path -LiteralPath 'tests/Snapshot.cs') {
+            Build-Executable 'out/Snapshot.exe' ($app + $ui + 'tests/Snapshot.cs' + '/target:exe' + '/main:Pack.Snapshot')
+        }
+    }
+} finally { Pop-Location }

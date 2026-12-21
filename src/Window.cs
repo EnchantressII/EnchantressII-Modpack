@@ -1,0 +1,685 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Diagnostics;
+using System.Windows.Documents;
+using System.Linq;
+using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+
+namespace Pack
+{
+    internal sealed class MainWindow
+    {
+        internal readonly Window window;
+        readonly Catalog catalog = Catalog.BuiltIn();
+        readonly Feed feed;
+        readonly AutoUpdate updater;
+        readonly bool demo;
+        readonly Dictionary<string, string> installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, Item> available = new Dictionary<string, Item>();
+        readonly Dictionary<string, Choice> selected = new Dictionary<string, Choice>();
+        readonly Dictionary<string, Action> refresh = new Dictionary<string, Action>();
+        readonly Dictionary<string, BitmapImage> previews = new Dictionary<string, BitmapImage>();
+        readonly HashSet<string> resources = new HashSet<string>(typeof(Catalog).Assembly.GetManifestResourceNames());
+        readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        readonly Grid list;
+        readonly CheckBox all, automatic;
+        readonly Button apply, check, reset, choose;
+        readonly TextBlock status;
+        readonly TextBox search;
+        readonly RadioButton[] tabs;
+        readonly Brush mint, sub, cyan;
+        const int Mods = 0, Camo = 1, Objects = 2, Updates = 3;
+        string target, clientRoot, clientGame, feedGame, autoRoot;
+        DateTime profileTime, nextPreviewCheck;
+        bool Compatible => clientGame == null || feedGame == clientGame;
+        int page;
+        bool checking, applying, checkedFeed, disposed;
+        string notice = "";
+        static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+        T Find<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
+        TextBlock Text(string name) => Find<TextBlock>(name);
+        static Visibility Show(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
+
+        internal sealed class Choice
+        {
+            public Item item;
+            public long received;
+            public string path, error;
+            public CancellationTokenSource cancel;
+        }
+
+        public MainWindow(bool sandbox, Action<Uri> openLink = null)
+        {
+            using (var stream = Catalog.Resource("Main.xaml")) window = (Window)XamlReader.Load(stream);
+            window.Height = Math.Min(window.Height, SystemParameters.WorkArea.Height - 12);
+            window.Width = Math.Min(window.Width, SystemParameters.WorkArea.Width - 12);
+            demo = sandbox;
+            var here = AppDomain.CurrentDomain.BaseDirectory;
+            var home = demo ? Path.Combine(here, "sandbox") : AutoUpdate.Home;
+            feed = new Feed(catalog, Path.Combine(home, "cache"), demo ? here : null);
+            updater = new AutoUpdate(home, catalog, feed, demo);
+            feedGame = catalog.game;
+            foreach (var item in catalog.items) available.Add(item.id, item);
+            sub = (Brush)window.Resources["Sub"];
+            mint = (Brush)window.Resources["Mint"];
+            cyan = (Brush)window.Resources["Cyan"];
+            list = Find<Grid>("List");
+            all = Find<CheckBox>("All");
+            automatic = Find<CheckBox>("AutoUpdate");
+            search = Find<TextBox>("Search");
+            status = Text("Status");
+            apply = Find<Button>("Apply");
+            reset = Find<Button>("Reset");
+            choose = Find<Button>("Choose");
+            check = Find<Button>("Check");
+            tabs = new[] { Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
+                Find<RadioButton>("Objects"), Find<RadioButton>("Updates") };
+            window.Title = (demo ? "Предпросмотр • " : "") + window.Title;
+            window.Icon = ReadImage("brand.png");
+            Find<Image>("Brand").Source = window.Icon;
+            Find<Image>("Crest").Source = ReadImage("gf1r3.png");
+            var clan = (Hyperlink)window.FindName("Clan");
+            clan.RequestNavigate += (s,e) => {
+                e.Handled = true;
+                try {
+                    if (openLink != null) openLink(e.Uri);
+                    else Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+                }
+                catch (Exception) { Error("Не удалось открыть страницу клана в браузере."); }
+            };
+            choose.Visibility = Show(!demo);
+            choose.ToolTip = "Выбрать папку World of Tanks EU";
+            automatic.ToolTip = demo ? "Только в тестовой папке. Задачи Windows не создаются." :
+                "Раз в 15 минут Windows проверяет GitHub. Обновляются только установленные пакеты, когда игра закрыта.";
+            try { autoRoot = updater.Root; profileTime = updater.Modified; }
+            catch (Exception ex) { notice = ex.Message; }
+            if (demo) {
+                apply.ToolTip = "Для проверки. Файлы игры не изменятся.";
+                SetTarget(Path.Combine(here, "sandbox", "Client"));
+            } else {
+                if (autoRoot != null) {
+                    try { SetTarget(autoRoot); }
+                    catch (Exception ex) { notice = ex.Message; }
+                }
+                if (clientRoot != null) window.ContentRendered += (s,e) => CheckForUpdates();
+            }
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int index = i;
+                tabs[i].Checked += (s,e) => {
+                    page = index;
+                    if (search.Text != "") search.Clear(); else Render();
+                    if (index == Updates && !checkedFeed && !checking) CheckForUpdates();
+                };
+            }
+            search.TextChanged += (s, e) => Render();
+            all.Click += (s, e) => {
+                var picks = Current().Where(CanSelect).ToArray();
+                var enable = picks.Any(item => !selected.ContainsKey(item.id));
+                notice = "";
+                foreach (var item in picks) Select(item, enable);
+                Update();
+            };
+            reset.Click += (s, e) => {
+                foreach (var job in selected.Values.ToArray()) Select(job.item, false);
+                notice = "";
+                Update();
+            };
+            apply.Click += (s, e) => Apply();
+            choose.Click += (s, e) => Browse();
+            check.Click += (s, e) => CheckForUpdates();
+            automatic.Click += (s, e) => ChangeAutomatic();
+            var monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
+            monitor.Tick += (s,e) => RefreshClient();
+            monitor.Start();
+            window.Closing += (s, e) => {
+                if (applying) { e.Cancel = true; return; }
+                monitor.Stop();
+                disposed = true;
+                lifetime.Cancel();
+            };
+            tabs[demo ? Camo : Mods].IsChecked = true;
+        }
+
+        void SetTarget(string root)
+        {
+            var game = Installer.GameVersion(root);
+            var next = Installer.DetectTarget(root, game);
+            var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var contents = Directory.Exists(next) ? Installer.Scan(next, catalog.items, repeated)
+                : new Dictionary<string, string>();
+            clientRoot = Directory.GetParent(next).Parent.FullName;
+            clientGame = game;
+            if (!Compatible) checkedFeed = false;
+            duplicates = repeated;
+            installed.Clear();
+            foreach (var row in contents) installed.Add(row.Key, row.Value);
+            target = next;
+            choose.ToolTip = next;
+            Text("Location").Foreground = mint;
+            foreach (var job in selected.Values.ToArray())
+                if (!Compatible || !CanSelect(job.item)) Select(job.item, false);
+        }
+
+        bool Browse()
+        {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Выберите папку World of Tanks EU", ShowNewFolderButton = false })
+            {
+                if (dialog.ShowDialog() != Forms.DialogResult.OK) return false;
+                try {
+                    SetTarget(dialog.SelectedPath);
+                    notice = "";
+                    Render();
+                    if (!Compatible || !checkedFeed) CheckForUpdates();
+                    return true;
+                }
+                catch (Exception ex) { Error(ex.Message); }
+                return false;
+            }
+        }
+
+        bool Watching => autoRoot != null && (clientRoot == null ||
+            string.Equals(clientRoot, autoRoot, StringComparison.OrdinalIgnoreCase));
+
+        // The release worker runs independently. Refresh the open window after a patch
+        // or a background installation, without resetting an active selection or scrolling.
+        async void RefreshClient()
+        {
+            if (disposed || checking || applying || clientRoot == null || selected.Count != 0) return;
+            try
+            {
+                if (demo && Watching && DateTime.UtcNow >= nextPreviewCheck)
+                {
+                    nextPreviewCheck = DateTime.UtcNow.AddMinutes(15);
+                    applying = true;
+                    window.IsEnabled = false;
+                    try { await Task.Run(() => updater.Run(lifetime.Token)); }
+                    finally { applying = false; window.IsEnabled = true; }
+                }
+                var modified = updater.Modified;
+                bool changed = Installer.GameVersion(clientRoot) != clientGame;
+                if (modified == profileTime && !changed) return;
+                autoRoot = updater.Root;
+                SetTarget(clientRoot);
+                profileTime = modified;
+                Render();
+                if (!Compatible) CheckForUpdates();
+            }
+            catch (Exception ex) { notice = ex.Message; Update(); }
+        }
+
+        void ChangeAutomatic()
+        {
+            var enable = automatic.IsChecked == true;
+            try
+            {
+                if (enable)
+                {
+                    if (clientRoot == null && !Browse()) return;
+                    if (!demo)
+                    {
+                        string prompt = "Обновлять установленные моды, камуфляжи и 3D-объекты в\n" + clientRoot +
+                            "?\n\nПланировщик Windows будет проверять GitHub каждые 15 минут, даже если окно закрыто." +
+                            " После патча пакеты установятся, когда появится совместимый выпуск и игра будет закрыта.";
+                        if (autoRoot != null && !Watching) prompt += "\n\nПроверки прежней папки прекратятся.";
+                        if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
+                            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                    }
+                    updater.Enable(clientRoot);
+                    autoRoot = clientRoot;
+                    nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
+                }
+                else
+                {
+                    updater.Disable();
+                    autoRoot = null;
+                }
+                profileTime = updater.Modified;
+                notice = enable ? (demo ? "Автообновление включено на стенде." : "Проверка каждые 15 минут.") :
+                    "Автообновление выключено.";
+            }
+            catch (Exception ex)
+            {
+                notice = "Не удалось изменить автообновление. " + ex.Message;
+                try { autoRoot = updater.Root; } catch (Exception) { }
+            }
+            finally { Update(); }
+        }
+
+        void Error(string message) => MessageBox.Show(window, message, "Enchantress II", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+        bool HasUpdate(Item item) =>
+            installed.TryGetValue(item.id, out string current) && new Version(current) < new Version(item.version);
+        bool CanSelect(Item item) => !installed.TryGetValue(item.id, out var current) || HasUpdate(item) ||
+            (duplicates.Contains(item.id) && new Version(current) == new Version(item.version));
+        bool InUpdates(Item item) => HasUpdate(item);
+
+        IEnumerable<Item> Current()
+        {
+            if (!Compatible) yield break;
+            string q = search.Text.Trim();
+            foreach (var baseline in catalog.items
+                .OrderByDescending(i => page == Camo && resources.Contains("previews/" + i.key + ".gif"))
+                .ThenBy(i => i.camo ? i.title : "", StringComparer.CurrentCultureIgnoreCase))
+            {
+                if (!available.TryGetValue(baseline.id, out var i)) continue;
+                if (page == Updates ? !InUpdates(i) : page != (i.camo ? Camo : i.IsObject ? Objects : Mods)) continue;
+                if (q.Length == 0 || (i.title + " " + i.key + " " + i.group).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                    yield return i;
+            }
+        }
+
+        async void CheckForUpdates()
+        {
+            if (checking || applying || selected.Values.Any(s => s.path == null && s.error == null)) return;
+            checking = true;
+            notice = "Проверяю версии…";
+            Update();
+            try
+            {
+                if (clientRoot != null) SetTarget(clientRoot);
+                var game = clientGame ?? catalog.game;
+                var next = await Task.Run(() => feed.Sync(game, lifetime.Token));
+                if (disposed) return;
+                if (clientRoot != null && Installer.GameVersion(clientRoot) != game)
+                    throw new InvalidDataException("Версия игры изменилась. Повторите проверку.");
+                var resolved = next.ToDictionary(i => i.id);
+                foreach (var row in next)
+                    if (available.TryGetValue(row.id, out var prior) &&
+                        (new Version(row.version) < new Version(prior.version) ||
+                         (row.version == prior.version && row.sha256 != prior.sha256)))
+                        throw new InvalidDataException("Проверьте версию пакета «" + row.title + "».");
+                feedGame = game;
+                checkedFeed = true;
+                int changed = 0;
+                foreach (var job in selected.Values.ToArray())
+                {
+                    if (resolved.TryGetValue(job.item.id, out var row) && row.sha256 == job.item.sha256) {
+                        job.item = row;
+                        continue;
+                    }
+                    changed++;
+                    Select(job.item, false);
+                }
+                available.Clear();
+                foreach (var row in next) available.Add(row.id, row);
+                notice = "";
+                if (changed > 0) notice = "Версии изменились. Выберите обновления заново.";
+            }
+            catch (Exception ex) {
+                checkedFeed = false;
+                notice = ex is InvalidDataException || ex is InvalidOperationException ? ex.Message :
+                    "GitHub недоступен. Повторите проверку позже.";
+            }
+            finally { checking = false; if (!disposed) Render(); }
+        }
+
+        async void Select(Item item, bool on)
+        {
+            if (selected.TryGetValue(item.id, out var previous))
+            {
+                if (on) return;
+                selected.Remove(item.id);
+                previous.cancel.Cancel();
+                return;
+            }
+            if (!on || !CanSelect(item)) return;
+            var job = new Choice { item = item, cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) };
+            selected[item.id] = job;
+            try
+            {
+                var token = job.cancel.Token;
+                job.path = await Task.Run(() => feed.Fetch(item, token, bytes => {
+                    if (token.IsCancellationRequested) return;
+                    window.Dispatcher.BeginInvoke(new Action(() => {
+                        if (disposed || token.IsCancellationRequested) return;
+                        if (job.path != null) return;
+                        job.received = bytes;
+                        Update();
+                    }), DispatcherPriority.Background);
+                }));
+                job.received = item.size;
+            }
+            catch (Exception ex)
+            {
+                if (!job.cancel.IsCancellationRequested) job.error = ex.Message;
+            }
+            if (!disposed) Update();
+        }
+
+        async void Apply()
+        {
+            if (applying || checking || selected.Count == 0 || !Compatible) return;
+            if (selected.Values.Any(j => j.error != null))
+            {
+                foreach (var j in selected.Values.Where(j => j.error != null).ToArray()) {
+                    Select(j.item, false);
+                    Select(j.item, true);
+                }
+                Update();
+                return;
+            }
+            if (target == null) { Browse(); return; }
+            if (selected.Values.Any(j => j.path == null)) return;
+            var files = selected.Values.ToDictionary(j => j.item, j => j.path);
+            if (!demo)
+            {
+                string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
+                    "?\n\nЗакройте игру. Заменяемые версии будут сохранены в EnchantressII_Backups.";
+                if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
+                    message += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
+                if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            }
+            applying = true;
+            window.IsEnabled = false;
+            Update();
+            try
+            {
+                var backup = await Task.Run(() => Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files));
+                foreach (var i in files.Keys) Select(i, false);
+                notice = "Установлено " + files.Count + (backup.Length > 0 ? ". Прежние версии сохранены." : "");
+                status.ToolTip = backup.Length > 0 ? backup : null;
+                SetTarget(clientRoot);
+                try { updater.Record(clientRoot, files.Keys); profileTime = updater.Modified; }
+                catch (Exception ex) { notice += " Не удалось сохранить выбор для автообновления. " + ex.Message; }
+            }
+            catch (Exception ex) { Error(ex.Message); }
+            finally { applying = false; window.IsEnabled = true; Render(); }
+        }
+
+        static string Size(long bytes)
+        {
+            if (bytes >= 1000000000) return (bytes / 1e9).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " ГБ";
+            if (bytes >= 1000000) return (bytes / 1e6).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " МБ";
+            return Math.Ceiling(bytes / 1000d) + " КБ";
+        }
+
+
+        internal bool ReadyToInstall => selected.Count > 0 && selected.Values.All(j => j.path != null && j.error == null);
+
+        void Update()
+        {
+            var active = selected.Values;
+            var total = active.Sum(j => j.item.size);
+            var done = active.Sum(j => j.received);
+            var broken = active.FirstOrDefault(j => j.error != null);
+            bool busy = active.Any(j => j.error == null && j.path == null);
+            var set = Current().Where(CanSelect).ToArray();
+            int count = set.Count(i => selected.ContainsKey(i.id));
+            all.IsEnabled = set.Length > 0 && !checking;
+            all.Visibility = Show(set.Length > 0);
+            all.IsChecked = count == 0 ? false : count == set.Length ? true : (bool?)null;
+            all.Content = all.IsChecked == true ? "Снять все" : "Выбрать все";
+            foreach (var action in refresh.Values) action();
+            int n = Compatible ? available.Values.Count(InUpdates) : 0;
+            Text("UpdateCount").Text = n.ToString();
+            Find<Border>("UpdateBadge").Visibility = Show(n > 0);
+            check.IsEnabled = !checking && !busy;
+            choose.IsEnabled = !checking;
+            automatic.IsEnabled = !applying && (!checking || Watching);
+            automatic.IsChecked = Watching;
+            Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
+            list.IsEnabled = !checking;
+            apply.IsEnabled = !checking && !busy && selected.Count > 0;
+            bool onlyUpdates = active.Count > 0 ? active.All(x => InUpdates(x.item)) : page == Updates;
+            Text("ApplyLabel").Text = broken != null ? "Повторить" : target == null ? "Папка игры" :
+                onlyUpdates ? "Обновить" : "Установить";
+            reset.Visibility = Show(active.Count > 0);
+            Text("Summary").Text = active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
+            Text("Total").Text = active.Count > 0 ? Size(total) : "";
+            status.Foreground = broken != null ? Paint("#FF9BAA") : sub;
+            status.Text = applying ? "Установка…" : broken != null ? "Не удалось загрузить «" + broken.item.title + "»." :
+                busy ? "Загрузка " + Size(done) + " из " + Size(total) : notice;
+            if (broken != null) status.ToolTip = broken.error;
+            else if (!notice.StartsWith("Установлено ")) status.ToolTip = null;
+            status.Visibility = Show(status.Text.Length > 0);
+            var bar = Find<Border>("Progress");
+            bar.Visibility = Show(busy);
+            bar.RenderTransform = new ScaleTransform(total > 0 ? Math.Min(1, (double)done / total) : 0, 1);
+        }
+
+        void Render()
+        {
+            list.Children.Clear();
+            list.RowDefinitions.Clear();
+            refresh.Clear();
+            var items = Current().ToList();
+            Text("Hint").Visibility = Show(search.Text == "");
+            Text("ModCount").Text = available.Values.Count(i => !i.camo && !i.IsObject).ToString();
+            Text("CamoCount").Text = available.Values.Count(i => i.camo).ToString();
+            Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
+            automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
+            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0);
+            Text("Empty").Text = search.Text.Trim() != "" ? "Ничего не найдено" :
+                checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
+                target == null ? "Укажите папку игры" :
+                !checkedFeed ? "Проверьте обновления" : "Все моды обновлены";
+            Find<ScrollViewer>("Scroll").ScrollToHome();
+            int columns = page == Updates || page == Objects ? 1 : 2;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (i % columns == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var row = Card(items[i]);
+                Grid.SetColumn(row, i % columns);
+                Grid.SetColumnSpan(row, 2 / columns);
+                Grid.SetRow(row, i / columns);
+                list.Children.Add(row);
+            }
+            Update();
+        }
+
+        static Brush Surface(string left, string right) => new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString(left), (Color)ColorConverter.ConvertFromString(right), 0);
+        readonly Brush normal = Surface("#C71F202C", "#A6191B25");
+        readonly Brush marked = Surface("#D41A372F", "#B616242B");
+        readonly Brush hover = Surface("#E42D2846", "#B2212033");
+        readonly Brush edge = Paint("#37384A");
+        readonly Brush chosenEdge = Paint("#398465");
+        readonly Brush textSoft = Paint("#B8BDD2");
+        readonly Brush warning = Paint("#FFA08F");
+
+        static TextBlock Label(string value, double size, Brush color, bool bold = false) => new TextBlock {
+            Text = value, FontSize = size, Foreground = color, TextWrapping = TextWrapping.Wrap,
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center
+        };
+
+        // Small line drawings use the same visual language as the Analyzer toolbar.
+        FrameworkElement ItemIcon(Item item)
+        {
+            var icon = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8),
+                VerticalAlignment = VerticalAlignment.Center, Background = Paint("#322D4D"), Margin = new Thickness(0,0,16,0) };
+            if (item.camo)
+            {
+                icon.Background = new ImageBrush(PreviewImage(item)) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
+                return icon;
+            }
+            string data;
+            switch (item.key) {
+                case "__EnchantressII_DOOM_Collection":
+                    data = "M2,6 L12,1 22,6 22,18 12,23 2,18 Z M2,6 L12,11 22,6 M12,11 V23 M7,3.5 L17,8.5"; break;
+                case "EnchantressII_Statistics":
+                    data = "M2,21 V12 H6 V21 Z M10,21 V4 H14 V21 Z M18,21 V9 H22 V21 Z"; break;
+                case "EnchantressII_Rancorous":
+                    data = "M2,5 Q12,-1 22,5 L12,22 Z M12,22 V6 M5,11 Q12,7 19,11"; break;
+                case "EnchantressII_GunHighlight":
+                    data = "M3,20 V6 L6,2 L9,6 V20 Z M15,20 V6 L18,2 L21,6 V20 Z M3,16 H9 M15,16 H21"; break;
+                case "EnchantressII_PenetrationMarker":
+                    data = "M12,1 L21,5 V11 Q21,17 12,23 Q3,17 3,11 V5 Z M8,11 L11,14 16,8"; break;
+                case "EnchantressII_Reticle":
+                    data = "M12,3 A9,9 0 1 1 11.99,3 M12,0 V7 M12,17 V24 M0,12 H7 M17,12 H24 M11.5,12 H12.5"; break;
+                default:
+                    data = "M1,6 L11,1 21,6 11,11 Z M1,11 L11,16 21,11 M1,16 L11,21 21,16"; break;
+            }
+            icon.Child = new System.Windows.Shapes.Path {
+                Data = Geometry.Parse(data), Stroke = Paint("#B4A3FF"), StrokeThickness = 1.7, Stretch = Stretch.Uniform,
+                Width = 24, Height = 24, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+            };
+            return icon;
+        }
+
+        Border Card(Item item)
+        {
+            bool allowed = CanSelect(item), updateRow = page == Updates, art = item.camo && !updateRow;
+            var border = new Border {
+                Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
+                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : art ? 110 : 92,
+                Cursor = allowed ? Cursors.Hand : Cursors.Arrow
+            };
+            var body = new DockPanel();
+            var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(16,0,15,0), IsEnabled = allowed, IsHitTestVisible = allowed };
+            AutomationProperties.SetName(box, item.Label);
+            DockPanel.SetDock(box,Dock.Left);
+            body.Children.Add(box);
+            if (art)
+            {
+                var illustration = Preview(item);
+                DockPanel.SetDock(illustration,Dock.Right);
+                body.Children.Add(illustration);
+            }
+            var detail = Label("", 13, cyan, true);
+            var title = Label(item.title, 17, Paint("#F4F4FA"), true);
+            if (updateRow || item.IsObject)
+            {
+                var icon = ItemIcon(item);
+                DockPanel.SetDock(icon, Dock.Left);
+                body.Children.Add(icon);
+            }
+            if (updateRow)
+            {
+                detail.TextAlignment = TextAlignment.Right;
+                detail.Margin = new Thickness(12,0,24,0);
+                detail.Width = 108;
+                detail.FontSize = 14;
+                DockPanel.SetDock(detail,Dock.Right);
+                body.Children.Add(detail);
+                var version = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Width = 200 };
+                var from = Label(installed[item.id],15, textSoft);
+                from.Width = 74;
+                from.TextAlignment = TextAlignment.Right;
+                version.Children.Add(from);
+                var arrow = Label("→",19,sub);
+                arrow.Margin = new Thickness(14,0,14,2);
+                version.Children.Add(arrow);
+                version.Children.Add(Label(item.version,15,mint,true));
+                DockPanel.SetDock(version, Dock.Right);
+                body.Children.Add(version);
+                body.Children.Add(title);
+            }
+            else
+            {
+                var fields = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,art ? 1 : 16,10) };
+                fields.Children.Add(title);
+                var description = Label(item.description, 13.5, textSoft);
+                description.Margin = new Thickness(0,3,0,0);
+                fields.Children.Add(description);
+                detail.Margin = new Thickness(0,6,0,0);
+                fields.Children.Add(detail);
+                body.Children.Add(fields);
+            }
+            border.Child = body;
+            string label = !allowed ? "Установлено" : item.bundled && !updateRow && !HasUpdate(item) ? "" : Size(item.size);
+            if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
+            if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
+            if (item.key == "Mirium" && item.version == "3.0.2" && !updateRow && allowed) label += "  ·  Тестовая версия";
+            refresh[item.id] = () => {
+                bool on = selected.TryGetValue(item.id, out var choice);
+                box.IsChecked = on || !allowed;
+                border.Background = on ? marked : border.IsMouseOver && allowed ? hover : normal;
+                border.BorderBrush = on ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
+                detail.Foreground = choice?.error != null ? warning : !allowed ? sub : on ? mint : cyan;
+                detail.Text = !on || choice.path != null ? label : choice.error != null ? "Ошибка загрузки" :
+                    (100L * choice.received / item.size) + " %";
+                detail.Visibility = Show(detail.Text.Length > 0);
+            };
+            border.ToolTip = updateRow ? item.description : item.title + "  ·  " + item.version;
+            border.MouseEnter += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
+            border.MouseLeave += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
+            void Toggle()
+            {
+                if (!allowed) return;
+                notice = "";
+                Select(item, !selected.ContainsKey(item.id));
+                Update();
+            }
+            box.Click += (s,e) => Toggle();
+            border.MouseLeftButtonUp += (s,e) => { if (!box.IsMouseOver) Toggle(); };
+            return border;
+        }
+
+        static BitmapImage ReadImage(string resource)
+        {
+            using (var data = Catalog.Resource(resource)) {
+                var png = new BitmapImage();
+                png.BeginInit();
+                png.StreamSource = data;
+                png.CacheOption = BitmapCacheOption.OnLoad;
+                png.EndInit();
+                png.Freeze();
+                return png;
+            }
+        }
+
+        BitmapImage PreviewImage(Item item)
+        {
+            if (!previews.TryGetValue(item.key, out var png)) previews[item.key] = png = ReadImage(item.preview);
+            return png;
+        }
+
+        FrameworkElement Preview(Item item)
+        {
+            var mask = new LinearGradientBrush { StartPoint = new Point(0,.5), EndPoint = new Point(1,.5) };
+            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
+            mask.GradientStops.Add(new GradientStop(Colors.Black, .26));
+            var image = new Border { Width = 174, CornerRadius = new CornerRadius(0,6,6,0),
+                OpacityMask = mask, Background = new ImageBrush(PreviewImage(item)) {
+                    Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left
+                }
+            };
+            var gifName = "previews/" + item.key + ".gif";
+            if (resources.Contains(gifName)) Gif.Attach(image, gifName);
+            return image;
+        }
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            if (args.Contains("--auto-update")) {
+#if !DEMO
+                Environment.ExitCode = UpdateTask.Run();
+#endif
+                return;
+            }
+            try
+            {
+                var app = new Application();
+#if DEMO
+                var main = new MainWindow(true);
+#else
+                var main = new MainWindow(false);
+#endif
+                app.Run(main.window);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Enchantress II", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+    }
+}
