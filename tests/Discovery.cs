@@ -179,6 +179,17 @@ namespace Pack
                 }
 
                 Sync(true);
+                Tab("Updates");
+                var button = Get<Button>("UpdateInstaller");
+                Check(Get<Border>("InstallerBanner").Visibility == Visibility.Visible &&
+                      Get<TextBlock>("InstallerLatest").Text == future.tag.Substring(1) &&
+                      Get<TextBlock>("UpdateCount").Text == "1" && button.IsEnabled &&
+                      Get<Border>("EmptyPanel").Visibility == Visibility.Collapsed,
+                      "New installer not detected on the background check");
+                Check(!Directory.EnumerateFiles(here, "EnchantressII*.exe", SearchOption.AllDirectories).Any(),
+                      "Program downloaded without consent");
+                if (!restart) Save("installer-update");
+                Console.WriteLine("OK  Background installer notice " + original.tag + " -> " + future.tag);
                 News(addon, camo, obj);
                 CheckPages(camo);
                 if (!restart)
@@ -195,6 +206,8 @@ namespace Pack
                     PreviewLoaded(camo);
                     Save("news-demo");
                     Pick("News", addon);
+                    Tab("Updates");
+                    Check(!button.IsEnabled, "Installer update available during active selection");
                     Check(Choice("Mods", addon).IsChecked == true, "News selection missing from Mods");
                     Install(false);
                     Inventory(addon);
@@ -224,6 +237,8 @@ namespace Pack
                 Tab("Camo");
                 PreviewLoaded(updated);
                 Tab("Updates");
+                Check(Get<TextBlock>("UpdateCount").Text == "2" && button.IsEnabled,
+                      "Missing installer or mod update in total count");
                 Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == updated.file,
                       "Expected one update for the new camouflage ID");
                 Inventory(addon, camo, obj);

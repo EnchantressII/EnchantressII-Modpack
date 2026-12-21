@@ -142,7 +142,7 @@ namespace Pack
             .Where(i => i.Discovered || i.version != items.First(b => b.id == i.id).version).ToList();
     }
 
-    internal sealed class Feed
+    internal sealed partial class Feed
     {
         readonly string releaseBase, cache, local;
         readonly Uri origin;

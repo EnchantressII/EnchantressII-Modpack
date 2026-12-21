@@ -35,7 +35,8 @@ def check_ui_update(catalog, release):
         target = client / "mods" / catalog["game"]
         target.mkdir(parents=True)
         original = ROOT / "out" / "sandbox" / "Client"
-        shutil.copyfile(original / "version.xml", client / "version.xml")
+        version_xml = (original / "version.xml").read_bytes()
+        (client / "version.xml").write_bytes(version_xml)
         prior = "__EnchantressII_Camouflage_TankMan_3.0.7.wotmod"
         old = original / "mods" / catalog["game"] / prior
         if old.is_file():
@@ -44,9 +45,12 @@ def check_ui_update(catalog, release):
             with zipfile.ZipFile(target / prior, "w") as fixture:
                 fixture.writestr("meta.xml", f'<root><id>{item["id"]}</id><version>3.0.7</version></root>')
         old_hash = hashlib.sha256((target / prior).read_bytes()).hexdigest()
-        subprocess.run([str(exe), "--update-test"], cwd=work, timeout=30, check=True)
-        backup, = (client / "EnchantressII_Backups").glob("*/" + prior)
-        check(hashlib.sha256(backup.read_bytes()).hexdigest() == old_hash and not (target / prior).exists(),
+        subprocess.run([str(exe), "--update-test"], cwd=work, timeout=60, check=True)
+        check((client / "version.xml").read_bytes() == version_xml and set(target.parent.iterdir()) == {target},
+              "Unexpected client state after the version changed during tray wait")
+        backup, = (client / "EnchantressII_Backups").rglob("*.wotmod")
+        check(backup.name == prior and hashlib.sha256(backup.read_bytes()).hexdigest() == old_hash
+              and not (target / prior).exists(),
               "Incorrect UI update backup")
         check(hashlib.sha256((target / item["file"]).read_bytes()).hexdigest() == item["sha256"],
               "Incorrect UI update package")
@@ -56,7 +60,28 @@ def check_ui_update(catalog, release):
             check(hashlib.sha256((target / row["file"]).read_bytes()).hexdigest() == row["sha256"],
                   "Downloaded mod failed verification " + row["file"])
         print("OK  Three selected mods installed from local mirror with matching hashes, no extra packages")
-        print("OK  TankMan upgrade, file and backup verified")
+        print("OK  TankMan upgraded once after timed tray wait, file and backup verified")
+
+
+def check_native_tray(catalog, release):
+    with tempfile.TemporaryDirectory(prefix="eii-tray-") as directory:
+        work = Path(directory)
+        (work / "isolated-test").touch()
+        exe = work / "TraySmoke.exe"
+        shutil.copyfile(ROOT / "out" / exe.name, exe)
+        asset = next(i for i in catalog["items"] if i["key"] == "EnchantressII_Rancorous")
+        assets = work / catalog["tag"]
+        assets.mkdir()
+        for name in (asset["file"], "catalog.json"):
+            shutil.copyfile(release / name, assets / name)
+        client = work / "sandbox" / "Client"
+        target = client / "mods" / catalog["game"]
+        target.mkdir(parents=True)
+        shutil.copyfile(ROOT / "out/sandbox/Client/version.xml", client / "version.xml")
+        subprocess.run([str(exe)], cwd=work, timeout=30, check=True)
+        check({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()}
+              == {asset["file"]: asset["sha256"]}, "Native tray process exited without installation")
+        print("OK  Tray process terminated, single mod SHA-256 verified")
 
 
 def verify(full):
@@ -65,6 +90,7 @@ def verify(full):
     check(json.loads((release / "catalog.json").read_text(encoding="utf-8")) == catalog,
           "Release catalog differs from catalog/catalog.json")
     check_ui_update(catalog, release)
+    check_native_tray(catalog, release)
     items = catalog["items"]
     check(all(i["bundled"] is False for i in items), "Expected a download-only catalog")
     samples = sorted((i for i in items if not i["camo"]), key=lambda item: item["size"])[:2]

@@ -107,6 +107,14 @@ namespace Pack
                 } : remote.ToArray();
                 long total = selected.Sum(i => i.size);
                 Console.WriteLine($"OK  Anonymous catalog {catalog.repo} {catalog.tag}, EU {catalog.game}, {remote.Count} packages");
+                if (feed.NewInstaller(latest.tag)) throw new InvalidDataException("Self-update to the same version");
+                var simulated = Catalog.BuiltIn();
+                simulated.tag = "v1.0.1";
+                var older = new Feed(simulated, Path.Combine(work.FullName, "cache"));
+                if (!older.NewInstaller(latest.tag)) throw new InvalidDataException("Missing installer update");
+                var saved = Retry("EnchantressII.exe", () =>
+                    older.FetchInstaller(latest.tag, Path.Combine(work.FullName, "installer"), token));
+                Console.WriteLine($"OK  Simulated older version, anonymous verified EXE {latest.tag}, {new FileInfo(saved).Length} bytes, no launch");
                 Console.WriteLine($"Downloading {selected.Length} packages, {total} bytes");
                 var files = new ConcurrentDictionary<Item, string>();
                 Parallel.ForEach(selected.OrderByDescending(i => i.size),

@@ -1,0 +1,68 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Pack
+{
+    internal sealed partial class MainWindow
+    {
+        string installerTag;
+        bool updatingProgram;
+        bool CanUpdateProgram => installerTag != null && !disposed && !waiting && !checking &&
+            !applying && selected.Count == 0;
+
+        void ShowInstallerUpdate()
+        {
+            bool show = page == Updates && installerTag != null;
+            Find<Border>("InstallerBanner").Visibility = Show(show);
+            if (!show) return;
+            Text("InstallerVersion").Text = catalog.tag.Substring(1) + "   →";
+            Text("InstallerLatest").Text = installerTag.Substring(1);
+            var button = Find<Button>("UpdateInstaller");
+            button.IsEnabled = CanUpdateProgram;
+            button.ToolTip = selected.Count == 0 ? null : "Сначала установите выбранные моды или сбросьте выбор.";
+        }
+
+        async void UpdateProgram()
+        {
+            if (!CanUpdateProgram || demo) return;
+            var tag = installerTag;
+            var destination = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "EnchantressII-" + tag.Substring(1) + ".exe");
+            string question = "Скачать с GitHub и открыть установщик " + tag.Substring(1) +
+                "?\n\n" + destination + "\n\nТекущая версия закроется. Её файл останется на месте.";
+            if (MessageBox.Show(window, question, "Обновление установщика", MessageBoxButton.YesNo,
+                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes ||
+                !CanUpdateProgram || tag != installerTag) return;
+            bool opened = false;
+            applying = updatingProgram = true;
+            window.IsEnabled = false;
+            Update();
+            try
+            {
+                await Task.Run(() => {
+                    var source = feed.FetchInstaller(tag, Path.Combine(AutoUpdate.Home, "installer"),
+                        lifetime.Token, out var checksum);
+                    Feed.OpenInstallerCopy(source, destination, tag, checksum, path => {
+                        using (var process = Process.Start(new ProcessStartInfo(path) {
+                            UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)
+                        }))
+                            if (process == null) throw new IOException("Откройте новую версию вручную.");
+                    });
+                });
+                opened = true;
+            }
+            catch (Exception ex) { notice = "Не удалось обновить установщик. " + ex.Message; }
+            finally
+            {
+                applying = updatingProgram = false;
+                window.IsEnabled = true;
+                if (opened) window.Close();
+                else { Update(); Error(notice); }
+            }
+        }
+    }
+}

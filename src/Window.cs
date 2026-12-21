@@ -150,6 +150,7 @@ namespace Pack
             waitForExit.Tick += (s,e) => ResumeAfterExit();
             choose.Click += (s, e) => Browse();
             check.Click += async (s, e) => await CheckForUpdates();
+            Find<Button>("UpdateInstaller").Click += (s, e) => UpdateProgram();
             automatic.Click += (s, e) => ChangeAutomatic();
             var monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
@@ -158,7 +159,9 @@ namespace Pack
             monitor.Start();
             window.Closing += (s, e) => {
                 if (applying) { e.Cancel = true; return; }
-                StopWaiting();
+                waitForExit.Stop();
+                waiting = false;
+                ReleaseTray();
                 monitor.Stop();
                 newsTimer.Stop();
                 disposed = true;
@@ -300,7 +303,7 @@ namespace Pack
 
         internal async Task CheckForUpdates(bool background = false)
         {
-            if (checking || applying || (background && selected.Count != 0) ||
+            if (disposed || checking || applying || waiting || (background && selected.Count != 0) ||
                 selected.Values.Any(s => s.path == null && s.error == null)) return;
             int number = ++checkNumber;
             nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
@@ -320,6 +323,10 @@ namespace Pack
                 if (background && (applying || selected.Count != 0)) {
                     nextCatalogCheck = DateTime.UtcNow.AddMinutes(1);
                     return;
+                }
+                if (latest.repo == catalog.repo) {
+                    installerTag = feed.NewInstaller(latest.tag) ? latest.tag : null;
+                    redraw = true;
                 }
                 var game = clientGame ?? latest.game;
                 var next = catalog.Resolve(latest, game);
@@ -403,16 +410,59 @@ namespace Pack
             if (!disposed) Update();
         }
 
+        internal bool Closed => disposed;
+        internal bool HiddenToTray { get; private set; }
+        internal WaitTray Tray { get; private set; }
+
+        void ReleaseTray()
+        {
+            var old = Tray;
+            Tray = null;
+            HiddenToTray = false;
+            old?.Dispose();
+        }
+
+        void RestoreFromTray()
+        {
+            if (disposed || !HiddenToTray) return;
+            ReleaseTray();
+#if !ISOLATED_TESTS
+            window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+#endif
+        }
+
         void StopWaiting()
         {
             waitForExit.Stop();
             waiting = false;
+            RestoreFromTray();
         }
 
         void WaitForExit()
         {
             waiting = true;
             waitForExit.Start();
+            try
+            {
+                if (Tray == null) Tray = new WaitTray(RestoreFromTray, () => {
+                    if (!waiting || applying) return;
+                    StopWaiting();
+                    notice = "Установка отменена.";
+                    Update();
+                }, () => { if (!applying && waiting) window.Close(); });
+                Tray.Show(selected.Count, false);
+                HiddenToTray = true;
+#if !ISOLATED_TESTS
+                window.Hide();
+#endif
+            }
+            catch (Exception)
+            {
+                // Keep waiting in a visible window if the notification area is unavailable.
+                if (HiddenToTray) RestoreFromTray(); else ReleaseTray();
+            }
             Update();
         }
 
@@ -422,7 +472,9 @@ namespace Pack
             try
             {
                 if (Installer.ClientRunning(clientRoot)) return;
-                StopWaiting();
+                waitForExit.Stop();
+                waiting = false;
+                Tray?.Show(selected.Count, true);
                 Apply(confirmed: true);
             }
             catch (Exception ex) { StopWaiting(); notice = ex.Message; Update(); }
@@ -443,7 +495,7 @@ namespace Pack
             if (target == null) { Browse(); return; }
             if (selected.Values.Any(j => j.path == null)) return;
             var files = selected.Values.ToDictionary(j => j.item, j => j.path);
-            bool immediate = false, committed = false;
+            bool immediate = false, committed = false, closeAfterSuccess = false;
             string warnings = "";
             if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
                 warnings += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
@@ -485,7 +537,11 @@ namespace Pack
                 if (immediate) notice += " Перезапустите игру.";
                 status.ToolTip = backup.Length > 0 ? backup : null;
                 SetTarget(clientRoot);
-                try { updater.Record(clientRoot, files.Keys); profileTime = updater.Modified; }
+                try {
+                    updater.Record(clientRoot, files.Keys);
+                    profileTime = updater.Modified;
+                    closeAfterSuccess = confirmed;
+                }
                 catch (Exception ex) { notice += " Не удалось сохранить выбор для автообновления. " + ex.Message; }
             }
             catch (Installer.ClientRunningException)
@@ -500,8 +556,23 @@ namespace Pack
                 if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true) == InstallChoice.AfterExit)
                     WaitForExit();
             }
-            catch (Exception ex) { Error(ex.Message); }
-            finally { applying = false; window.IsEnabled = true; Render(); }
+            catch (Exception ex)
+            {
+                if (!confirmed) Error(ex.Message);
+                else {
+                    notice = (committed ? "Моды установлены. " : "") + ex.Message;
+                    try { SetTarget(clientRoot); } catch (Exception) { /* Keep the original error. */ }
+                }
+            }
+            finally {
+                applying = false;
+                window.IsEnabled = true;
+                if (closeAfterSuccess) window.Close();
+                else {
+                    if (!waiting) RestoreFromTray();
+                    Render();
+                }
+            }
         }
 
         static string Size(long bytes)
@@ -529,6 +600,8 @@ namespace Pack
             all.Content = all.IsChecked == true ? "Снять все" : "Выбрать все";
             foreach (var action in refresh.Values) action();
             int n = Compatible ? available.Values.Count(InUpdates) : 0;
+            if (installerTag != null) n++;
+            ShowInstallerUpdate();
             Text("UpdateCount").Text = n.ToString();
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
             check.IsEnabled = !checking && !busy && !waiting;
@@ -546,7 +619,8 @@ namespace Pack
             Text("Summary").Text = active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
             Text("Total").Text = active.Count > 0 ? Size(total) : "";
             status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
-            status.Text = waiting ? "Жду закрытия игры. Оставьте установщик открытым." :
+            status.Text = waiting ? "Жду закрытия игры. После установки окно закроется." :
+                updatingProgram ? "Загрузка и проверка установщика…" :
                 applying ? "Установка…" : broken != null ? "Не удалось загрузить «" + broken.item.title + "»." :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) : notice;
             if (broken != null) status.ToolTip = broken.error;
@@ -569,7 +643,8 @@ namespace Pack
             Text("CamoCount").Text = available.Values.Count(i => i.camo).ToString();
             Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
-            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && (page != News || search.Text.Trim() != ""));
+            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && (page != News || search.Text.Trim() != "") &&
+                !(page == Updates && installerTag != null && search.Text.Trim() == "" && Compatible));
             Text("Empty").Text = search.Text.Trim() != "" ? "Ничего не найдено" :
                 checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
                 target == null ? "Укажите папку игры" :

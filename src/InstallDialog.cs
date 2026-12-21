@@ -83,7 +83,7 @@ namespace Pack
                 ? "Игра могла занять файлы модов. Дождитесь её закрытия или отмените установку."
                 : "Установленные сейчас моды заработают после перезапуска игры.",
                 locked ? "#FFBE78" : "#E9EAF1", 15);
-            Line("Для установки после выхода из игры оставьте установщик открытым.", "#E9EAF1", 8);
+            Line("Установщик дождётся выхода из игры в трее, установит моды и закроется.", "#E9EAF1", 8);
             if (!string.IsNullOrWhiteSpace(warnings)) Line(warnings.Trim(), "#FFBE78", 14);
             layout.Children.Add(new ScrollViewer {
                 Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

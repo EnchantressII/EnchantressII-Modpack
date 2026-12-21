@@ -87,70 +87,167 @@ namespace Pack
                     // This mode runs from a disposable copy prepared by verify.py.
                     string here = AppDomain.CurrentDomain.BaseDirectory;
                     Check(File.Exists(Path.Combine(here, "isolated-test")), "Expected a temporary test directory");
-                    Get<RadioButton>("Updates").IsChecked = true;
-                    for (int j=0; j<300 && !Get<Button>("Check").IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(list.Children.Count == 1, "Expected exactly one update");
-                    var card = (Border)list.Children[0];
+                    // Closing one test window must not shut down the dispatcher used by the next one.
+                    app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                     var item = catalog.items.Single(i => i.key == "TankMan");
-                    Check((string)card.Tag == item.file, "Expected TankMan update");
                     var client = Path.Combine(here, "sandbox", "Client");
                     var folderForMods = Path.Combine(client, "mods", catalog.game);
                     var original = Directory.GetFiles(folderForMods, "*.wotmod").Single();
                     var before = File.ReadAllBytes(original);
                     bool gameOpen = true;
-                    Installer.TestClientRunning = path => gameOpen;
-                    ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Installer.TestClientRunning = path => {
+                        Check(string.Equals(Path.GetFullPath(path), client, StringComparison.OrdinalIgnoreCase),
+                              "Unexpected path in client check");
+                        return gameOpen;
+                    };
                     var apply = Get<Button>("Apply");
-                    for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(apply.IsEnabled && ui.ReadyToInstall, "Package not ready");
+                    void Wait(Func<bool> done, string operation)
+                    {
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        while (!done() && clock.Elapsed < TimeSpan.FromSeconds(12)) { Thread.Sleep(10); Pump(); }
+                        Check(done(), operation);
+                    }
+                    void Reopen()
+                    {
+                        Check(ui.Closed, "Previous window still open");
+                        ui = new MainWindow(true, uri => opened = uri);
+                        w = ui.window;
+                        list = Get<Grid>("List");
+                        all = Get<CheckBox>("All");
+                        search = Get<TextBox>("Search");
+                        autoUpdate = Get<CheckBox>("AutoUpdate");
+                        apply = Get<Button>("Apply");
+                    }
+                    void OpenUpdates()
+                    {
+                        Get<RadioButton>("Updates").IsChecked = true;
+                        Wait(() => Get<Button>("Check").IsEnabled, "Update check has not finished");
+                    }
+                    void SelectUpdate()
+                    {
+                        OpenUpdates();
+                        Check(list.Children.Count == 1, "Expected exactly one update");
+                        var card = (Border)list.Children[0];
+                        Check((string)card.Tag == item.file, "Expected TankMan update");
+                        ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Wait(() => apply.IsEnabled && ui.ReadyToInstall, "Package not ready");
+                    }
+                    void Unchanged()
+                    {
+                        Check(File.ReadAllBytes(original).SequenceEqual(before) &&
+                              Directory.GetFiles(folderForMods, "*.wotmod").Length == 1 &&
+                              !Directory.Exists(Path.Combine(client, "EnchantressII_Backups")), "Unexpected client changes");
+                    }
+                    void CheckWaiting()
+                    {
+                        Check(!ui.Closed && w.IsEnabled && apply.IsEnabled && ui.ReadyToInstall &&
+                              Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
+                              Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
+                              !Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state");
+                    }
+                    WaitTray SubmitAndWait()
+                    {
+                        gameOpen = true;
+                        apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Wait(() => w.IsEnabled && ui.HiddenToTray && ui.Tray?.Visible == true, "Missing tray icon");
+                        var tray = ui.Tray;
+                        ui.ResumeAfterExit();
+                        Check(tray.Visible && ui.HiddenToTray && !w.IsVisible, "Left tray with client running");
+                        CheckWaiting();
+                        Unchanged();
+                        return tray;
+                    }
+                    void Restore(WaitTray tray)
+                    {
+                        tray.TestRestore();
+                        Pump();
+                        Check(!ui.HiddenToTray && !tray.Visible, "Restore did not remove tray icon");
+                        CheckWaiting();
+                    }
+                    void CheckCancelled(WaitTray tray, bool keepSelection)
+                    {
+                        gameOpen = false;
+                        ui.ResumeAfterExit();
+                        Pump();
+                        Check(!tray.Visible && !ui.HiddenToTray && !ui.Closed && list.IsEnabled && w.IsEnabled &&
+                              ui.ReadyToInstall == keepSelection && apply.IsEnabled == keepSelection &&
+                              Get<TextBlock>("ApplyLabel").Text != "Отменить", "Cancellation lost state or resumed");
+                        Unchanged();
+                    }
+                    SelectUpdate();
                     int asked = 0;
                     InstallDialog.TestDialog = dialog => { asked++; Answer(dialog, "Отмена", false); };
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    Check(asked == 1 && ui.ReadyToInstall && w.IsEnabled && list.IsEnabled && File.Exists(original),
+                    Check(asked == 1 && ui.ReadyToInstall && w.IsEnabled && list.IsEnabled && !ui.HiddenToTray &&
+                          ui.Tray?.Visible != true && File.Exists(original),
                           "Dialog cancellation lost selection");
                     InstallDialog.TestDialog = dialog => {
                         asked++;
                         Answer(dialog, asked == 2 ? "Установить сейчас" : "После закрытия игры", asked == 3);
                     };
-                    void SubmitAndWait()
-                    {
-                        apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                        Check(w.IsEnabled && apply.IsEnabled && Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
-                              Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
-                              !Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state");
-                        ui.ResumeAfterExit();
-                        Check(File.ReadAllBytes(original).SequenceEqual(before) &&
-                              Directory.GetFiles(folderForMods, "*.wotmod").Length == 1 &&
-                              !Directory.Exists(Path.Combine(client, "EnchantressII_Backups")), "Modified the open client");
-                    }
+                    WaitTray fallback;
                     using (var held = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
-                        SubmitAndWait();
+                        fallback = SubmitAndWait();
                     Check(asked == 3, "Missing fallback choice after locked file");
                     InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false);
+                    Restore(fallback);
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    CheckCancelled(fallback, true);
+                    var cancelled = SubmitAndWait();
+                    // A delayed callback from the previous tray icon must not affect a new wait.
+                    fallback.TestExit();
+                    Check(cancelled.Visible && ui.HiddenToTray && !ui.Closed, "Stale tray exit cancelled a new wait");
+                    cancelled.TestCancel();
+                    CheckCancelled(cancelled, true);
+                    var reset = SubmitAndWait();
+                    Restore(reset);
+                    Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    CheckCancelled(reset, false);
+                    SelectUpdate();
+                    var exited = SubmitAndWait();
+                    exited.TestExit();
                     gameOpen = false;
                     ui.ResumeAfterExit();
                     Pump();
-                    Check(list.IsEnabled && ui.ReadyToInstall && w.IsEnabled && File.Exists(original),
-                          "Cancelled installation resumed or lost selection");
-                    gameOpen = true;
-                    SubmitAndWait();
-                    Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(ui.Closed && !exited.Visible, "Tray exit did not close the installer");
+                    Unchanged();
+                    Console.WriteLine("OK  Tray restore, cancel, reset and exit without installation");
+
+                    Reopen();
+                    SelectUpdate();
+                    var failed = SubmitAndWait();
+                    var xml = Path.Combine(client, "version.xml");
+                    var savedXml = File.ReadAllBytes(xml);
+                    try
+                    {
+                        File.WriteAllText(xml, "<version.xml><version>v.2.4.2.3</version><meta><realm>EU</realm></meta></version.xml>");
+                        gameOpen = false;
+                        ui.ResumeAfterExit();
+                        Wait(() => !ui.HiddenToTray && !failed.Visible && w.IsEnabled, "Failed update left the UI hidden");
+                        var status = Get<TextBlock>("Status");
+                        Check(!ui.Closed && list.IsEnabled && status.Visibility == Visibility.Visible &&
+                              (status.Text.Contains(catalog.game) || status.Text.IndexOf("верси", StringComparison.OrdinalIgnoreCase) >= 0),
+                              "No client version warning after tray wait");
+                        Unchanged();
+                    }
+                    finally { File.WriteAllBytes(xml, savedXml); }
+                    w.Close();
+                    Console.WriteLine("OK  Changed client version restored the window with an error and no installation");
+
+                    Reopen();
+                    SelectUpdate();
+                    var timed = SubmitAndWait();
+                    bool windowClosed = false;
+                    w.Closed += (s, e) => windowClosed = true;
                     gameOpen = false;
-                    ui.ResumeAfterExit();
-                    Check(!ui.ReadyToInstall && !apply.IsEnabled && File.Exists(original), "Reset did not cancel");
-                    gameOpen = true;
-                    card = (Border)list.Children[0];
-                    ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(ui.ReadyToInstall, "Retry not ready");
-                    SubmitAndWait();
-                    gameOpen = false;
-                    // Exercise the real timer rather than manually triggering the final resume.
-                    for (int j=0; j<1200 && (list.Children.Count > 0 || !w.IsEnabled); j++) { Thread.Sleep(10); Pump(); }
-                    Check(w.IsEnabled && list.Children.Count == 0 && !apply.IsEnabled, "Update still offered");
-                    Console.WriteLine("OK  Open game simulated, no writes, Cancel/Reset and timed resume after exit");
+                    Wait(() => windowClosed && ui.Closed, "Timed tray installation did not close the window");
+                    Check(!timed.Visible && ui.Tray?.Visible != true && !File.Exists(original) &&
+                          File.Exists(Path.Combine(folderForMods, item.file)), "Tray icon or update left behind");
+                    Console.WriteLine("OK  Timed resume installed the update, removed tray icon and closed the window");
+
+                    Reopen();
+                    OpenUpdates();
+                    Check(list.Children.Count == 0 && !apply.IsEnabled, "Update still offered after restart");
                     Get<RadioButton>("Mods").IsChecked = true;
                     foreach (string key in new[] { "Rancorous", "PenetrationMarker", "Reticle" })
                     {
@@ -166,16 +263,16 @@ namespace Pack
                         Check(pick.IsChecked == true, "Selection failed " + key);
                     }
                     search.Clear();
-                    for (int j=0; j<800 && !apply.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(apply.IsEnabled && ui.ReadyToInstall, "Downloads not ready");
+                    Wait(() => apply.IsEnabled && ui.ReadyToInstall, "Downloads not ready");
                     gameOpen = true;
                     int livePrompts = 0;
                     InstallDialog.TestDialog = dialog => { livePrompts++; Answer(dialog, "Установить сейчас", false); };
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    for (int j=0; j<800 && !w.IsEnabled; j++) { Thread.Sleep(10); Pump(); }
-                    Check(livePrompts == 1 && Get<TextBlock>("Status").Text.Contains("Перезапустите игру"),
+                    Wait(() => w.IsEnabled, "Immediate installation did not finish");
+                    Check(livePrompts == 1 && !ui.HiddenToTray && !ui.Closed && ui.Tray?.Visible != true &&
+                          Get<TextBlock>("Status").Text.Contains("Перезапустите игру"),
                           "Immediate choice did not lead to restart notice");
-                    Installer.TestClientRunning = null;
+                    gameOpen = false;
                     InstallDialog.TestDialog = null;
                     Console.WriteLine("OK  Open game dialog, cancel, busy-file fallback, immediate install and restart notice");
                     Check(w.IsEnabled && !apply.IsEnabled, "Mod selection did not finish installing");
@@ -197,6 +294,7 @@ namespace Pack
                     }
                     Console.WriteLine("OK  Automatic update enabled and disabled in isolated preview");
                     w.Close();
+                    Installer.TestClientRunning = null;
                     Console.WriteLine("OK  Update selected and installed in WPF");
                     return 0;
                 }
