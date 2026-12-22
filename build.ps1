@@ -54,7 +54,7 @@ try {
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
         "[assembly: AssemblyMetadata(`"PromoServer`", `"$PromoServer`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/RemovalWindow.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
@@ -87,6 +87,19 @@ try {
         # Verify the full local set, but publish checksums only for this release's attachments.
         if (!$row -or !$row.packageTag -or $row.packageTag -ceq $catalog.tag) { "$hash  $name" }
     }
+    if (!$LocalVersion) {
+        foreach ($row in $catalog.items) {
+            $archive = $row.archive
+            if (!$archive) { continue }
+            if ($archive.file -cne ($row.file + '.zip') -or $archive.file -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\.zip$') {
+                throw 'Invalid archive filename'
+            }
+            $zip = Get-Item -LiteralPath (Join-Path $release $archive.file)
+            $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -cne $archive.sha256 -or $zip.Length -ne $archive.size) { throw "Archive mismatch $($archive.file)" }
+            if ($archive.tag -ceq $catalog.tag) { $hashes += "$hash  $($archive.file)" }
+        }
+    }
     $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
     if ($Tests) {
         Build-Executable 'out/DesktopUsage.exe' @('tests/DesktopUsage.cs','/target:exe','/main:Pack.DesktopUsage')
@@ -95,6 +108,7 @@ try {
         Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
         $common += '/define:ISOLATED_TESTS'
         Build-Executable 'out/Background.exe' ($app + $ui + 'tests/Background.cs' + '/target:exe' + '/main:Pack.BackgroundTests')
+        Build-Executable 'out/RemovalUI.exe' ($app + $ui + 'tests/RemovalUI.cs' + '/target:exe' + '/main:Pack.RemovalUI')
         Build-Executable 'out/UpdateNotice.exe' @('src/UpdateNotice.cs','tests/UpdateNotice.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.UpdateNoticeTests')
         Build-Executable 'out/CatalogCache.exe' ($core + @('tests/CatalogCache.cs','/target:exe','/main:Pack.CatalogCacheTests'))
         if (Test-Path -LiteralPath 'tests/Promo.cs') {
@@ -105,6 +119,7 @@ try {
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
         Build-Executable 'out/OldVersions.exe' ($core + @('tests/OldVersions.cs','/target:exe','/main:Pack.OldVersions'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
+        Build-Executable 'out/ArchiveTransfers.exe' ($core + @('tests/ArchiveTransfers.cs','/target:exe','/main:Pack.ArchiveTransfers'))
         if (Test-Path -LiteralPath 'tests/PromoAuto.cs') {
             Build-Executable 'out/PromoAuto.exe' ($engine + @('tests/PromoAuto.cs','/target:exe','/main:Pack.PromoAuto'))
         }

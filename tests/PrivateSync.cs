@@ -35,7 +35,9 @@ namespace Pack
                 foreach (var item in remote)
                 {
                     if (!expected.TryGetValue(item.id, out var local) || item.Release != catalog.tag ||
-                        item.PackageRelease != local.PackageRelease ||
+                        item.PackageRelease != local.PackageRelease || item.DownloadRelease != local.DownloadRelease ||
+                        item.DownloadFile != local.DownloadFile || item.DownloadSize != local.DownloadSize ||
+                        item.archive?.sha256 != local.archive?.sha256 ||
                         item.file != local.file || item.version != local.version ||
                         item.sha256 != local.sha256 || item.size != local.size)
                         throw new InvalidDataException("Catalog mismatch for " + item.id);
@@ -44,7 +46,7 @@ namespace Pack
                 var files = new Dictionary<Item, string>();
                 foreach (var item in remote)
                     files.Add(item, feed.Fetch(item, CancellationToken.None, _ => { }));
-                Console.WriteLine($"OK  HTTP downloads verified, {remote.Sum(i => i.size)} bytes");
+                Console.WriteLine($"OK  HTTP downloads verified, {remote.Sum(i => i.DownloadSize)} bytes");
 
                 var client = Path.Combine(work.FullName, "Client");
                 if (Directory.Exists(client)) throw new IOException("Client already exists");

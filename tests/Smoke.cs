@@ -150,10 +150,10 @@ namespace Pack
             long progress = 0;
             var path = feed.Fetch(item, None, n =>
             {
-                Check(n >= progress && n <= item.size, "Invalid progress for " + item.file);
+                Check(n >= progress && n <= item.DownloadSize, "Invalid progress for " + item.file);
                 progress = n;
             });
-            Check(progress == item.size && new FileInfo(path).Length == item.size, "Incomplete " + item.file);
+            Check(progress == item.DownloadSize && new FileInfo(path).Length == item.size, "Incomplete " + item.file);
             return path;
         }
 

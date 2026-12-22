@@ -1,10 +1,12 @@
 """Build GitHub Release assets locally. Never writes to the input folders or the network."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -12,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CAT = ROOT / "catalog"
 GAME = "2.4.2.2"
 REPO = "EnchantressII/EnchantressII-Modpack"
+ARCHIVE_THRESHOLD = 20_000_000
+ARCHIVE_FROM = (1, 2, 2)
 BAD = re.compile(r"inform(er|ator)|anti.?sfac|arti.?camera|enemy.?tracker|onslaught.?assist|spot.?chance|clean.?tanks|^_EnchantressII_", re.I)
 
 
@@ -37,7 +41,11 @@ def same_package(a, b):
     return all(a[field] == b[field] for field in ('id', 'version', 'file', 'size', 'sha256'))
 
 
-def validate_package_tags(catalog, *, legacy=False):
+def needs_archive(row, tag):
+    return row['size'] > ARCHIVE_THRESHOLD and tag_version(tag) >= ARCHIVE_FROM
+
+
+def validate_package_tags(catalog, *, legacy=False, pending=False):
     if catalog.get('repo') != REPO:
         raise ValueError("Unexpected package repository")
     current = tag_version(catalog['tag'])
@@ -53,6 +61,21 @@ def validate_package_tags(catalog, *, legacy=False):
         tag = row.get('packageTag', catalog['tag'] if legacy else None)
         if tag_version(tag) > current:
             raise ValueError(f"Future package tag {tag} for {name}")
+        if type(row['size']) is not int or not 0 < row['size'] < 2**31:
+            raise ValueError(f"Invalid size for {name}")
+        if 'archive' not in row:
+            if not pending and needs_archive(row, catalog['tag']):
+                raise ValueError(f"Missing archive for {name}")
+            continue
+        arc = row['archive']
+        if (not needs_archive(row, catalog['tag']) or not isinstance(arc, dict)
+                or set(arc) != {'file', 'size', 'sha256', 'tag'}
+                or arc['file'] != row['file'] + '.zip'
+                or type(arc['size']) is not int or not 0 < arc['size'] < 2**31
+                or arc['size'] > row['size'] + 2_000_000
+                or not isinstance(arc['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', arc['sha256'])
+                or not max(ARCHIVE_FROM, tag_version(tag)) <= tag_version(arc['tag']) <= current):
+            raise ValueError(f"Invalid archive metadata for {name}")
 
 
 def assign_package_tags(rows, tag, previous):
@@ -66,16 +89,98 @@ def assign_package_tags(rows, tag, previous):
     for row in rows:
         # Never take an origin from an input row, filename alone or another package's hash.
         old = prior.get(row['id'])
-        row['packageTag'] = (old.get('packageTag', previous['tag'])
-                             if old is not None and same_package(old, row) else tag)
+        row.pop('archive', None)
+        row['packageTag'] = tag
+        if old is not None and same_package(old, row):
+            row['packageTag'] = old.get('packageTag', previous['tag'])
+            if 'archive' in old:
+                row['archive'] = old['archive'].copy()
+
+
+def stream_sha(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def sha(path):
-    digest = hashlib.sha256()
     with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return stream_sha(f)
+
+
+def verify_archive(path, row):
+    """Verify both layers without extracting any filesystem paths from the ZIP."""
+    arc = row['archive']
+    if (path.is_symlink() or not path.is_file() or path.stat().st_size != arc['size']
+            or sha(path) != arc['sha256']):
+        raise ValueError(f"Archive size or SHA-256 mismatch: {path}")
+    with zipfile.ZipFile(path) as z:
+        entry, = z.infolist()
+        if (entry.orig_filename != row['file'] or entry.compress_type != zipfile.ZIP_DEFLATED
+                or entry.flag_bits or entry.external_attr != 0x20 or entry.file_size != row['size']
+                or entry.header_offset or entry.extra or entry.comment or z.comment):
+            raise ValueError(f"Invalid archive entry: {path}")
+        with z.open(entry) as stream:
+            if stream_sha(stream) != row['sha256'] or stream.tell() != row['size']:
+                raise ValueError(f"Unpacked size or SHA-256 mismatch: {path}")
+
+
+def write_archive(source, path):
+    # ZipFile.open with a name uses the ZIP epoch, independent of the source's mtime.
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as z:
+        with source.open('rb') as src, z.open(source.name, 'w') as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+        entry = z.getinfo(source.name)
+        entry.create_system = 0
+        entry.external_attr = 0x20
+
+
+def stage_archives(release, rows, tag, previous, hardlink=False):
+    """Keep immutable ZIP origins independent of the raw files used by older installers."""
+    selected = [row for row in rows if needs_archive(row, tag)]
+    extra = {p.name for p in release.glob('*.zip')} - {r['file'] + '.zip' for r in selected}
+    if extra:
+        raise ValueError(f"Unexpected archives, use a fresh tag {extra}")
+
+    def prepare(row):
+        dest = release / (row['file'] + '.zip')
+        if dest.is_symlink():
+            raise ValueError(f"Unexpected symbolic link {dest}")
+        prior = row.get('archive')
+        if prior and dest.exists():
+            verify_archive(dest, row)
+            return
+        origin = None
+        if prior:
+            for source_tag in (previous['tag'], prior['tag']):
+                candidate = release.parent / source_tag / dest.name
+                if candidate.is_file() and candidate.resolve() == candidate.absolute():
+                    origin = candidate
+                    break
+        if origin and hardlink:
+            verify_archive(origin, row)
+            dest.hardlink_to(origin)
+            return
+        with tempfile.NamedTemporaryFile(dir=release, suffix='.part', delete=False) as stream:
+            tmp = Path(stream.name)
+        try:
+            if origin:
+                shutil.copyfile(origin, tmp)
+            else:
+                # On a fresh checkout the exact previous ZIP can be rebuilt from the package.
+                write_archive(release / row['file'], tmp)
+            arc = prior or dict(file=dest.name, tag=tag, size=tmp.stat().st_size, sha256=sha(tmp))
+            verify_archive(tmp, dict(row, archive=arc))
+            if dest.exists() and sha(dest) != arc['sha256']:
+                raise ValueError(f"Conflicting staged archive: {dest}")
+            tmp.replace(dest)
+            row['archive'] = arc
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(prepare, sorted(selected, key=lambda row: -row['size'])))
 
 
 def read(path):
@@ -123,6 +228,14 @@ def inspect(path, key, title, description, group, seen):
                 preview=preview, bundled=False)
 
 
+def download_size(row):
+    return row.get('archive', row)['size']
+
+
+def megabytes(size):
+    return f'{size/1e6:.3f}' if size < 100000 else f'{size/1e6:.2f}'
+
+
 def table(row):
     title = row["title"]
     preview = f'<img src="../{row["preview"]}" width="176" alt="{title}"> | ' if row["camo"] else ''
@@ -132,9 +245,10 @@ def table(row):
         title = f'[{title}](../previews/{row["key"]}.gif)'
     key = row["key"].lstrip('_').removeprefix("EnchantressII_").removeprefix("Enchantress_")
     key = f'<br>{key}' if title != key else ''
-    size = f'{row["size"]/1e6:.3f}' if row["size"] < 100000 else f'{row["size"]/1e6:.2f}'
+    size = megabytes(row["size"])
+    download = megabytes(download_size(row))
     version = row['version'] + (' RC' if row['key'] == 'Mirium' and row['version'] in ('3.0.2', '3.0.3') else '')
-    return f'| {preview}**{title}**{key} | {row["description"]} | {version} | {size} |'
+    return f'| {preview}**{title}**{key} | {row["description"]} | {version} | {download} | {size} |'
 
 
 def can_link(source, row, previous):
@@ -149,7 +263,8 @@ def can_link(source, row, previous):
 
 def package_table(rows, camo=False):
     heading = '| Превью ' if camo else ''
-    lines = [heading + '| Название | Действие | Версия | МБ |', ('|---' if camo else '') + '|---|---|---|---:|']
+    lines = [heading + '| Название | Действие | Версия | Загрузка, МБ | На диске, МБ |',
+             ('|---' if camo else '') + '|---|---|---|---:|---:|']
     return lines + [table(r) for r in sorted(rows, key=lambda r: r['title'])]
 
 
@@ -201,7 +316,7 @@ def stage(args):
     assign_package_tags(rows, args.tag, previous)
     manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game,
                     newIds=new_ids(args.tag, rows, previous), items=rows)
-    validate_package_tags(manifest)
+    validate_package_tags(manifest, pending=True)
     if previous:
         for old in previous['items']:
             for new in rows:
@@ -227,19 +342,33 @@ def stage(args):
                 shutil.copyfile(source, dst)
         if sha(dst) != row['sha256']:
             raise ValueError(f"Invalid staged asset {dst}")
+    stage_archives(release, rows, args.tag, previous, args.hardlink)
+    validate_package_tags(manifest)
     dump(release / "catalog.json", manifest)
     if not args.camo_only:
         dump(lock, manifest)
     checksums = [r['sha256'] + '  ' + r['file'] for r in rows if r['packageTag'] == args.tag]
+    checksums.extend(r['archive']['sha256'] + '  ' + r['archive']['file']
+                     for r in rows if r.get('archive', {}).get('tag') == args.tag)
     checksums.append(sha(release / 'catalog.json') + '  catalog.json')
     (release / 'SHA256SUMS.txt').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
+    write_docs(rows, game)
+    print(f"{len(rows)} packages, {sum(r['size'] for r in rows):,} bytes. CRC, IDs, SHA-256, versions and {len(seen)} resource paths checked.")
+    if any('archive' in r for r in rows):
+        print(f"{sum('archive' in r for r in rows)} ZIP archives, "
+              f"{sum(map(download_size, rows)):,} download bytes including small packages.")
+
+
+def write_docs(rows, game):
     for camo in (True, False):
         group = [r for r in rows if r['camo'] == camo]
         if not group:
             continue
         name = 'Камуфляжи' if camo else 'Моды'
+        download = megabytes(sum(map(download_size, group)))
+        installed = megabytes(sum(r['size'] for r in group))
         lines = [f'# {name} EnchantressII', '',
-                 f'WoT EU {game} · Файлов в каталоге {len(group)} · {sum(r["size"] for r in group)/1e6:.2f} МБ', '']
+                 f'WoT EU {game} · Файлов в каталоге {len(group)} · Загрузка {download} МБ · На диске {installed} МБ', '']
         if camo:
             lines += ['Нажмите «Смотреть GIF», чтобы увидеть эффект. Для применения нужен соответствующий стиль в игре.', '']
             lines += package_table(group, camo=True) + ['']
@@ -250,7 +379,6 @@ def stage(args):
                 lines += [f'## {title} ({len(section)})', ''] + package_table(section) + ['']
         lines += ['Имена файлов и SHA-256 приведены в [манифесте](../catalog/catalog.json).', '']
         (ROOT / 'docs' / ('CAMO.md' if camo else 'MODS.md')).write_text("\n".join(lines), encoding="utf-8")
-    print(f"{len(rows)} packages, {sum(r['size'] for r in rows):,} bytes. CRC, IDs, SHA-256, versions and {len(seen)} resource paths checked.")
 
 
 if __name__ == "__main__":

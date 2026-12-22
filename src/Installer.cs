@@ -103,7 +103,7 @@ namespace Pack
             return ValidateRoot(root, game);
         }
 
-        sealed class Package
+        internal sealed class Package
         {
             public string Path, Id, Version;
         }
@@ -177,19 +177,64 @@ namespace Pack
             package.Id == "_" + item.key + "_" + package.Version &&
             Regex.IsMatch(package.Version, @"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z");
 
-        public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null)
+        static bool BelongsTo(Item item, Package package) =>
+            Names.Equals(package.Id, item.id) || (Versioned(item) && SameFamily(item, package));
+
+        // A removal refers to the actual files shown to the user, including nested
+        // duplicates. Never expand a stale selection to a newly installed version.
+        internal sealed class Removal
+        {
+            public Item Item { get; }
+            public string Version { get; }
+            public int Count => files.Count;
+            readonly (string id, string key, bool restricted) identity;
+            readonly Dictionary<string, (string id, string version, long size, long created, long written)> files;
+
+            static (string, string, long, long, long) Stamp(Package package)
+            {
+                var file = new FileInfo(package.Path);
+                return (package.Id, package.Version, file.Length, file.CreationTimeUtc.Ticks, file.LastWriteTimeUtc.Ticks);
+            }
+
+            internal Removal(Item item, string version, IEnumerable<Package> copies)
+            {
+                Item = item;
+                Version = version;
+                identity = (item.id, item.key, item.Restricted);
+                files = copies.ToDictionary(p => p.Path, Stamp, Names);
+            }
+
+            public bool SameAs(Removal other) => other != null && identity.Equals(other.identity) &&
+                Version == other.Version && Count == other.Count &&
+                files.All(f => other.files.TryGetValue(f.Key, out var stamp) && stamp.Equals(f.Value));
+
+            internal bool Matches(Package package) => identity.Equals((Item.id, Item.key, Item.Restricted)) &&
+                files.TryGetValue(package.Path, out var stamp) && stamp.Equals(Stamp(package));
+        }
+
+        public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null,
+                                                       IDictionary<string, Removal> removable = null)
         {
             var items = known.ToArray();
             var ids = new HashSet<string>(items.Select(i => i.id), Names);
             var families = items.Where(Versioned).ToArray();
             var result = new Dictionary<string, string>(Names);
+            var matches = removable == null ? null : new List<Package>();
             foreach (var p in Inventory(Path.GetFullPath(target)))
             {
                 var id = families.FirstOrDefault(i => SameFamily(i, p))?.id ?? p.Id;
                 if (!ids.Contains(id) || !Version.TryParse(p.Version, out var version)) continue;
+                matches?.Add(p);
                 if (result.ContainsKey(id)) duplicates?.Add(id);
                 if (!result.TryGetValue(id, out var prev) || version > new Version(prev))
                     result[id] = p.Version;
+            }
+            if (removable != null)
+            {
+                removable.Clear();
+                foreach (var item in items)
+                    if (!Catalog.Retired(item.id) && result.TryGetValue(item.id, out var version))
+                        removable[item.id] = new Removal(item, version, matches.Where(p => BelongsTo(item, p)));
             }
             return result;
         }
@@ -258,23 +303,33 @@ namespace Pack
         public static string Apply(string target, Dictionary<Item, string> selected) => Apply(target, selected, false);
 
         public static string Apply(string target, Dictionary<Item, string> selected, bool deleteOldVersions) =>
-            WithLock(target, selected, false, deleteOldVersions);
+            Apply(target, selected, deleteOldVersions, null);
+
+        public static string Apply(string target, Dictionary<Item, string> selected, bool deleteOldVersions,
+                                   IEnumerable<Removal> removals, Action commit = null) =>
+            WithLock(target, selected, false, deleteOldVersions, removals, commit);
 
         // Only a one-time choice in the interactive installer can request a live installation.
         // Never persist this option in a profile or pass it to the background worker.
         public static string ApplyNow(string target, Dictionary<Item, string> selected) => ApplyNow(target, selected, false);
 
         public static string ApplyNow(string target, Dictionary<Item, string> selected, bool deleteOldVersions) =>
-            WithLock(target, selected, true, deleteOldVersions);
+            ApplyNow(target, selected, deleteOldVersions, null);
 
-        static string WithLock(string target, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions)
+        public static string ApplyNow(string target, Dictionary<Item, string> selected, bool deleteOldVersions,
+                                      IEnumerable<Removal> removals, Action commit = null) =>
+            WithLock(target, selected, true, deleteOldVersions, removals, commit);
+
+        static string WithLock(string target, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions,
+                               IEnumerable<Removal> removals, Action commit)
         {
-            if (selected.Count == 0) return "";
+            var requests = removals?.ToArray() ?? Array.Empty<Removal>();
+            if (selected.Count == 0 && requests.Length == 0) return "";
             using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
             {
                 try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
                 catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
-                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions); }
+                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions, requests, commit); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
@@ -330,7 +385,8 @@ namespace Pack
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException) { }
         }
 
-        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions)
+        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate,
+                                     bool deleteOldVersions, Removal[] removals, Action commit)
         {
             Require(Names.Equals(folder.Parent?.Name, "mods"), "Некорректная папка модов.");
             string root = folder.Parent.Parent.FullName;
@@ -352,7 +408,7 @@ namespace Pack
                         Regex.IsMatch(item.file, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\z"),
                         "Некорректное имя или дубликат пакета " + item.file);
                 var next = new Version(item.version);
-                var old = installed.Where(p => Names.Equals(p.Id, item.id) || (Versioned(item) && SameFamily(item, p))).ToList();
+                var old = installed.Where(p => BelongsTo(item, p)).ToList();
                 foreach (var p in old)
                 {
                     Require(Version.TryParse(p.Version, out var previous),
@@ -367,7 +423,29 @@ namespace Pack
                 remove.AddRange(old);
                 install.Add(item);
             }
-            if (install.Count == 0) return "";
+            if (install.Count == 0 && removals.Length == 0) return "";
+            var manual = new Dictionary<Package, Removal>();
+            Package[] CheckRemoval(Removal request, List<Package> inventory)
+            {
+                var current = inventory.Where(p => BelongsTo(request.Item, p)).ToArray();
+                Require(current.Length > 0 && request.Count == current.Length && current.All(request.Matches),
+                        "Состав модов изменился. Проверьте выбор перед удалением.");
+                return current;
+            }
+            foreach (var request in removals)
+            {
+                var item = request?.Item;
+                Require(!string.IsNullOrWhiteSpace(item?.id) && !Catalog.Retired(item.id) && ids.Add(item.id),
+                        "Некорректный выбор для удаления.");
+                foreach (var package in CheckRemoval(request, installed))
+                {
+                    Require(!remove.Contains(package) && !selected.Keys.Any(i => BelongsTo(i, package)),
+                            "Нельзя одновременно установить и удалить один мод.");
+                    // This is a deliberate uninstall, never a disposable outdated version.
+                    manual.Add(package, request);
+                    remove.Add(package);
+                }
+            }
             // Only archive the byte-identical retired package with a replacement that fixes focus.
             if (install.Any(i => (i.key == "Enchantress_Settings" && new Version(i.version) >= new Version("2.0.2")) ||
                                  (i.key == "EnchantressII_Statistics" && new Version(i.version) >= new Version("2.5.15"))))
@@ -419,6 +497,11 @@ namespace Pack
                 ValidateRoot(root, folder.Name);
                 if (!immediate) CheckClosed(root);
                 else CheckInUse();
+                if (removals.Length != 0 && install.Count != 0)
+                {
+                    var refreshed = Inventory(target).ToList();
+                    foreach (var request in removals) CheckRemoval(request, refreshed);
+                }
                 foreach (var old in remove)
                 {
                     var current = Inspect(old.Path);
@@ -431,6 +514,8 @@ namespace Pack
                     PlainPath(Path.GetDirectoryName(saved));
                     if (obsolete.Contains(old)) discard.Add(saved, Digest(old.Path));
                     if (!immediate) CheckClosed(root);
+                    if (manual.TryGetValue(old, out var request))
+                        Require(request.Matches(current), "Файл изменился перед удалением. Проверьте " + old.Path);
                     File.Move(old.Path, saved);
                     undo.Push(() => File.Move(saved, old.Path));
                 }
@@ -449,8 +534,12 @@ namespace Pack
                         PlainPath(dest);
                         Require(Matches(dest, item), "Не удалось проверить установленный файл " + item.file);
                     }
+                if (removals.Length != 0)
+                    Require(!Inventory(target).Any(p => removals.Any(r => BelongsTo(r.Item, p))),
+                            "Во время удаления появилась другая копия мода. Проверьте список.");
                 if (!immediate) CheckClosed(root);
                 ValidateRoot(root, folder.Name);
+                commit?.Invoke();
             }
             catch (Exception failure)
             {

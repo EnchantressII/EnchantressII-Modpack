@@ -68,6 +68,8 @@ namespace Pack
             foreach (var item in restricted)
             {
                 selected.Remove(item.id);
+                removals.Remove(item.id);
+                removable.Remove(item.id);
                 installed.Remove(item.id);
                 duplicates.Remove(item.id);
             }
@@ -105,6 +107,8 @@ namespace Pack
             try { promoVault.Forget(session.Code); }
             catch (Exception) { /* A revoked code cannot authorize a download. */ }
             selected.Remove(item.id);
+            removals.Remove(item.id);
+            removable.Remove(item.id);
             installed.Remove(item.id);
             duplicates.Remove(item.id);
             sessions = sessions.Where(s => s != session).ToArray();

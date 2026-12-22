@@ -137,8 +137,10 @@ def verify(full):
 
         check(damaged, "No corruption injected")
         # The sample is also fetched for corruption, retry and local cache repair.
-        downloads = [item["file"] for item in selected] + [update["file"]] * 3
+        downloads = [item.get("archive", item)["file"] for item in selected] + [update["file"]] * 3
         check_requests(hits, catalog, downloads, catalog_requests=2)
+        check(not any(p.suffix in (".zip", ".part") for p in (Path(directory) / "cache").rglob("*")),
+              "An archive or partial download was left in the cache")
 
         target = Path(directory) / "client" / "mods" / catalog["game"]
         names = {i["file"] for i in selected} | {"foreign.wotmod"}

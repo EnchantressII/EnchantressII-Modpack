@@ -156,7 +156,7 @@ namespace Pack
                 permitted = true;
                 now = now.AddHours(2);
                 Run("--auto-update");
-                Need(notices.Count == 1 && notices[0].Contains("установщик 1.2.2") &&
+                Need(notices.Count == 1 && notices[0].Contains("установщик 1.2.3") &&
                     notices[0].Contains("модов — 1") && notices[0].Contains("Новинок — 1"), "Missing update summary");
                 now = now.AddHours(2);
                 Run("--auto-update");

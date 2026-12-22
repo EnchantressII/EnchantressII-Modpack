@@ -116,10 +116,15 @@ def exercise(directory, catalog):
                {'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA'}}
         with mirror(directory, catalog, nonce=nonce) as (origin, hits):
             subprocess.run([str(ROOT / 'out/PrivateSync.exe'), origin], cwd=work, env=env, check=True, timeout=900)
+        prefix = '/' + nonce + '/assets/'
+        actual = sorted(path.removeprefix(prefix) for path in hits if path.startswith(prefix))
+        expected = ['catalog.json', *(item.get('archive', item)['file'] for item in catalog['items'])]
+        require(actual == sorted(expected), 'Expected only one transfer per package, preferring ZIPs')
+        require(not any(f.suffix.lower() in {'.zip', '.part'} for f in work.rglob('*')),
+                'Temporary archive or partial download survived installation')
         target = work / 'Client' / 'mods' / catalog['game']
         require({f.name for f in target.iterdir()} == {r['file'] for r in catalog['items']}, 'Installed set mismatch')
         for item in catalog['items']:
-            require(hits.count('/' + nonce + '/assets/' + item['file']) == 1, 'Expected one fetch of each package')
             require(sha(target / item['file']) == item['sha256'], 'Installed hash mismatch')
         print(f"OK  All {len(catalog['items'])} installed hashes match the private draft", flush=True)
 
@@ -148,7 +153,10 @@ def run(draft_id, headers, directory, wait=0):
     require(inventory(draft_id, catalog, expected, headers) == done, 'Draft changed during verification')
     print(f"OK  {len(done)} private assets, {sum(r['size'] for r in plan):,} bytes", flush=True)
     inherited = published_sources(catalog, headers)
-    for row in catalog['items']:
+    # GitHub metadata also verifies inherited direct downloads for old installers.
+    # The current installer only needs one file per package on the mirror.
+    for item in catalog['items']:
+        row = item.get('archive', item)
         if row['file'] in inherited:
             download(dict(name=row['file'], size=row['size'], digest='sha256:' + row['sha256']),
                      inherited[row['file']], directory, headers)

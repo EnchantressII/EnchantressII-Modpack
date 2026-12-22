@@ -44,7 +44,8 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-baseline=subprocess.check_output(['git', 'show', 'v1.2.0:catalog/catalog.json'])
+# Published v1.2.1 catalog after the Loot 1.3.0 update.
+baseline=subprocess.check_output(['git', 'show', 'ee007ec9a9f56748661db6dea35a470ce2fb0649:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:
@@ -66,14 +67,17 @@ def tile(i):
     change=key not in old or version!=old[key]
     label='Новый' if key not in old else old[key]+' → '+version if version!=old[key] else version
     if key not in old: label+=' · '+version
+    sizes = ""
+    if "archive" in i:
+        sizes = f"<small>Загрузка {i['archive']['size']/1e6:.2f} МБ · На диске {i['size']/1e6:.2f} МБ</small>".replace('.', ',')
     update=updates[i['id']]+' → '+version if i['id'] in updates else ''
     return f"""<button class="card" data-group="{cat}" data-gif="../previews/{key}.gif" data-change="{int(change)}" data-new="{int(i['id'] in c['newIds'])}" data-update="{update}">
-    <div class="art">{artwork}<i aria-hidden="true"><svg width="12" height="14" viewBox="0 0 12 14"><path fill="currentColor" d="M0 0L12 7L0 14Z"/></svg></i></div><div class="copy"><small>{cat}　 <b>{label}</b></small><strong>{title}</strong><p>{description}</p></div></button>"""
+    <div class="art">{artwork}<i aria-hidden="true"><svg width="12" height="14" viewBox="0 0 12 14"><path fill="currentColor" d="M0 0L12 7L0 14Z"/></svg></i></div><div class="copy"><small>{cat}　 <b>{label}</b></small><strong>{title}</strong><p>{description}</p>{sizes}</div></button>"""
 keys=['EnchantressII_Statistics','Enchantress_Settings','__EnchantressII_Update_Camera']
 items=sorted(c['items'],key=lambda x: (x['camo'], keys.index(x['key']) if x['key'] in keys else 9, x['title'].casefold().replace('ё','е')))
 cards='\n'.join(map(tile,items))
 html="""<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wot Modpack by EnchantressII_v1.2.1 · Пакеты</title>
+<title>Wot Modpack by EnchantressII_v1.2.2 · Пакеты</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0e17;color:#f3f2fb;font:16px/1.53 "Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:35px 22px 65px}
 header{display:flex;align-items:center;gap:12px;padding-bottom:24px;color:#ccc6ff}header img{width:42px}
@@ -101,11 +105,12 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 @media(max-width:620px){main{padding:18px 13px}.hero{padding:20px}input{width:100%}.card{padding:10px;gap:10px}nav button{font-size:14px;padding:8px}header{font-size:13px}}
 </style></head>
 <body><main><header><a href="https://eu.wargaming.net/clans/wot/500185545/" target="_blank" rel="noopener noreferrer" title="GF1R3"><img src="../src/assets/brand.png?v=__ICON__" alt=""><b>Wot Modpack by <span>EnchantressII</span></b></a><mark>Пакеты</mark></header>
-<div class="hero"><h1>EnchantressII<em>_v1.2.1</em></h1>
-<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.2.0</p>
+<div class="hero"><h1>EnchantressII<em>_v1.2.2</em></h1>
+<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.2.1</p>
 <ul>
-<li>Обновился только установщик. Все 46 пакетов совпадают с выпуском 1.2.0.</li>
-<li>На вкладке «Обновления» можно включить уведомления Windows, значок в трее и автоматическую установку. Проверка выполняется каждые два часа.</li>
+<li>В «Отметках на стволе» 1.0.2 фон боевой панели плавно исчезает по всему периметру, в том числе при удержании Alt.</li>
+<li>Снимите галочку у установленного пакета в основном списке и нажмите «Применить», чтобы удалить его с резервной копией.</li>
+<li>23 пакета больше 20 МБ скачиваются в ZIP. Полная загрузка сократилась с 4,24 до 3,83 ГБ.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>
@@ -122,7 +127,7 @@ let group='Все';
 function filter(){let n=0; const q=$('#query').value.toLowerCase().trim();
 const updating=group==='Обновления';
 $('#cards').classList.toggle('updates',updating);
-$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов 1.2.0 и 1.2.1':'';
+$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов 1.2.1 и 1.2.2':'';
 $('#scope').hidden=!$('#scope').textContent;
 for(const card of cards){
     const data=card.dataset;
@@ -144,5 +149,5 @@ html=html.replace('__UPDATES__','' if installed is None else ' · '+str(len(
 html=html.replace('__UPDATE_COUNT__','null' if installed is None else str(len(updates)))
 html=html.replace('__NEW__',str(cards.count('data-new="1"'))).replace('__ICON__',sha256(Path('src/assets/brand.png').read_bytes()).hexdigest()[:12])
 Path("out").mkdir(exist_ok=True)
-Path('out/Review-1.2.1.html').write_text(html,encoding='utf-8')
+Path('out/Review-1.2.2.html').write_text(html,encoding='utf-8')
 print('Review gallery:',len(items),'packages,', cards.count('data-change="1"'), 'changed')

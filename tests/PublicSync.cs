@@ -139,7 +139,9 @@ namespace Pack
                     throw new InvalidDataException("Expected a distinct download for every package");
                 foreach (var item in remote)
                     if (!expected.TryGetValue(item.id, out var local) || item.Release != catalog.tag ||
-                        item.PackageRelease != local.PackageRelease ||
+                        item.PackageRelease != local.PackageRelease || item.DownloadRelease != local.DownloadRelease ||
+                        item.DownloadFile != local.DownloadFile || item.DownloadSize != local.DownloadSize ||
+                        item.archive?.sha256 != local.archive?.sha256 ||
                         item.file != local.file || item.version != local.version ||
                         item.sha256 != local.sha256 || item.size != local.size)
                         throw new InvalidDataException("Catalog mismatch for " + item.id);
@@ -150,7 +152,7 @@ namespace Pack
                     remote.Single(i => i.key == "__EnchantressII_DOOM_Collection" && i.IsObject)
                 } : remote.ToArray();
                 CheckMedia(latest, selected);
-                long total = selected.Sum(i => i.size);
+                long total = selected.Sum(i => i.DownloadSize);
                 Console.WriteLine($"OK  Anonymous catalog {catalog.repo} {catalog.tag}, EU {catalog.game}, {remote.Count} packages");
                 if (feed.NewInstaller(latest.tag)) throw new InvalidDataException("Self-update to the same version");
                 var simulated = Catalog.BuiltIn();

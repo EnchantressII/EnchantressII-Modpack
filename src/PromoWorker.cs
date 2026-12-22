@@ -28,9 +28,14 @@ namespace Pack
             {
                 if (!Same(Load()?.root, root) || Installer.GameVersion(root) != game) return;
                 if (!sandbox) UpdateTask.Install(folder, catalog.InstallerTag);
-                if (installed != null)
-                    TrackPromo(root, game, new[] { item },
-                        new Dictionary<string, string> { { item.id, installed } }, reset: false);
+                if (installed == null) return;
+                // The activation UI can have observed this item before a concurrent
+                // removal. Only attach it if that same version is still present.
+                var path = Installer.DetectTarget(root, game);
+                if (!Directory.Exists(path)) return;
+                var current = Installer.Scan(path, new[] { item });
+                if (current.TryGetValue(item.id, out var actual) && actual == installed)
+                    TrackPromo(root, game, new[] { item }, current, reset: false);
             }
         }
 

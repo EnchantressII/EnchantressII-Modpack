@@ -26,7 +26,7 @@ namespace Pack
             this.exit = exit ?? throw new ArgumentNullException(nameof(exit));
         }
 
-        internal void Show(int count, bool installing)
+        internal void Show(int count, bool installing, bool changes = false)
         {
             if (disposed) throw new ObjectDisposedException(nameof(WaitTray));
             busy = installing;
@@ -46,7 +46,8 @@ namespace Pack
                     tray.MouseDoubleClick += DoubleClick;
                 }
                 cancelItem.Enabled = exitItem.Enabled = !busy;
-                tray.Text = "Enchantress II • " + (busy ? "Установка" : "Жду закрытия игры") + ". Пакетов — " + count;
+                cancelItem.Text = changes ? "Отменить изменения" : "Отменить установку";
+                tray.Text = "Enchantress II • " + (busy ? changes ? "Применяю изменения" : "Установка" : "Жду закрытия игры") + ". Пакетов — " + count;
                 tray.Visible = true;
             }
             catch

@@ -97,14 +97,14 @@ namespace Pack
                 FileAccess.ReadWrite, FileShare.None);
         }
 
-        void Save(Profile p)
+        void Save(Profile p, string rollback = null)
         {
             p.revision = Guid.NewGuid().ToString("N");
             var tmp = profile + "." + p.revision + ".part";
             try
             {
                 File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(p));
-                if (File.Exists(profile)) File.Replace(tmp, profile, null);
+                if (rollback != null || File.Exists(profile)) File.Replace(tmp, profile, rollback);
                 else File.Move(tmp, profile);
             }
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -113,16 +113,18 @@ namespace Pack
         public void Enable(string root, IEnumerable<Item> known = null)
         {
             root = Client(root);
-            var game = Installer.GameVersion(root);
-            var target = Installer.DetectTarget(root, game);
             var candidates = (known ?? catalog.items).Where(i => !Catalog.Retired(i.id)).ToArray();
-            var installed = Directory.Exists(target) ? Installer.Scan(target, candidates)
-                : new Dictionary<string, string>();
-            var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
-            foreach (var item in candidates)
-                if (!item.Restricted && installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
             using (Lock())
             {
+                // Read the inventory under the same lock as explicit removals. A stale
+                // snapshot must never subscribe a package that has just been removed.
+                var game = Installer.GameVersion(root);
+                var target = Installer.DetectTarget(root, game);
+                var installed = Directory.Exists(target) ? Installer.Scan(target, candidates)
+                    : new Dictionary<string, string>();
+                var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
+                foreach (var item in candidates)
+                    if (!item.Restricted && installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
                 bool first = !File.Exists(profile);
                 if (!sandbox) UpdateTask.Install(folder, catalog.InstallerTag);
                 try { Save(p); }
@@ -152,18 +154,69 @@ namespace Pack
             var items = added.Where(i => !Catalog.Retired(i.id)).ToArray();
             if (items.Length == 0) return;
             var game = Installer.GameVersion(root);
-            var path = Installer.DetectTarget(root, game);
-            if (!Directory.Exists(path)) return;
-            var installed = Installer.Scan(path, items);
-            var confirmed = items.Where(i => installed.TryGetValue(i.id, out var version) && version == i.version).ToArray();
-            if (confirmed.Length == 0) return;
             using (Lock())
             {
                 var p = Load();
                 if (p == null || !Same(p.root, root) || Installer.GameVersion(root) != game) return;
+                var path = Installer.DetectTarget(root, game);
+                if (!Directory.Exists(path)) return;
+                var installed = Installer.Scan(path, items);
+                var confirmed = items.Where(i => installed.TryGetValue(i.id, out var version) && version == i.version).ToArray();
+                if (confirmed.Length == 0) return;
                 foreach (var item in confirmed.Where(i => !i.Restricted)) p.Remember(item);
                 Save(p);
                 TrackPromo(root, game, confirmed, installed, reset: false);
+            }
+        }
+
+        // All downloads have finished. Take locks in the same order as the worker.
+        // The installer calls commit only after checking the final inventory, while
+        // it can still roll back every move if the subscription write fails.
+        internal string ApplyChanges(string root, string game, IEnumerable<Item> added,
+                                    IEnumerable<Item> removed, Func<Action, string> apply)
+        {
+            root = Client(root);
+            var additions = added.Where(i => !Catalog.Retired(i.id)).ToArray();
+            var removals = removed.ToArray();
+            using (Lock())
+            {
+                if (Installer.GameVersion(root) != game)
+                    throw new InvalidOperationException("Версия игры изменилась. Проверьте выбор.");
+                var p = Load();
+                if (p == null || !Same(p.root, root)) return apply(null);
+                if (new Version(p.game) > new Version(game))
+                    throw new InvalidOperationException("Версия игры стала ниже. Проверьте папку клиента.");
+
+                // A launcher can remove the whole previous version directory before
+                // the worker's next scan. Forget these IDs now, even on a new patch.
+                var ids = new HashSet<string>(removals.Where(i => !i.Restricted).Select(i => i.id),
+                                              StringComparer.OrdinalIgnoreCase);
+                foreach (var id in p.versions.Keys.Where(ids.Contains).ToArray())
+                {
+                    p.versions.Remove(id);
+                    p.hashes.Remove(id);
+                }
+                foreach (var item in additions.Where(i => !i.Restricted)) p.Remember(item);
+                bool promo = additions.Any(i => i.Restricted) || removals.Any(i => i.Restricted);
+                return apply(() =>
+                {
+                    if (Installer.GameVersion(root) != game || Load()?.revision != p.revision)
+                        throw new InvalidOperationException("Папка игры или настройки изменились. Проверьте выбор.");
+                    // Even a promo-only change must invalidate transfers using the
+                    // previous profile revision. Never store private IDs in auto.json.
+                    string rollback = promo ? profile + "." + Guid.NewGuid().ToString("N") + ".bak" : null;
+                    Save(p, rollback);
+                    if (!promo) return;
+                    try { new PromoVault(folder).ChangeTracking(root, game, additions, removals); }
+                    catch
+                    {
+                        File.Replace(rollback, profile, null);
+                        throw;
+                    }
+                    // Both files are committed. A locked backup must not undo the installation.
+                    try { File.Delete(rollback); }
+                    catch (Exception ex) when (Deferred(ex)) { }
+                });
             }
         }
 

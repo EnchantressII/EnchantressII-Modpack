@@ -14,11 +14,34 @@ using System.Web.Script.Serialization;
 
 namespace Pack
 {
+    // The transport can change without changing the installed package or its cache key.
+    internal sealed class PackageArchive
+    {
+        public string file, sha256, tag;
+        public long size;
+
+        internal void Validate(Item item, Version release)
+        {
+            if (item.size <= 20_000_000L || item.size >= 2147483648L ||
+                !Regex.IsMatch(item.file ?? "", @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\z") ||
+                file != item.file + ".zip" || size <= 0 || size >= 2147483648L ||
+                size > item.size + 2_000_000L || !Regex.IsMatch(sha256 ?? "", @"\A[0-9a-f]{64}\z") ||
+                !Regex.IsMatch(tag ?? "", @"\Av[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}\z") ||
+                !Version.TryParse(tag.Substring(1), out var source) || "v" + source.ToString(3) != tag ||
+                source > release || source < new Version(item.PackageRelease.Substring(1)))
+                throw new InvalidDataException("Проверьте данные архива для " + item.id);
+        }
+    }
+
     internal sealed class Item
     {
         public string id, key, title, description, group, file, version, sha256, preview, packageTag;
         public bool camo;
         public long size;
+        public PackageArchive archive;
+        [ScriptIgnore] public long DownloadSize => archive?.size ?? size;
+        [ScriptIgnore] public string DownloadFile => archive?.file ?? file;
+        [ScriptIgnore] public string DownloadRelease => archive?.tag ?? PackageRelease;
         [ScriptIgnore] public string Release;
         // The catalog and previews belong to Release. Only the package may live in an older release.
         [ScriptIgnore] public string PackageRelease => packageTag ?? Release;
@@ -76,6 +99,7 @@ namespace Pack
                          source > releaseVersion || "v" + source.ToString(3) != item.packageTag))
                         throw new InvalidDataException("Некорректная версия источника пакета " + item.id);
                     item.Release = result.tag;
+                    item.archive?.Validate(item, releaseVersion);
                 }
                 // A previously downloaded catalog can still advertise withdrawn packages.
                 result.items = result.items.Where(i => !Retired(i.id)).ToArray();
@@ -378,6 +402,12 @@ namespace Pack
         internal static void Save(Stream src, string dest, Item item, CancellationToken token, Action<long> progress)
         {
             using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                CopyVerified(src, output, item.size, item.sha256, token, progress);
+        }
+
+        static void CopyVerified(Stream src, Stream output, long size, string digest,
+                                 CancellationToken token, Action<long> progress)
+        {
             using (var hash = SHA256.Create())
             {
                 var bytes = new byte[128 * 1024];
@@ -386,14 +416,62 @@ namespace Pack
                 while ((n = src.Read(bytes, 0, bytes.Length)) > 0)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (output.Length + n > item.size) throw new InvalidDataException("Превышен размер файла.");
+                    if (output.Position + n > size) throw new InvalidDataException("Превышен размер файла.");
                     hash.TransformBlock(bytes, 0, n, null, 0);
                     output.Write(bytes, 0, n);
-                    if (output.Length - last >= 1024 * 1024) progress(last = output.Length);
+                    if (progress != null && output.Position - last >= 1024 * 1024 && output.Position < size)
+                        progress(last = output.Position);
                 }
+                token.ThrowIfCancellationRequested();
                 hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                if (output.Length != item.size || Hash(hash.Hash) != item.sha256)
+                if (output.Position != size || Hash(hash.Hash) != digest)
                     throw new InvalidDataException("Размер или SHA-256 не совпадает. Повторите загрузку.");
+            }
+        }
+
+        void Download(Item item, CancellationToken token, Action<Stream> receive)
+        {
+            if (local != null) {
+                using (var input = File.OpenRead(Path.Combine(local, item.Release, item.DownloadFile))) receive(input);
+            } else Request("download/" + item.DownloadRelease + "/" + item.DownloadFile, token, receive);
+        }
+
+        void Unpack(Item item, string temp, CancellationToken token, Action<long> progress)
+        {
+            // Hold one exclusive handle from download through extraction. Windows also
+            // removes the ZIP if the process exits during either step.
+            using (var zip = new FileStream(temp + ".zip", FileMode.CreateNew, FileAccess.ReadWrite,
+                                             FileShare.None, 128 * 1024, FileOptions.DeleteOnClose))
+            {
+                Download(item, token, stream =>
+                    CopyVerified(stream, zip, item.archive.size, item.archive.sha256, token, progress));
+                progress(item.DownloadSize);
+                token.ThrowIfCancellationRequested();
+                // Staging emits one ordinary ZIP entry and no comment. Bound the central
+                // directory before ZipArchive allocates entry objects for untrusted data.
+                if (zip.Length < 22) throw new InvalidDataException("Архив повреждён.");
+                zip.Seek(-22, SeekOrigin.End);
+                using (var reader = new BinaryReader(zip, Encoding.UTF8, true))
+                {
+                    if (reader.ReadUInt32() != 0x06054b50 || reader.ReadUInt32() != 0 ||
+                        reader.ReadUInt16() != 1 || reader.ReadUInt16() != 1)
+                        throw new InvalidDataException("В архиве должен быть один мод.");
+                    long directorySize = reader.ReadUInt32();
+                    if (directorySize < 46 || directorySize > 4096 ||
+                        reader.ReadUInt32() + directorySize != zip.Length - 22 || reader.ReadUInt16() != 0)
+                        throw new InvalidDataException("Неверная структура архива.");
+                }
+                zip.Position = 0;
+                using (var archive = new ZipArchive(zip, ZipArchiveMode.Read, true))
+                {
+                    if (archive.Entries.Count != 1 || archive.Entries[0].FullName != item.file ||
+                        archive.Entries[0].Length != item.size)
+                        throw new InvalidDataException("Содержимое архива не соответствует выбранному моду.");
+                    // Never use an archive member name as a filesystem path. Save enforces
+                    // the original byte limit and SHA-256 independently of ZIP metadata.
+                    using (var input = archive.Entries[0].Open())
+                        Save(input, temp, item, token, null);
+                }
             }
         }
 
@@ -413,14 +491,12 @@ namespace Pack
                     using (var hash = SHA256.Create())
                         valid = stream.Length == item.size && Hash(hash.ComputeHash(stream)) == item.sha256;
                     token.ThrowIfCancellationRequested();
-                    if (valid) { progress(item.size); return dest; }
+                    if (valid) { progress(item.DownloadSize); return dest; }
                     File.Delete(dest);
                 }
                 temp = dest + "." + Guid.NewGuid().ToString("N") + ".part";
-                Action<Stream> save = s => Save(s, temp, item, token, progress);
-                if (local != null) {
-                    using (var stream = File.OpenRead(Path.Combine(local, item.Release, item.file))) save(stream);
-                } else Request("download/" + item.PackageRelease + "/" + item.file, token, save);
+                if (item.archive != null) Unpack(item, temp, token, progress);
+                else Download(item, token, stream => Save(stream, temp, item, token, progress));
                 token.ThrowIfCancellationRequested();
                 // The interactive installer and the background check can finish the same download.
                 try { File.Move(temp, dest); }
@@ -430,7 +506,7 @@ namespace Pack
                     using (var hash = SHA256.Create())
                         if (stream.Length != item.size || Hash(hash.ComputeHash(stream)) != item.sha256) throw;
                 }
-                progress(item.size);
+                if (item.archive == null) progress(item.size);
                 return dest;
             }
             finally

@@ -81,7 +81,7 @@ namespace Pack
 
         // The installer and scheduled worker share this file. Re-read inside the mutex
         // so a late update cannot undo logout or overwrite a newer activation.
-        void Change(Func<List<PromoGrant>, bool> edit)
+        void Change(Func<List<PromoGrant>, bool> edit, bool requireReadable = false)
         {
             var endpoint = PromoSession.Endpoint;
             if (edit != null && string.IsNullOrWhiteSpace(endpoint)) return;
@@ -98,6 +98,8 @@ namespace Pack
                     if (edit == null) { if (exists) File.Delete(file); return; }
                     var entropy = Encoding.UTF8.GetBytes(endpoint);
                     var rows = exists ? Load(entropy).ToList() : new List<PromoGrant>();
+                    if (requireReadable && exists && rows.Count == 0)
+                        throw new InvalidDataException("Проверьте сохранённые настройки бонусных модов.");
                     if (edit(rows)) Save(rows, entropy, exists);
                 }
                 finally { mutex.ReleaseMutex(); }
@@ -139,6 +141,31 @@ namespace Pack
             row.hash = hash;
             return true;
         });
+
+        // Change all affected subscriptions in a single encrypted write. A saved
+        // activation remains valid after removal and a logged-out code stays gone.
+        internal void ChangeTracking(string root, string game, Item[] added, Item[] removed) => Change(rows =>
+        {
+            bool changed = false;
+            foreach (var row in rows)
+            {
+                if (string.Equals(row.root, root, StringComparison.OrdinalIgnoreCase) &&
+                    removed.Any(i => i.Restricted && i.key == row.key))
+                {
+                    row.root = row.game = row.version = row.hash = null;
+                    changed = true;
+                    continue;
+                }
+                var item = added.FirstOrDefault(i => i.Restricted && i.key == row.key);
+                if (item == null) continue;
+                row.root = root;
+                row.game = game;
+                row.version = item.version;
+                row.hash = item.sha256;
+                changed = true;
+            }
+            return changed;
+        }, requireReadable: true);
 
         internal void ClearTracking() => Change(rows =>
         {

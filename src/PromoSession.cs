@@ -195,7 +195,8 @@ namespace Pack
             if (!Identity(item) ||
                 !Regex.IsMatch(item.version ?? "", @"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z") ||
                 !Version.TryParse(item.version, out var version) || version.ToString() != item.version ||
-                item.camo || item.packageTag != null || (item.group != null && !Catalog.Caption(item.group, 48)) ||
+                item.camo || item.packageTag != null || item.archive != null ||
+                (item.group != null && !Catalog.Caption(item.group, 48)) ||
                 item.size <= 0 || item.size > MaxPackage ||
                 !Regex.IsMatch(item.sha256 ?? "", @"\A[0-9a-f]{64}\z") ||
                 !Catalog.Caption(item.title, 80) || !Catalog.Caption(item.description, 360))

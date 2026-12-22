@@ -13,6 +13,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def transport(row, catalog):
+    if row.get("archive"):
+        return row["archive"], row["archive"]["tag"]
+    return row, row.get("packageTag") or catalog["tag"]
+
+
 def check_requests(hits, catalog, packages, catalog_requests=1):
     """Check all redirect hops, including failed attempts at undeclared tags."""
     prefix = f"/{catalog['repo']}/releases/"
@@ -21,11 +27,9 @@ def check_requests(hits, catalog, packages, catalog_requests=1):
         for path in ("latest/download/catalog.json", f"download/{catalog['tag']}/catalog.json"):
             expected[prefix + path] = catalog_requests
         expected["/assets/catalog.json"] = catalog_requests
-    by_name = {item["file"]: item for item in catalog["items"]}
+    sources = {asset["file"]: tag for asset, tag in (transport(i, catalog) for i in catalog["items"])}
     for name, count in Counter(packages).items():
-        tag = by_name[name].get("packageTag") if name.endswith(".wotmod") else None
-        if tag is None:
-            tag = catalog["tag"]
+        tag = sources.get(name, catalog["tag"])
         expected[f"{prefix}download/{tag}/{name}"] = count
         expected["/assets/" + name] = count
     actual = Counter(hits)
@@ -35,7 +39,7 @@ def check_requests(hits, catalog, packages, catalog_requests=1):
 
 @contextmanager
 def mirror(directory, catalog, fault=None, nonce=''):
-    names = {r['file']: directory / r['file'] for r in catalog['items']}
+    names = {}
     names['catalog.json'] = directory / 'catalog.json'
     hits = []
     mount = '/' + nonce if nonce else ''
@@ -46,10 +50,9 @@ def mirror(directory, catalog, fault=None, nonce=''):
     # Local staging is complete, while a GitHub release can contain only the
     # changed files. Never accept a second tag for the same package.
     for row in catalog['items']:
-        name = row['file']
-        tag = catalog['tag']
-        if name.endswith('.wotmod') and row.get('packageTag') is not None:
-            tag = row['packageTag']
+        asset, tag = transport(row, catalog)
+        name = asset['file']
+        names[name] = directory / name
         routes[prefix + 'download/' + tag + '/' + name] = name
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -103,16 +106,16 @@ if __name__ == '__main__':
         url = origin + catalog['repo'] + '/releases/'
         with opener.open(url + 'latest/download/catalog.json', timeout=10) as response:
             assert json.load(response) == catalog
-        for item in catalog['items']:
+        for row in catalog['items']:
             digest = hashlib.sha256()
             count = 0
-            tag = item['packageTag'] if item.get('packageTag') is not None else catalog['tag']
+            item, tag = transport(row, catalog)
             with opener.open(url + 'download/' + tag + '/' + item['file'], timeout=15) as response:
                 for block in iter(lambda: response.read(1024 * 1024), b''):
                     count += len(block)
                     digest.update(block)
             assert count == item['size'] and digest.hexdigest() == item['sha256']
-        check_requests(hits, catalog, (item['file'] for item in catalog['items']))
+        check_requests(hits, catalog, (transport(row, catalog)[0]['file'] for row in catalog['items']))
         # A complete local directory must not hide a missing asset on Latest.
         for item in catalog['items']:
             if item.get('packageTag') and item['packageTag'] != catalog['tag']:

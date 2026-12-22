@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -10,6 +11,60 @@ namespace Pack
     // One process per operation. The only state shared between invocations is the test profile on disk.
     internal static class Patch
     {
+        static void ValidateRemovals(AutoUpdate job, Catalog catalog, string root, string data)
+        {
+            PromoSession.TestEndpoint = "http://127.0.0.1:1/exec";
+            var vault = new PromoVault(data);
+            var game = Installer.GameVersion(root);
+            var target = Installer.ValidateRoot(root, game);
+            var old = catalog.items.Single(i => i.key == "Enchantress_Loot");
+            var next = catalog.items.Single(i => i.key == "__EnchantressII_DOOM_Collection");
+            var bonus = new Item {
+                id = "enchantressii.example", key = "EnchantressII_Example", Restricted = true,
+                version = "1.0.0", sha256 = new string('b', 64)
+            };
+            var removed = new[] { old, bonus };
+            var pending = new Dictionary<string, Installer.Removal>();
+            var files = new Dictionary<Item, string> { [next] = Path.Combine(data, next.file) };
+            var profile = Path.Combine(data, "auto.json");
+            var grants = Path.Combine(data, "promo.dat");
+            vault.Remember("sample", bonus.key, "card");
+            job.Enable(root, removed);
+            job.Record(root, removed);
+            if (vault.Read().Single().version != bonus.version ||
+                !File.ReadAllText(profile).Contains(old.sha256)) throw new Exception("Test subscriptions missing");
+            var saved = File.ReadAllBytes(profile);
+            var encrypted = File.ReadAllBytes(grants);
+            string Apply()
+            {
+                Installer.Scan(target, removed, removable: pending);
+                if (pending.Count != 2) throw new Exception("Removal inventory missing");
+                return job.ApplyChanges(root, game, files.Keys, removed,
+                    commit => Installer.Apply(target, files, false, pending.Values, commit));
+            }
+
+            foreach (var locked in new[] { profile, grants })
+            {
+                using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    try { Apply(); throw new Exception("Locked profile accepted"); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                if (!File.ReadAllBytes(profile).SequenceEqual(saved) || !File.ReadAllBytes(grants).SequenceEqual(encrypted) ||
+                    Installer.Scan(target, removed).Count != 2 || File.Exists(Path.Combine(target, next.file)))
+                    throw new Exception("Failed transaction changed subscriptions or package files");
+            }
+            if (!Directory.Exists(Apply())) throw new Exception("No backup after uninstall");
+            job.Record(root, removed);
+            job.AttachPromo(root, game, bonus, bonus.version);
+            var grant = vault.Read().Single();
+            if (grant.code != "sample" || grant.snapshot != "card" || grant.version != null || grant.root != null ||
+                grant.game != null || grant.hash != null || Installer.Scan(target, removed).Count != 0)
+                throw new Exception("Removal either discarded activation or re-subscribed a removed package");
+            Console.WriteLine("OK  Atomic removal, locked profile and vault rollback, stale activation, saved code retained");
+        }
+
         static void ValidateSchedule()
         {
             var xml = new XmlDocument { XmlResolver = null };
@@ -60,6 +115,9 @@ namespace Pack
                 var job = new AutoUpdate(data, catalog, feed, true);
                 switch (args[1])
                 {
+                    case "remove-profile":
+                        ValidateRemovals(job, catalog, root, data);
+                        return 0;
                     case "enable":
                         ValidateSchedule();
                         job.Enable(root);

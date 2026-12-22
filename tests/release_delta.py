@@ -1,6 +1,8 @@
 """Verify incremental release plans, including upgrades that skip a release."""
 import copy
 import hashlib
+import io
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -8,13 +10,15 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import release
-from stage import REPO, assign_package_tags, dump, new_ids, sha, validate_package_tags
+from stage import (ARCHIVE_THRESHOLD, REPO, assign_package_tags, dump, new_ids, sha,
+                   stage_archives, validate_package_tags)
 
 
-def mod(key, version="1.0.0"):
+def mod(key, version="1.0.0", size=0):
     name = f"EnchantressII_{key}_{version}.wotmod"
+    data = name.encode().ljust(size, b'\0')
     return dict(id="enchantressii." + key.lower(), key="EnchantressII_" + key, version=version,
-                file=name, size=len(name), sha256=hashlib.sha256(name.encode()).hexdigest(),
+                file=name, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                 title=key, description="Fixture", group="Mods", bundled=False, camo=False)
 
 
@@ -24,7 +28,6 @@ def build(root, tag, rows, prior):
     catalog = dict(repo=REPO, tag=tag, items=rows, newIds=new_ids(tag, rows, prior))
     folder = root / "out" / tag
     folder.mkdir(parents=True, exist_ok=True)
-    dump(folder / "catalog.json", catalog)
     dump(root / "mods.json", {x["key"]: [x[k] for k in ("version", "title", "description", "group")] for x in rows})
     dump(root / "camo.json", {})
     exe = "EnchantressII_" + tag + ".exe"
@@ -32,14 +35,45 @@ def build(root, tag, rows, prior):
         (folder / name).write_bytes(b"fixture")
     listed = [exe, "EnchantressII.exe", "catalog.json"]
     for row in rows:
-        (folder / row["file"]).write_bytes(row["file"].encode())
+        raw = folder / row["file"]
+        if not raw.exists():
+            raw.write_bytes(row["file"].encode().ljust(row['size'], b'\0'))
         if row["packageTag"] == tag:
             listed.append(row["file"])
+    stage_archives(folder, rows, tag, prior, hardlink=False)
+    dump(folder / "catalog.json", catalog)
+    listed.extend(row['archive']['file'] for row in rows if row.get('archive', {}).get('tag') == tag)
     (folder / "SHA256SUMS.txt").write_text("".join(sha(folder / p) + "  " + p + "\n" for p in listed))
     with patch.object(release, "ROOT", root), patch.object(release, "CAT", root):
         names = [p["name"] for p in release.prepare(catalog, folder)]
     assert sorted(names) == sorted(listed + ["SHA256SUMS.txt"])
-    return catalog, {name for name in names if name.endswith(".wotmod")}
+    return catalog, {name for name in names if name.endswith((".wotmod", ".zip"))}
+
+
+def verify_inherited(catalog, assets, missing=False):
+    """Verify source tags and hashes against a simulated GitHub API, with no network access."""
+    responses = []
+    for tag, asset in assets.items():
+        name = asset['file']
+        url = f'https://github.com/{REPO}/releases/download/{tag}/{name}'
+        entry = dict(name=name, state='uploaded', id=len(responses) + 1, size=asset['size'],
+                     digest='sha256:' + asset['sha256'], browser_download_url=url)
+        info = dict(tag_name=tag, draft=False, published_at=True,
+                    assets=[] if missing and name.endswith('.zip') else [entry])
+        response = io.BytesIO(json.dumps(info).encode())
+        response.status = 200
+        responses.append(response)
+    with patch('release.http.client.HTTPSConnection') as conn:
+        conn.return_value.getresponse.side_effect = responses
+        try:
+            found = release.published_sources(catalog, {})
+        except ValueError as ex:
+            if missing and 'Missing or changed package' in str(ex) and '.zip' in str(ex):
+                return
+            raise
+        assert not missing and set(found) == {item['file'] for item in assets.values()}
+        assert [c.args for c in conn.return_value.request.call_args_list] == [
+            ('GET', f'/repos/{REPO}/releases/tags/{tag}') for tag in assets]
 
 
 with tempfile.TemporaryDirectory(prefix="eii-delta-") as directory:
@@ -83,3 +117,21 @@ with tempfile.TemporaryDirectory(prefix="eii-delta-") as directory:
             continue
         raise AssertionError("Invalid source accepted")
     print("OK  Skipped release: 2 updates, 44 unchanged; installer-only, rebuild and addition plans")
+
+    heavy = mod('Large', size=ARCHIVE_THRESHOLD + 1)
+    old = dict(repo=REPO, tag='v1.2.1', items=[dict(heavy, packageTag='v1.1.0')])
+    zipped, files = build(root, 'v1.2.2', [heavy], old)
+    archive = zipped['items'][0]['archive']
+    assert files == {heavy['file'] + '.zip'} and not zipped['newIds'] and archive['tag'] == 'v1.2.2'
+    assert zipped['items'][0]['packageTag'] == 'v1.1.0'
+    assert build(root, 'v1.2.2', [heavy], zipped) == (zipped, files)
+    reused, files = build(root, 'v1.2.3', [heavy], zipped)
+    assert not files and reused == dict(zipped, tag='v1.2.3')
+    for missing in (False, True):
+        verify_inherited(reused, {'v1.1.0': heavy, 'v1.2.2': archive}, missing)
+    updated = mod('Large', '1.0.1', ARCHIVE_THRESHOLD + 1)
+    changed, files = build(root, 'v1.2.4', [updated], reused)
+    assert files == {updated['file'], updated['file'] + '.zip'}
+    row, = changed['items']
+    assert row['packageTag'] == row['archive']['tag'] == 'v1.2.4'
+    print("OK  ZIP migration, rebuild, inherited and missing ZIP sources, new version with legacy download")

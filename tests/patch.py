@@ -53,6 +53,55 @@ def new_package(row, tag, version=None):
     return content
 
 
+def exercise_removal(work):
+    catalog = json.loads((ROOT / "catalog/catalog.json").read_bytes())
+    entries = {item["key"]: item for item in catalog["items"]}
+    release = ROOT / "out" / catalog["tag"]
+    home = work / "sandbox"
+    client = home / "Client"
+    original = client / "mods" / catalog["game"]
+    original.mkdir(parents=True)
+    shutil.copyfile(ROOT / "out/sandbox/Client/version.xml", client / "version.xml")
+    exe = work / "Patch.exe"
+    shutil.copyfile(ROOT / "out" / exe.name, exe)
+    (work / "isolated-test").touch()
+    old, new = entries[REMOVED], entries[DOOM]
+    shutil.copyfile(release / old["file"], original / old["file"])
+    shutil.copyfile(release / new["file"], home / new["file"])
+    with zipfile.ZipFile(original / "EnchantressII_Example_1.0.0.wotmod", "w") as archive:
+        archive.writestr("meta.xml", "<root><id>enchantressii.example</id><version>1.0.0</version></root>")
+    subprocess.run([str(exe), "http://127.0.0.1:1/", "remove-profile"], cwd=work, check=True, timeout=30)
+    state = json.loads((home / "auto.json").read_bytes())
+    check(state["versions"] == {new["id"]: new["version"]} and state["hashes"] == {new["id"]: new["sha256"]},
+          "Removed ID/hash survived or newly selected package was lost")
+    check(not list(home.glob("*.part")) and not list(home.glob("*.bak")), "Profile transaction residue")
+    expected = {new["file"]: new["sha256"]}
+    check(inventory(original) == expected, "Unexpected files after mixed removal and installation")
+    original.rename(work / "retired")
+    game = bump(catalog["game"])
+    (client / "version.xml").write_text(f"<version.xml><version>v.{game}</version><meta><realm>EU</realm></meta></version.xml>")
+    remote = dict(catalog, tag=bump(catalog["tag"]), game=game)
+
+    def serve(handler, name, path):
+        if name != "catalog.json":
+            if name == new["file"]:
+                return False
+            handler.send_error(404)
+            return True
+        data = json.dumps(remote).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+        return True
+
+    with mirror(release, remote, fault=serve) as (origin, hits):
+        subprocess.run([str(exe), origin, "1"], cwd=work, check=True, timeout=30)
+    check_requests(hits, remote, [new["file"]])
+    check(inventory(client / "mods" / game) == expected, "Patch restored an explicitly uninstalled mod")
+    print("OK  Explicit removal survives a patch even after launcher cleanup")
+
+
 def exercise(work):
     catalog = json.loads((ROOT / "catalog/catalog.json").read_text(encoding="utf-8"))
     release = ROOT / "out" / catalog["tag"]
@@ -385,5 +434,7 @@ def exercise(work):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="eii-removal-") as directory:
+        exercise_removal(Path(directory))
     with tempfile.TemporaryDirectory(prefix="eii-patch-") as directory:
         exercise(Path(directory))

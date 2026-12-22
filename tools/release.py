@@ -10,12 +10,19 @@ import threading
 from contextlib import contextmanager
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags
+from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags, verify_archive
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def package_assets(row):
+    """Direct downloads for old installers and ZIPs can originate in different releases."""
+    yield row['packageTag'], row
+    if 'archive' in row:
+        yield row['archive']['tag'], row['archive']
 
 
 def prepare(catalog, release):
@@ -39,14 +46,19 @@ def prepare(catalog, release):
         digest, name = line.split('  ', 1)
         require(name not in checks, name)
         checks[name] = digest
-    labels = {p["file"]: f'{p["title"]} · {p["version"]}' for p in rows if p["packageTag"] == catalog["tag"]}
+    labels = {}
+    for row in rows:
+        for tag, asset in package_assets(row):
+            if tag == catalog["tag"]:
+                suffix = ' · ZIP' if asset["file"].endswith('.zip') else ''
+                labels[asset["file"]] = f'{row["title"]} · {row["version"]}{suffix}'
     exe = 'EnchantressII_' + catalog['tag'] + '.exe'
     labels.update({'catalog.json': 'Каталог версий', 'SHA256SUMS.txt': 'Контрольные суммы SHA-256',
                    exe: exe, 'EnchantressII.exe': 'Копия для обновления версии 1.0.2'})
     require(set(checks) == set(labels) - {'SHA256SUMS.txt'}, 'Checksum list differs from release')
     require(checks[exe] == checks['EnchantressII.exe'], 'Compatibility copy differs')
     # Keep a complete local mirror for recovery and tests, even when only the installer ships.
-    local = set(labels) | {row["file"] for row in rows}
+    local = set(labels) | {asset["file"] for row in rows for _, asset in package_assets(row)}
     require(local == {p.name for p in release.iterdir()}, 'Unexpected or missing files in release')
     verified = {}
     for row in rows:
@@ -56,6 +68,10 @@ def prepare(catalog, release):
                 and path.stat().st_size == row["size"], name)
         verified[name] = sha(path)
         require(verified[name] == row["sha256"], name)
+        if 'archive' in row:
+            archive = row['archive']
+            verify_archive(release / archive['file'], row)
+            verified[archive['file']] = archive['sha256']
     plan = []
     for name, label in labels.items():
         path = release / name
@@ -135,8 +151,9 @@ def published_sources(catalog, headers):
     validate_package_tags(catalog)
     inherited = {}
     for row in catalog['items']:
-        if row['packageTag'] != catalog['tag']:
-            inherited.setdefault(row['packageTag'], []).append(row)
+        for tag, asset in package_assets(row):
+            if tag != catalog['tag']:
+                inherited.setdefault(tag, []).append(asset)
     result = {}
     for tag, rows in inherited.items():
         conn = http.client.HTTPSConnection('api.github.com', timeout=45)
@@ -191,7 +208,7 @@ def main():
     headers = {'User-Agent': 'EnchantressII-release', 'Accept': 'application/vnd.github+json'}
     route = f"/repos/{REPO}/releases/"
     if args.check_sources and args.upload_to_draft is None:
-        print(f"Verified {len(published_sources(catalog, headers))} packages in earlier GitHub releases.")
+        print(f"Verified {len(published_sources(catalog, headers))} assets in earlier GitHub releases.")
         return
     if args.upload_to_draft is None:
         route += '1/assets'

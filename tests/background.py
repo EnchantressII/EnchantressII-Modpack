@@ -29,8 +29,8 @@ def exercise(work):
         old.writestr('res/fixture.txt', 'older')
     shutil.copyfile(ROOT / 'out' / cat['tag'] / row['file'], work / row['file'])
     extra = dict(row, key='EnchantressII_Example', id='enchantressii.example', title='Тест',
-                 file='EnchantressII_Example_2.0.2.wotmod', packageTag='v1.2.2')
-    remote = dict(cat, tag='v1.2.2', items=cat['items'] + [extra])
+                 file='EnchantressII_Example_2.0.2.wotmod', packageTag='v1.2.3')
+    remote = dict(cat, tag='v1.2.3', items=cat['items'] + [extra])
     (work / 'catalog.json').write_text(json.dumps(remote), encoding='utf-8')
 
     def fault(handler, name, path):

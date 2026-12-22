@@ -91,6 +91,27 @@ namespace Pack
                 Check(!Directory.EnumerateDirectories(backups, "*.pending").Any(), "Staging directory left behind");
             }
 
+            public Installer.Removal Plan(Item item = null)
+            {
+                item = item ?? Selected.Keys.Single();
+                var candidates = new Dictionary<string, Installer.Removal>();
+                var versions = Installer.Scan(Target, new[] { item }, removable: candidates);
+                var removal = candidates[item.id];
+                Check(removal.Item == item && removal.Version == versions[item.id], "Mismatched installed version");
+                return removal;
+            }
+
+            public void VerifyRemoval(Dictionary<string, byte[]> expected, string saved, params string[] removed)
+            {
+                Check(!string.IsNullOrEmpty(saved) && Path.GetDirectoryName(saved) == backups, "Missing removal backup");
+                foreach (var path in removed)
+                {
+                    expected.Add(Path.Combine(saved, path.Substring(Target.Length + 1)), expected[path]);
+                    expected.Remove(path);
+                }
+                Verify(expected);
+            }
+
             public void Update(Func<string, Dictionary<Item, string>, string> apply, params string[] preserved)
             {
                 var expected = Snapshot();
@@ -111,6 +132,106 @@ namespace Pack
             }
         }
 
+        static void Uninstall(string work)
+        {
+            var none = new Dictionary<Item, string>();
+            var client = new Client(work, "uninstall");
+            Package(client.Old, Previous, "old");
+            var duplicate = Path.Combine(client.Target, "nested", "renamed.wotmod");
+            Package(duplicate, Current, "newer");
+            var before = client.Snapshot();
+            var request = client.Plan();
+            Check(request.SameAs(client.Plan()) && request.Count == 2 && request.Version == Current,
+                  "Did not capture both installed versions");
+            Reject<InvalidOperationException>(() => Installer.Apply(client.Target, none, true, new[] { request, request }));
+            Reject<InvalidOperationException>(() => Installer.Apply(client.Target, client.Selected, true, new[] { request }));
+            client.Verify(before);
+            int commits = 0;
+            var saved = Installer.Apply(client.Target, none, true, new[] { request }, () => {
+                Check(!File.Exists(client.Old) && !File.Exists(duplicate), "Committed before uninstall");
+                commits++;
+            });
+            Check(commits == 1, "Removal did not commit exactly once");
+            client.VerifyRemoval(before, saved, client.Old, duplicate);
+
+            var family = new Client(work, "restricted-family");
+            const string key = "EnchantressII_PromoTest";
+            var promo = new Item { id = "_" + key + "_" + Current, key = key, version = Current, Restricted = true };
+            Package(family.Old, Previous, "granted", "_" + key + "_" + Previous);
+            Package(family.Destination, Current, "stranger", "_" + key + "Other_" + Current);
+            Package(Path.Combine(family.Target, "retired.wotmod"), Previous, "retired", Installer.LegacyChatId);
+            var options = new Dictionary<string, Installer.Removal>();
+            Installer.Scan(family.Target, new[] { promo, new Item { id = Installer.LegacyChatId } }, removable: options);
+            Check(options.Count == 1 && options[promo.id].Version == Previous, "Wrong family or retired item offered");
+            before = family.Snapshot();
+            saved = Installer.Apply(family.Target, none, false, options.Values);
+            family.VerifyRemoval(before, saved, family.Old);
+
+            var stale = new Client(work, "stale");
+            Package(stale.Old, Previous, "first");
+            request = stale.Plan();
+            void RejectStale()
+            {
+                var current = stale.Snapshot();
+                Reject<InvalidOperationException>(() => Installer.Apply(stale.Target, none, false, new[] { request }));
+                stale.Verify(current);
+            }
+            File.SetLastWriteTimeUtc(stale.Old, File.GetLastWriteTimeUtc(stale.Old).AddMinutes(-2));
+            Check(!request.SameAs(stale.Plan()), "Ignored modified timestamp");
+            RejectStale();
+            request = stale.Plan();
+            Package(stale.Destination, Previous, "unexpected duplicate");
+            RejectStale();
+            File.Delete(stale.Destination);
+            File.Move(stale.Old, stale.Destination);
+            RejectStale();
+            request = stale.Plan();
+            File.Delete(stale.Destination);
+            Package(stale.Destination, Current, "updated in background");
+            RejectStale();
+            request = stale.Plan();
+            File.Delete(stale.Destination);
+            Package(stale.Destination, Current, "changed owner", "other.publisher");
+            RejectStale();
+
+            var mixed = new Client(work, "update-and-remove");
+            Package(mixed.Old, Previous, "upgrade");
+            var extra = new Item { id = Id + ".extra", version = Current };
+            var unselected = Path.Combine(mixed.Target, "unselected.wotmod");
+            var removeExtra = new[] { mixed.Plan(extra) };
+            before = mixed.Snapshot();
+            Reject<IOException>(() => Installer.Apply(mixed.Target, mixed.Selected, true, removeExtra, () => {
+                Check(!File.Exists(mixed.Old) && !File.Exists(unselected) && File.Exists(mixed.Destination),
+                      "Files not ready for profile commit");
+                throw new IOException("Synthetic profile failure");
+            }));
+            mixed.Verify(before);
+            saved = Installer.Apply(mixed.Target, mixed.Selected, true, removeExtra);
+            before.Remove(mixed.Old);
+            before.Add(mixed.Destination, before[mixed.Selected.Values.Single()]);
+            mixed.VerifyRemoval(before, saved, unselected);
+
+            var running = new Client(work, "uninstall-running");
+            Package(running.Old, Previous, "currently in use");
+            var plans = new[] { running.Plan() };
+            before = running.Snapshot();
+            try
+            {
+                Installer.TestClientRunning = _ => !File.Exists(running.Old);
+                Reject<Installer.ClientRunningException>(() => Installer.Apply(running.Target, none, false, plans));
+                running.Verify(before);
+                Installer.TestClientRunning = _ => true;
+                Reject<Installer.ClientRunningException>(() => Installer.Apply(running.Target, none, false, plans));
+                using (File.Open(running.Old, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    Reject<IOException>(() => Installer.ApplyNow(running.Target, none, false, plans));
+                running.Verify(before);
+                saved = Installer.ApplyNow(running.Target, none, false, plans);
+                running.VerifyRemoval(before, saved, running.Old);
+            }
+            finally { Installer.TestClientRunning = _ => false; }
+            Console.WriteLine("Uninstall: duplicates, scope, stale selection, profile rollback, update and live lock OK");
+        }
+
         static void Main()
         {
             var work = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),
@@ -118,6 +239,7 @@ namespace Pack
             try
             {
                 Installer.TestClientRunning = _ => false;
+                Uninstall(work);
                 var ordinary = new Client(work, "default");
                 Package(ordinary.Old, Previous, "old");
                 ordinary.Update(Installer.Apply, ordinary.Old);

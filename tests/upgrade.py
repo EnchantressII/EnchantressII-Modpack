@@ -1,4 +1,4 @@
-"""Exercise legacy migrations and a direct installer upgrade from 1.2.0 to 1.2.1."""
+"""Exercise legacy migrations and a direct upgrade from raw files to the ZIP-aware installer."""
 import hashlib
 import json
 import shutil
@@ -17,11 +17,15 @@ PREVIEW = "enchantressii.local_camouflage"
 RETIRED = {MANEUVERS, PREVIEW, CHAT}
 CAMERA = "enchantressii.update.camera"
 BASELINE = "v1.1.0"
-PREVIOUS = "v1.2.0"
-RELEASE = "v1.2.1"
-UNCHANGED = ("v1.1.1", "v1.1.3", PREVIOUS)
+PREVIOUS = "v1.2.1"
+# The live v1.2.1 catalog received Loot 1.3.0 after the original Git tag.
+PREVIOUS_REFRESH = "ee007ec9a9f56748661db6dea35a470ce2fb0649"
+RELEASE = "v1.2.2"
+UNCHANGED = ("v1.1.1", "v1.1.3", "v1.2.0", PREVIOUS)
 LOOT = "Enchantress_Loot"
-UPDATED = {LOOT: "1.3.0", "EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
+MARKS = "EnchantressII_Marks"
+PACKAGE_TAGS = {LOOT: PREVIOUS, MARKS: RELEASE}
+UPDATED = {LOOT: "1.3.0", MARKS: "1.0.2", "EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
 
@@ -43,9 +47,11 @@ def increment(version):
     return f"{prefix}.{int(number) + 1}"
 
 
-def exercise(work, tag, direct=False, custom=False, mods_only=False):
+def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=False):
+    check(not refreshed or tag == PREVIOUS, "Only v1.2.1 received the Loot catalog refresh")
+    revision = PREVIOUS_REFRESH if refreshed else tag
     prior = json.loads(subprocess.check_output(
-        ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
+        ["git", "show", revision + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
     check(prior["tag"] == tag and current["tag"] == RELEASE, "Unexpected release tag")
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
@@ -56,13 +62,15 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
     check(current["newIds"] == [], "Updated packages must not be announced as new")
-    check(all(item.get("packageTag") == ("v1.2.1" if item["key"] == LOOT else BASELINE)
+    check(all(item.get("packageTag") == PACKAGE_TAGS.get(item["key"], BASELINE)
               for item in latest.values()),
-          "Every unchanged package must still be downloaded from v1.1.0")
+          "Expected Marks from v1.2.2, Loot from v1.2.1 and all other packages from v1.1.0")
     if tag == BASELINE:
         check(prior["newIds"] == [CAMERA], "Unexpected news in the baseline release")
     if tag in UNCHANGED:
-        check(prior["newIds"] == [] and all(i.get("packageTag") == BASELINE for i in old.values()),
+        prior_tags = {LOOT: PREVIOUS} if refreshed else {}
+        check(prior["newIds"] == [] and all(i.get("packageTag") == prior_tags.get(i["key"], BASELINE)
+                                             for i in old.values()),
               f"Unexpected news or package sources in {tag}")
     check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
           and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
@@ -71,11 +79,12 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     changed_keys = {latest[uid]["key"] for uid in changed}
     styles = {i["key"] for i in latest.values() if i["camo"]}
     if legacy:
-        check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics, Settings and Loot to change")
+        check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics, Settings, Loot and Marks to change")
     else:
-        check(changed_keys == {LOOT}, "Only Loot should change since v1.1.0")
+        expected_changes = {MARKS} if refreshed else {LOOT, MARKS}
+        check(changed_keys == expected_changes, f"Unexpected updates since {revision}: {changed_keys}")
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
-          "Unexpected Statistics, Settings or Loot version")
+          "Unexpected Statistics, Settings, Loot or Marks version")
     for uid, item in latest.items():
         if legacy and uid == CAMERA:
             continue
@@ -93,7 +102,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     retained = [latest[i["id"]] for i in selected if i["id"] not in retired]
     changed.intersection_update(i["id"] for i in retained)
     expected = {i["file"]: i["sha256"] for i in retained}
-    downloads = {latest[uid]["file"] for uid in changed}
+    downloads = {latest[uid].get("archive", latest[uid])["file"] for uid in changed}
     if legacy:
         chat = old[CHAT]["file"]
         preview = old[PREVIEW]["file"]
@@ -211,8 +220,8 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
         check(inventory(target) == active, "Repeated check changed the upgraded client")
         if empty_cache:
             check({p.name for p in cache.iterdir()} == {latest[uid]["sha256"] + ".pkg" for uid in changed},
-                  "A cold upgrade should cache only the updated Loot package")
-            print(f"OK  {tag} -> {RELEASE}, empty cache, only Loot downloaded")
+                  "A cold upgrade should cache only the changed packages")
+            print(f"OK  {tag} -> {RELEASE}, empty cache, downloaded only {', '.join(sorted(downloads))}")
             # The separate game patch scenario below starts with a warm cache.
             for row in retained:
                 shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))
@@ -242,6 +251,8 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="eii-upgrade-refreshed-") as directory:
+        exercise(Path(directory), PREVIOUS, refreshed=True)
     for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *UNCHANGED):
         for direct in (False, True):
             with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:

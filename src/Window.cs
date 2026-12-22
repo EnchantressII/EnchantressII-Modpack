@@ -69,7 +69,7 @@ namespace Pack
 
         CancellationTokenSource transfer;
         internal bool Downloading => transfer != null;
-        bool ExplicitSelection => selected.Values.Any(job => !job.preset);
+        bool ExplicitSelection => removals.Count > 0 || selected.Values.Any(job => !job.preset);
 
         public MainWindow(bool sandbox, Action<Uri> openLink = null, Func<DateTime> utcNow = null)
         {
@@ -144,9 +144,11 @@ namespace Pack
                 catch (Exception ex) { notice = ex.Message; }
             }
             RestorePromoCards();
-            var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
-            if (settings != null && Compatible && CanSelect(settings)) Select(settings, true, true);
             InitDesktop(home);
+            var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
+            if (settings != null && Compatible && !installed.ContainsKey(settings.id) &&
+                (clientRoot == null || !string.Equals(desktop.skipSettingsFor, clientRoot, StringComparison.OrdinalIgnoreCase)))
+                Select(settings, true, true);
             bool initialSync = false;
             window.ContentRendered += async (s,e) => {
                 if (initialSync) return;
@@ -171,15 +173,16 @@ namespace Pack
             }
             search.TextChanged += (s, e) => Render();
             all.Click += (s, e) => {
-                var picks = Current().Where(CanSelect).ToArray();
-                var enable = picks.Any(item => !selected.ContainsKey(item.id));
+                var picks = Current().Where(CanToggle).ToArray();
+                var enable = picks.Any(item => !IsChecked(item));
                 notice = "";
-                foreach (var item in picks) Select(item, enable);
+                foreach (var item in picks) Choose(item, enable);
                 Update();
             };
             reset.Click += (s, e) => {
                 StopWaiting();
-                foreach (var job in selected.Values.ToArray()) Select(job.item, false);
+                selected.Clear();
+                removals.Clear();
                 notice = "";
                 Update();
             };
@@ -217,10 +220,12 @@ namespace Pack
         {
             var game = Installer.GameVersion(root);
             var next = Installer.DetectTarget(root, game);
-            if (!string.Equals(target, next, StringComparison.OrdinalIgnoreCase)) deleteOldVersions.IsChecked = false;
+            bool sameTarget = string.Equals(target, next, StringComparison.OrdinalIgnoreCase);
+            if (!sameTarget) deleteOldVersions.IsChecked = false;
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var scanned = new Dictionary<string, Installer.Removal>(StringComparer.OrdinalIgnoreCase);
             if (promoGame != null && promoGame != game) LockPromo();
-            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values.Concat(restricted), repeated)
+            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values.Concat(restricted), repeated, scanned)
                 : new Dictionary<string, string>();
 #if DEMO || ISOLATED_TESTS
             // An optional read-only inventory snapshot lets Preview show the user's
@@ -236,6 +241,7 @@ namespace Pack
             duplicates = repeated;
             installed.Clear();
             foreach (var row in contents) installed.Add(row.Key, row.Value);
+            SetRemovalInventory(scanned, sameTarget);
             target = next;
             choose.ToolTip = next;
             Text("Location").Foreground = mint;
@@ -480,7 +486,7 @@ namespace Pack
                 job.path = await Task.Run(() => job.item.Restricted
                     ? sessions.Single(s => s.Item == job.item).Download(job.item, token, report)
                     : feed.Fetch(job.item, token, report), token);
-                job.received = job.item.size;
+                job.received = job.item.DownloadSize;
                 return job.path;
             }
             catch (Exception ex)
@@ -493,7 +499,7 @@ namespace Pack
                     if (response?.StatusCode == HttpStatusCode.NotFound || response?.StatusCode == HttpStatusCode.Gone)
                     {
                         job.failure = "Файл недоступен";
-                        job.error = "В выпуске " + job.item.PackageRelease + " нет файла " + job.item.file +
+                        job.error = "В выпуске " + job.item.DownloadRelease + " нет файла " + job.item.DownloadFile +
                             ". Проверьте обновления позже.";
                     }
                     else if (ex is InvalidDataException) job.failure = "Файл не прошёл проверку";
@@ -548,7 +554,7 @@ namespace Pack
                     notice = "Установка отменена.";
                     Update();
                 }, () => { if (!applying && waiting) window.Close(); });
-                Tray.Show(selected.Count, false);
+                Tray.Show(ChangeCount, false, removals.Count > 0);
                 HiddenToTray = true;
 #if !ISOLATED_TESTS
                 window.Hide();
@@ -570,7 +576,7 @@ namespace Pack
                 if (Installer.ClientRunning(clientRoot)) return;
                 waitForExit.Stop();
                 waiting = false;
-                Tray?.Show(selected.Count, true);
+                Tray?.Show(ChangeCount, true, removals.Count > 0);
                 Apply(confirmed: true, deleteOld: deleteAfterExit);
             }
             catch (Exception ex) { StopWaiting(); notice = ex.Message; Update(); }
@@ -578,9 +584,13 @@ namespace Pack
 
         async void Apply(bool confirmed = false, bool deleteOld = false)
         {
-            if (disposed || applying || waiting || confirming || checking || selected.Count == 0 || !Compatible) return;
+            if (disposed || applying || waiting || confirming || checking || ChangeCount == 0 || !Compatible) return;
             if (target == null) { Browse(); return; }
             var files = selected.Values.ToDictionary(j => j.item, j => j.path);
+            var plan = removals.Values.ToArray();
+            var removing = plan.Length > 0;
+            string removalNames = removing ? RemovalNames(plan) : null;
+            string additions = removing ? string.Join(", ", files.Keys.Select(i => i.title)) : null;
             if (!confirmed) deleteOld = deleteOldVersions.IsChecked == true && files.Keys.Any(HasUpdate);
             bool immediate = false, committed = false, closeAfterSuccess = false;
             string warnings = "";
@@ -599,12 +609,13 @@ namespace Pack
                 confirming = true;
                 try
                 {
-                    if (open)
+                    if (open || removing)
                     {
-                        var choice = InstallDialog.Ask(window, files.Count, target, warnings, deleteOld: deleteOld);
+                        var choice = InstallDialog.Ask(window, files.Count, target, warnings, deleteOld: deleteOld,
+                            remove: removalNames, additions: additions, open: open);
                         if (choice == InstallChoice.AfterExit) { WaitForExit(deleteOld); return; }
                         if (choice != InstallChoice.Now) { deleteOldVersions.IsChecked = false; return; }
-                        immediate = true;
+                        immediate = open;
                     }
                     else if (!demo)
                     {
@@ -628,10 +639,12 @@ namespace Pack
                 SetTarget(clientRoot);
                 if (previousGame != clientGame || !Compatible)
                     throw new InvalidOperationException("Версия игры изменилась. Проверьте обновления.");
+                if (plan.Any(r => !removals.TryGetValue(r.Item.id, out var currentRemoval) || !r.SameAs(currentRemoval)))
+                    throw new InvalidOperationException("Состав модов изменился. Удаление отменено. Проверьте выбор.");
                 if (selected.Keys.Any(id => (before.TryGetValue(id, out var old) ? old : null) !=
                                            (installed.TryGetValue(id, out var current) ? current : null)))
                     throw new InvalidOperationException("Состав модов изменился. Проверьте выбор.");
-                if (selected.Count == 0)
+                if (ChangeCount == 0)
                 {
                     if (confirmed) window.Close();
                     else { notice = "Выбранные пакеты уже обновлены."; Render(); }
@@ -667,21 +680,33 @@ namespace Pack
                 }
                 window.IsEnabled = false;
                 Update();
+                var root = clientRoot;
+                var game = clientGame;
                 var backup = await Task.Run(() => {
-                    if (immediate) return Installer.ApplyNow(Installer.EnsureTargetNow(clientRoot, clientGame), files, deleteOld);
-                    Installer.CheckClosed(clientRoot);
-                    return Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files, deleteOld);
+                    if (!immediate) Installer.CheckClosed(root);
+                    if (removing)
+                        return updater.ApplyChanges(root, game, files.Keys, plan.Select(r => r.Item), commit => {
+                            var directory = Installer.ValidateRoot(root, game);
+                            return immediate ? Installer.ApplyNow(directory, files, deleteOld, plan, commit)
+                                             : Installer.Apply(directory, files, deleteOld, plan, commit);
+                        });
+                    return immediate ? Installer.ApplyNow(Installer.EnsureTargetNow(root, game), files, deleteOld)
+                                     : Installer.Apply(Installer.EnsureTarget(root, game), files, deleteOld);
                 });
                 committed = true;
                 foreach (var i in files.Keys) Select(i, false);
-                notice = "Установлено " + files.Count;
-                if (backup.Length > 0) notice += deleteOld ? ". Есть файлы в резервной копии." : ". Прежние версии сохранены.";
+                removals.Clear();
+                notice = removing ? (files.Count > 0 ? "Установлено " + files.Count + " · " : "") +
+                    "Удалено " + plan.Length : "Установлено " + files.Count;
+                if (backup.Length > 0) notice += removing ? ". Копии в EnchantressII_Backups." :
+                    deleteOld ? ". Есть файлы в резервной копии." : ". Прежние версии сохранены.";
                 else if (deleteOld) notice += ". Старые версии удалены.";
                 if (immediate) notice += " Перезапустите игру.";
                 status.ToolTip = backup.Length > 0 ? backup : null;
+                RememberSettingsChoice(files.Keys.ToArray(), plan);
                 SetTarget(clientRoot);
                 try {
-                    updater.Record(clientRoot, files.Keys);
+                    if (!removing) updater.Record(clientRoot, files.Keys);
                     profileTime = updater.Modified;
                     closeAfterSuccess = confirmed;
                 }
@@ -712,14 +737,15 @@ namespace Pack
                 ((ex.HResult & 0xffff) == 32 || (ex.HResult & 0xffff) == 33))
             {
                 window.IsEnabled = true;
-                if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true, deleteOld: deleteOld) == InstallChoice.AfterExit)
+                if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true, deleteOld: deleteOld,
+                    remove: removalNames, additions: additions) == InstallChoice.AfterExit)
                     WaitForExit(deleteOld);
             }
             catch (Exception ex)
             {
                 if (!confirmed) Error(ex.Message);
                 else {
-                    notice = (committed ? "Моды установлены. " : "") + ex.Message;
+                    notice = (committed ? "Изменения применены. " : "") + ex.Message;
                     try { SetTarget(clientRoot); } catch (Exception) { /* Keep the original error. */ }
                 }
             }
@@ -736,7 +762,7 @@ namespace Pack
                 if (committed)
                 {
                     RefreshTray(files.Count);
-                    OfferNotifications(closeAfterSuccess);
+                    if (files.Count > 0) OfferNotifications(closeAfterSuccess);
                 }
                 if (closeAfterSuccess) window.Close();
                 else {
@@ -754,7 +780,7 @@ namespace Pack
         }
 
 
-        internal bool ReadyToInstall => selected.Count > 0 && !applying && !checking && Compatible;
+        internal bool ReadyToInstall => ChangeCount > 0 && !applying && !checking && Compatible;
 
         void Update()
         {
@@ -764,16 +790,20 @@ namespace Pack
             deleteOldVersions.Visibility = Show(replacing);
             deleteOldVersions.IsEnabled = replacing && !checking && !waiting && !applying;
             if (!replacing) deleteOldVersions.IsChecked = false;
-            var total = active.Sum(j => j.item.size);
+            var total = active.Sum(j => j.item.DownloadSize);
             var done = active.Sum(j => j.received);
             var broken = active.FirstOrDefault(j => j.error != null);
             bool busy = Downloading;
-            var set = Current().Where(CanSelect).ToArray();
-            int count = set.Count(i => selected.ContainsKey(i.id));
+            bool removing = removals.Count > 0;
+            var set = Current().Where(CanToggle).ToArray();
+            int count = set.Count(IsChecked);
             all.IsEnabled = set.Length > 0 && !checking && !waiting && !applying;
             all.Visibility = Show(set.Length > 0);
             all.IsChecked = count == 0 ? false : count == set.Length ? true : (bool?)null;
             all.Content = all.IsChecked == true ? "Снять все" : "Выбрать все";
+            all.ToolTip = page == Updates ? "Выбрать или отменить обновления в списке" :
+                all.IsChecked == true && set.Any(i => installed.ContainsKey(i.id)) ?
+                "Отметить установленные пакеты в списке для удаления после подтверждения" : null;
             foreach (var action in refresh.Values) action();
             int n = Compatible ? available.Values.Count(InUpdates) : 0;
             if (installerTag != null) n++;
@@ -798,23 +828,27 @@ namespace Pack
             }
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
             list.IsEnabled = !checking && !waiting && !applying;
-            apply.IsEnabled = !checking && (!applying || busy) && selected.Count > 0;
-            Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting && !busy);
+            apply.IsEnabled = !checking && (!applying || busy) && ChangeCount > 0 && Compatible;
+            Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting && !busy && !removing);
             bool onlyUpdates = active.Count > 0 ? active.All(x => InUpdates(x.item)) : page == Updates;
             Text("ApplyLabel").Text = waiting || busy ? "Отменить" : broken != null ? "Повторить" : target == null ? "Папка игры" :
-                onlyUpdates ? "Обновить" : "Установить";
-            reset.Visibility = Show(active.Count > 0 && !applying);
-            Text("Summary").Text = active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
+                removing ? "Применить" : onlyUpdates ? "Обновить" : "Установить";
+            reset.Visibility = Show(ChangeCount > 0 && !applying);
+            Text("Summary").Foreground = removing ? red : window.Foreground;
+            Text("Summary").Text = removing ? (active.Count > 0 ? "Выбрано " + active.Count + " · " : "") +
+                "К удалению " + removals.Count : active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
+            Text("Summary").ToolTip = removing ? RemovalNames(removals.Values) : null;
             Text("Total").Text = active.Count > 0 ? Size(total) : "";
             status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
-            status.Text = waiting ? "Жду закрытия игры. После установки окно закроется." :
+            status.Text = waiting ? "Жду закрытия игры. После применения окно закроется." :
                 updatingProgram ? "Загрузка и проверка установщика…" :
+                busy && done == total && active.Any(j => j.item.archive != null && j.path == null) ? "Распаковка…" :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) :
-                applying ? "Установка…" : broken == null ? notice :
+                applying ? (removing ? "Применяю изменения…" : "Установка…") : broken == null ? notice :
                 broken.failure == null ? "Не удалось загрузить «" + broken.item.title + "»." :
                 "«" + broken.item.title + "». " + broken.failure + ".";
             if (broken != null) status.ToolTip = broken.error;
-            else if (!notice.StartsWith("Установлено ")) status.ToolTip = null;
+            else if (!notice.StartsWith("Установлено ") && !notice.StartsWith("Удалено ")) status.ToolTip = null;
             status.Visibility = Show(status.Text.Length > 0);
             var bar = Find<Border>("Progress");
             bar.Visibility = Show(busy);
@@ -922,7 +956,9 @@ namespace Pack
         Border Card(Item item)
         {
             bool news = page == News;
-            bool allowed = CanSelect(item), updateRow = page == Updates, art = item.camo && !updateRow;
+            bool allowed = CanToggle(item), updateRow = page == Updates, art = item.camo && !updateRow;
+            bool present = installed.ContainsKey(item.id);
+            bool offerUpdate = present && !updateRow && CanSelect(item);
             var border = new Border {
                 Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
                 BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : news || art ? 110 : 92,
@@ -939,6 +975,7 @@ namespace Pack
             body.Children.Add(illustration);
             var detail = Label("", 13, cyan, true);
             var title = Label(item.title, 17, Paint("#F4F4FA"), true);
+            Button upgrade = null;
             if (updateRow || item.IsObject || news)
             {
                 var icon = ItemIcon(item);
@@ -986,11 +1023,27 @@ namespace Pack
                     detail.Margin = new Thickness(0,6,0,0);
                     fields.Children.Add(detail);
                 }
+                if (offerUpdate)
+                {
+                    // The checkbox controls presence. An update is a separate choice.
+                    upgrade = new Button {
+                        HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,6,0,0),
+                        FontSize = 13, Padding = new Thickness(10,4,10,4), Foreground = mint,
+                        Style = window.TryFindResource(typeof(Button)) as Style
+                    };
+                    upgrade.Click += (s,e) => {
+                        if (applying || waiting || checking || removals.ContainsKey(item.id)) return;
+                        notice = "";
+                        Select(item, !selected.ContainsKey(item.id));
+                        Update();
+                    };
+                    fields.Children.Add(upgrade);
+                }
                 body.Children.Add(fields);
             }
             border.Child = body;
-            string label = !allowed ? "Установлено" : Size(item.size);
-            if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
+            string label = present && !updateRow ? "Установлено" : Size(item.DownloadSize);
+            if (offerUpdate && HasUpdate(item)) label += "  ·  " + Size(item.DownloadSize);
             if (item.Restricted)
             {
                 var version = installed.TryGetValue(item.id, out var current)
@@ -999,14 +1052,22 @@ namespace Pack
             }
             bool isNew = recent.Contains(item.id);
             if (!news && isNew && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
-            if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
-            if (item.key == "Mirium" && (item.version == "3.0.2" || item.version == "3.0.3") && !updateRow && allowed) label += "  ·  Тестовая версия";
+            if (duplicates.Contains(item.id) && !updateRow) label = "Есть дубликаты";
+            if (item.key == "Mirium" && (item.version == "3.0.2" || item.version == "3.0.3") && !updateRow && !present) label += "  ·  Тестовая версия";
             refresh[item.id] = () => {
                 bool on = selected.TryGetValue(item.id, out var choice);
-                box.IsChecked = on || !allowed;
+                bool remove = removals.ContainsKey(item.id);
+                box.IsChecked = IsChecked(item);
+                box.ToolTip = updateRow ? "Обновить установленную версию" : remove ? "Отменить удаление" :
+                    present && allowed ? "Снять галочку, чтобы удалить при применении" : null;
+                if (upgrade != null)
+                {
+                    upgrade.Visibility = Show(!remove);
+                    upgrade.Content = on ? "Отменить обновление" : HasUpdate(item) ? "Обновить" : "Заменить дубликаты";
+                }
                 border.Background = on ? marked : border.IsMouseOver && allowed ? hover : normal;
                 border.BorderBrush = on ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
-                detail.Foreground = choice?.error != null ? warning : !allowed ? sub : on ? mint : cyan;
+                detail.Foreground = choice?.error != null ? warning : on ? mint : present && !updateRow ? sub : cyan;
                 if (item.Restricted)
                 {
                     border.Background = on ? redMarked : border.IsMouseOver && allowed ? redHover : normal;
@@ -1020,8 +1081,15 @@ namespace Pack
                     if (choice?.error == null) detail.Foreground = on ? tangerine : newsLight;
                 }
                 else if (isNew && !installed.ContainsKey(item.id) && !on) detail.Foreground = tangerine;
-                detail.Text = !on ? label : choice.error != null ? choice.failure ?? "Ошибка загрузки" : !Downloading || choice.path != null ? label :
-                    (100L * choice.received / item.size) + " %";
+                if (remove)
+                {
+                    border.Background = redMarked;
+                    border.BorderBrush = redEdge;
+                    detail.Foreground = red;
+                }
+                detail.Text = remove ? "К удалению" : !on ? label : choice.error != null ? choice.failure ?? "Ошибка загрузки" : !Downloading || choice.path != null ? label :
+                    item.archive != null && choice.received == item.DownloadSize ? "Распаковка…" :
+                    (100L * choice.received / item.DownloadSize) + " %";
                 detail.Visibility = Show(detail.Text.Length > 0);
             };
             border.ToolTip = updateRow ? item.description : item.title + "  ·  " + item.version;
@@ -1031,12 +1099,12 @@ namespace Pack
             {
                 if (!allowed || applying || waiting || checking) return;
                 notice = "";
-                Select(item, !selected.ContainsKey(item.id));
+                Choose(item, !IsChecked(item));
                 Update();
             }
             box.Click += (s,e) => Toggle();
             border.MouseLeftButtonUp += (s,e) => {
-                if (!box.IsMouseOver && !illustration.IsMouseOver && !(e.OriginalSource is Button)) Toggle();
+                if (!box.IsMouseOver && !illustration.IsMouseOver && upgrade?.IsMouseOver != true && !(e.OriginalSource is Button)) Toggle();
             };
             return border;
         }

@@ -8,6 +8,7 @@ namespace Pack
     internal sealed class DesktopOptions
     {
         public bool notify, tray, offered, promptLater;
+        public string skipSettingsFor;
         [ScriptIgnore] public bool Enabled => notify || tray;
         static string Settings(string folder) => Path.Combine(folder, "desktop.json");
 
