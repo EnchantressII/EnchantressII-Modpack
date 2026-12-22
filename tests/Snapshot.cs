@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,6 +13,13 @@ using System.Windows.Threading;
 
 namespace Pack
 {
+    // This partial is compiled into Snapshot.exe only. Check both in-flight and cached previews.
+    internal sealed partial class MainWindow
+    {
+        internal bool PreviewRequested(Item item) =>
+            previewRequest != null || media.ContainsKey(item.Release + "/" + item.key);
+    }
+
     internal static class Snapshot
     {
         static void Check(bool success, string error)
@@ -27,6 +35,21 @@ namespace Pack
             Dispatcher.PushFrame(frame);
         }
 
+        static void Wait(Func<bool> done, string operation)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!done() && clock.Elapsed < TimeSpan.FromSeconds(12)) { Thread.Sleep(10); Pump(); }
+            Check(done(), operation);
+        }
+
+        static void Click(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        static string[] CachedPackages()
+        {
+            var cache = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sandbox", "cache");
+            return Directory.Exists(cache) ? Directory.GetFiles(cache, "*.pkg").OrderBy(p => p).ToArray() : Array.Empty<string>();
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {
@@ -34,14 +57,37 @@ namespace Pack
             {
                 var app = new Application();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+                var catalog = Catalog.BuiltIn();
+                var hereRoot = AppDomain.CurrentDomain.BaseDirectory;
+                var snapshot = Path.Combine(hereRoot, "sandbox", "installed-" + catalog.game + ".json");
+                Dictionary<string, string> inventory = null;
+                if (args.Length == 2 && args[0] == "--inventory")
+                {
+                    string target = Installer.ValidateRoot(args[1], catalog.game);
+                    inventory = Installer.Scan(target, catalog.items);
+                    var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    File.WriteAllText(snapshot, json.Serialize(inventory));
+                }
+                else if (args.Length == 0 && File.Exists(snapshot))
+                    inventory = new System.Web.Script.Serialization.JavaScriptSerializer()
+                        .Deserialize<Dictionary<string, string>>(File.ReadAllText(snapshot));
                 Uri opened = null;
                 var ui = new MainWindow(true, uri => opened = uri);
                 var w = ui.window;
                 var clan = (System.Windows.Documents.Hyperlink)w.FindName("Clan");
+                var heading = (TextBlock)w.FindName("BrandTitle");
+                var caption = ((System.Windows.Documents.Run)heading.Inlines.FirstInline).Text +
+                              ((System.Windows.Documents.Run)clan.Inlines.FirstInline).Text;
+                Check(heading.Inlines.LastInline == clan && caption == "Wot Modpack by EnchantressII" &&
+                      w.Title.Contains(caption + "_v"),
+                      "Unexpected modpack name or window version");
                 Check(opened == null && clan != null, "Unexpected navigation at startup");
                 clan.DoClick();
                 Check(opened?.AbsoluteUri == "https://eu.wargaming.net/clans/wot/500185545/", "GF1R3 link");
-                Console.WriteLine("OK  Nickname opens the GF1R3 profile (test handler, no browser)");
+                opened = null;
+                Click((Button)w.FindName("BrandLink"));
+                Check(opened?.AbsoluteUri == clan.NavigateUri.AbsoluteUri, "Brand and nickname links differ");
+                Console.WriteLine("OK  Nickname and brand open the GF1R3 profile (test handler, no browser)");
                 var root = (FrameworkElement)w.Content;
                 T Get<T>(string name) where T : FrameworkElement => (T)w.FindName(name);
                 var list = Get<Grid>("List");
@@ -50,7 +96,54 @@ namespace Pack
                 var autoUpdate = Get<CheckBox>("AutoUpdate");
                 var news = Get<RadioButton>("News");
                 Check(news.IsChecked == true && ((StackPanel)news.Parent).Children[0] == news, "News must be first and active");
-                var catalog = Catalog.BuiltIn();
+                var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "screens");
+                if (inventory != null)
+                {
+                    Directory.CreateDirectory(folder);
+                    var expected = catalog.items.Where(i => inventory.TryGetValue(i.id, out var local) &&
+                        new Version(local) < new Version(i.version)).Select(i => i.file).OrderBy(f => f).ToArray();
+                    var before = CachedPackages();
+                    Get<RadioButton>("Updates").IsChecked = true;
+                    Wait(() => Get<Button>("Check").IsEnabled, "Update scan did not finish");
+                    var actual = list.Children.OfType<Border>().Select(b => (string)b.Tag).ToArray();
+                    Check(actual.OrderBy(f => f).SequenceEqual(expected) &&
+                          Get<TextBlock>("UpdateCount").Text == expected.Length.ToString(), "Missing or unexpected update");
+                    var styleFiles = catalog.items.Where(i => i.camo).Select(i => i.file).ToArray();
+                    var groups = actual.Select(f => styleFiles.Contains(f)).ToArray();
+                    Check(groups.SequenceEqual(groups.OrderBy(x => x)), "Styles must come last");
+                    SaveList("updates-installed", expected.Length, 840);
+                    if (expected.Length > 1)
+                    {
+                        Click(Get<Button>("Reset"));
+                        Click(all);
+                        Check(Get<TextBlock>("Summary").Text == "Выбрано " + expected.Length,
+                              "Update selection includes other packages");
+                    }
+                    Check(!ui.Downloading && before.SequenceEqual(CachedPackages()), "Inventory check fetched a package");
+                    Console.WriteLine("OK  " + inventory.Count + " recognized, " + expected.Length + " available updates");
+                    w.Close();
+                    return 0;
+                }
+                void CheckPreset()
+                {
+                    var settings = catalog.items.Single(i => i.key == "Enchantress_Settings");
+                    Get<RadioButton>("Mods").IsChecked = true;
+                    var entry = list.Children.OfType<Border>().Single(b => (string)b.Tag == settings.file);
+                    var choice = (CheckBox)((DockPanel)entry.Child).Children[0];
+                    Check(choice.IsEnabled && choice.IsChecked == true && ui.ReadyToInstall && !ui.Downloading &&
+                          Get<TextBlock>("Summary").Text == "Выбрано 1", "Expected only Settings selected by default");
+                    if (!args.Contains("--update-test"))
+                    {
+                        Directory.CreateDirectory(folder);
+                        SaveList("mods-full", catalog.items.Count(i => !i.camo && !i.IsObject));
+                        Save("mods");
+                    }
+                    Click(Get<Button>("Reset"));
+                    Check(!ui.ReadyToInstall && choice.IsChecked == false && !Get<Button>("Apply").IsEnabled,
+                          "Reset did not clear the default Settings choice");
+                    Get<RadioButton>("News").IsChecked = true;
+                }
+                CheckPreset();
                 void Answer(Window dialog, string answer, bool locked, string image = null)
                 {
                     var panel = (DockPanel)dialog.Content;
@@ -101,12 +194,6 @@ namespace Pack
                         return gameOpen;
                     };
                     var apply = Get<Button>("Apply");
-                    void Wait(Func<bool> done, string operation)
-                    {
-                        var clock = System.Diagnostics.Stopwatch.StartNew();
-                        while (!done() && clock.Elapsed < TimeSpan.FromSeconds(12)) { Thread.Sleep(10); Pump(); }
-                        Check(done(), operation);
-                    }
                     void Reopen()
                     {
                         Check(ui.Closed, "Previous window still open");
@@ -117,6 +204,7 @@ namespace Pack
                         search = Get<TextBox>("Search");
                         autoUpdate = Get<CheckBox>("AutoUpdate");
                         apply = Get<Button>("Apply");
+                        CheckPreset();
                     }
                     void OpenUpdates()
                     {
@@ -129,8 +217,11 @@ namespace Pack
                         Check(list.Children.Count == 1, "Expected exactly one update");
                         var card = (Border)list.Children[0];
                         Check((string)card.Tag == item.file, "Expected TankMan update");
-                        ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Wait(() => apply.IsEnabled && ui.ReadyToInstall, "Package not ready");
+                        var cache = CachedPackages();
+                        Click((CheckBox)((DockPanel)card.Child).Children[0]);
+                        Pump();
+                        Check(apply.IsEnabled && ui.ReadyToInstall && !ui.Downloading && cache.SequenceEqual(CachedPackages()),
+                              "Update selection must not download packages");
                     }
                     void Unchanged()
                     {
@@ -149,7 +240,8 @@ namespace Pack
                     {
                         gameOpen = true;
                         apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Wait(() => w.IsEnabled && ui.HiddenToTray && ui.Tray?.Visible == true, "Missing tray icon");
+                        Wait(() => !ui.Downloading && w.IsEnabled && ui.HiddenToTray && ui.Tray?.Visible == true,
+                             "Missing tray icon");
                         var tray = ui.Tray;
                         ui.ResumeAfterExit();
                         Check(tray.Visible && ui.HiddenToTray && !w.IsVisible, "Left tray with client running");
@@ -175,11 +267,12 @@ namespace Pack
                         Unchanged();
                     }
                     SelectUpdate();
+                    Check(CachedPackages().Length == 0, "Default or update selection fetched a package");
                     int asked = 0;
                     InstallDialog.TestDialog = dialog => { asked++; Answer(dialog, "Отмена", false); };
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Check(asked == 1 && ui.ReadyToInstall && w.IsEnabled && list.IsEnabled && !ui.HiddenToTray &&
-                          ui.Tray?.Visible != true && File.Exists(original),
+                          ui.Tray?.Visible != true && !ui.Downloading && CachedPackages().Length == 0 && File.Exists(original),
                           "Dialog cancellation lost selection");
                     InstallDialog.TestDialog = dialog => {
                         asked++;
@@ -223,7 +316,8 @@ namespace Pack
                         File.WriteAllText(xml, "<version.xml><version>v.2.4.2.3</version><meta><realm>EU</realm></meta></version.xml>");
                         gameOpen = false;
                         ui.ResumeAfterExit();
-                        Wait(() => !ui.HiddenToTray && !failed.Visible && w.IsEnabled, "Failed update left the UI hidden");
+                        Wait(() => !ui.Downloading && !ui.HiddenToTray && !failed.Visible && w.IsEnabled,
+                             "Failed update left the UI hidden");
                         var status = Get<TextBlock>("Status");
                         Check(!ui.Closed && list.IsEnabled && status.Visibility == Visibility.Visible &&
                               (status.Text.Contains(catalog.game) || status.Text.IndexOf("верси", StringComparison.OrdinalIgnoreCase) >= 0),
@@ -249,6 +343,7 @@ namespace Pack
                     OpenUpdates();
                     Check(list.Children.Count == 0 && !apply.IsEnabled, "Update still offered after restart");
                     Get<RadioButton>("Mods").IsChecked = true;
+                    var installedCache = CachedPackages();
                     foreach (string key in new[] { "Rancorous", "PenetrationMarker", "Reticle" })
                     {
                         var mod = catalog.items.Single(i => i.key == "EnchantressII_" + key);
@@ -257,18 +352,36 @@ namespace Pack
                         Check(list.Children.Count == 1, "Search by mod name " + key);
                         var entry = (Border)list.Children[0];
                         Check((string)entry.Tag == mod.file, "Unexpected mod " + key);
-                        var pick = (CheckBox)((DockPanel)entry.Child).Children[0];
+                        var body = (DockPanel)entry.Child;
+                        var pick = (CheckBox)body.Children[0];
+                        var preview = (Button)body.Children[1];
                         Check(pick.IsEnabled && pick.IsChecked == false, "Expected selectable mod " + key);
                         pick.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                         Check(pick.IsChecked == true, "Selection failed " + key);
+                        if (key == "Rancorous")
+                        {
+                            Wait(() => ((Border)preview.Content).Background is ImageBrush, "Static mod poster not loaded");
+                            var overlay = Get<Border>("PreviewOverlay");
+                            Check(!ui.PreviewRequested(mod) && !ui.Downloading && overlay.Visibility == Visibility.Collapsed &&
+                                  installedCache.SequenceEqual(CachedPackages()), "Selecting a mod fetched more than its poster");
+                            // This isolated client has a poster but no GIF. A failed preview must keep the selection.
+                            Click(preview);
+                            Wait(() => Get<TextBlock>("PreviewStatus").Text.Contains("недоступен"), "Missing GIF did not fail cleanly");
+                            Check(overlay.Visibility == Visibility.Visible && Get<Image>("PreviewImage").Source == null,
+                                  "Missing GIF left a stale image");
+                            Click(Get<Button>("PreviewClose"));
+                            Check(pick.IsChecked == true && overlay.Visibility == Visibility.Collapsed, "Lost choice after failed preview");
+                        }
                     }
                     search.Clear();
-                    Wait(() => apply.IsEnabled && ui.ReadyToInstall, "Downloads not ready");
+                    Pump();
+                    Check(apply.IsEnabled && ui.ReadyToInstall && !ui.Downloading &&
+                          installedCache.SequenceEqual(CachedPackages()), "Selecting mods fetched packages");
                     gameOpen = true;
                     int livePrompts = 0;
                     InstallDialog.TestDialog = dialog => { livePrompts++; Answer(dialog, "Установить сейчас", false); };
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    Wait(() => w.IsEnabled, "Immediate installation did not finish");
+                    Wait(() => !ui.Downloading && w.IsEnabled, "Immediate installation did not finish");
                     Check(livePrompts == 1 && !ui.HiddenToTray && !ui.Closed && ui.Tray?.Visible != true &&
                           Get<TextBlock>("Status").Text.Contains("Перезапустите игру"),
                           "Immediate choice did not lead to restart notice");
@@ -298,8 +411,6 @@ namespace Pack
                     Console.WriteLine("OK  Update selected and installed in WPF");
                     return 0;
                 }
-                var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "screens");
-                Directory.CreateDirectory(folder);
                 InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false,
                     Path.Combine(folder, "install-choice.png"));
                 Check(InstallDialog.Ask(w, 3, @"C:\Games\World_of_Tanks_EU\mods\" + catalog.game, "") ==
@@ -337,8 +448,87 @@ namespace Pack
                         b.TranslatePoint(new Point(0, b.ActualHeight), viewer).Y <= viewer.ActualHeight + 1),
                         "Clipped cards in " + key);
                 }
+                void CheckPreviews(string tab, Item[] items)
+                {
+                    Get<RadioButton>(tab).IsChecked = true;
+                    var overlay = Get<Border>("PreviewOverlay");
+                    var previewImage = Get<Image>("PreviewImage");
+                    var status = Get<TextBlock>("PreviewStatus");
+                    var play = Get<Button>("PreviewPlay");
+                    var restart = Get<Button>("PreviewRestart");
+                    var close = Get<Button>("PreviewClose");
+                    foreach (var item in items)
+                    {
+                        var entry = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
+                        var body = (DockPanel)entry.Child;
+                        var box = (CheckBox)body.Children[0];
+                        var selected = box.IsChecked;
+                        var preview = (Button)body.Children[1];
+                        var poster = (Border)preview.Content;
+                        preview.UpdateLayout();
+                        var playIcon = (Border)poster.Child;
+                        var center = playIcon.TranslatePoint(new Point(playIcon.ActualWidth / 2, playIcon.ActualHeight / 2), poster);
+                        Check(playIcon.ActualWidth > 0 && Math.Abs(center.X - poster.ActualWidth / 2) <= 1 &&
+                              Math.Abs(center.Y - poster.ActualHeight / 2) <= 1, "Off-center preview button " + item.key);
+                        var previous = poster.Background;
+                        Check(!item.camo || previous is ImageBrush, "Missing camo poster " + item.key);
+                        preview.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+                        Pump();
+                        Check(overlay.Visibility == Visibility.Collapsed && previewImage.Source == null &&
+                              !ui.PreviewRequested(item) && poster.Background == previous, "GIF on hover " + item.key);
+                        preview.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+                        Click(preview);
+                        Check(overlay.Visibility == Visibility.Visible && Get<TextBlock>("PreviewTitle").Text == item.title &&
+                              box.IsChecked == selected, "Preview changed selection or opened wrong item " + item.key);
+                        Wait(() => previewImage.Source != null || status.Text.Contains("недоступен"), "Preview timeout " + item.key);
+                        var frame = previewImage.Source;
+                        Check(frame != null && play.Visibility == Visibility.Visible && status.Text == "",
+                              "Could not load preview " + item.key + " " + status.Text);
+                        Wait(() => previewImage.Source != frame, "Frozen GIF " + item.key);
+                        Check(previewImage.Source != null && box.IsChecked == selected && !ui.Downloading,
+                              "Playback failed or triggered an installation " + item.key);
+                        string shot = item.key == "EnchantressII_Statistics" ? "preview-statistics" :
+                                      item.key == "Plamen" ? "preview-camo" : item == doom ? "preview-doom" : null;
+                        if (shot != null)
+                        {
+                            Save(shot, 1280, 900);
+                            Click(play);
+                            var paused = previewImage.Source;
+                            Thread.Sleep(150);
+                            Pump();
+                            Check((string)play.Content == "Продолжить" && previewImage.Source == paused,
+                                  "Pause failed for " + item.key);
+                            Click(play);
+                            Wait(() => previewImage.Source != paused, "Resume failed for " + item.key);
+                            Click(restart);
+                            Check((string)play.Content == "Пауза" && previewImage.Source != null,
+                                  "Restart failed for " + item.key);
+                        }
+                        Click(close);
+                        Pump();
+                        Check(overlay.Visibility == Visibility.Collapsed && previewImage.Source == null &&
+                              box.IsChecked == selected && !ui.ReadyToInstall, "Preview cleanup failed " + item.key);
+                    }
+                    Console.WriteLine("OK  " + tab + " • " + items.Length + " previews opened by button and played");
+                }
+                var previousCache = CachedPackages();
                 Save("news",1120,620);
+                var brand = Get<Button>("BrandLink");
+                var blue = (Image)brand.Template.FindName("Blue", brand);
+                var normal = (ContentPresenter)brand.Template.FindName("Normal", brand);
+                Check(blue.Source is BitmapSource && blue.Source != w.Icon && blue.Visibility == Visibility.Hidden,
+                      "Missing hover artwork for the logo");
+                normal.Visibility = Visibility.Hidden;
+                blue.Visibility = Visibility.Visible;
+                Save("brand-hover",1120,620);
+                blue.ClearValue(UIElement.VisibilityProperty);
+                normal.ClearValue(UIElement.VisibilityProperty);
+                CheckPreviews("Mods", catalog.items.Where(i => !i.camo && !i.IsObject).ToArray());
+                CheckPreviews("Objects", objects);
+                CheckPreviews("Camo", catalog.items.Where(i => i.camo).ToArray());
+                Check(previousCache.SequenceEqual(CachedPackages()), "Preview downloaded a mod package");
                 Get<RadioButton>("Camo").IsChecked = true;
+                SaveList("styles-full", catalog.items.Count(i => i.camo));
                 Save("camouflage");
                 var n = list.Children.Count;
                 Check(n == catalog.items.Count(i => i.camo) &&
@@ -348,23 +538,13 @@ namespace Pack
                 all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(all.IsChecked == false, "Clear all");
                 Pump();
-                foreach (var key in new [] { "PartyPopper", "Lightning" }) {
-                    search.Text = key;
-                    Check(list.Children.Count == 1, "Search " + key);
-                    var tile = (Border)((DockPanel)((Border)list.Children[0]).Child).Children[1];
-                    var previous = tile.Background;
-                    tile.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
-                    Check(tile.Background != previous, "GIF start " + key);
-                    Save(key, 940, 620);
-                    tile.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
-                    Check(tile.Background == previous, "GIF stop " + key);
-                }
+                search.Text = "PartyPopper";
+                Check(list.Children.Count == 1, "Camouflage search failed");
                 search.Clear();
                 var first = (CheckBox)((DockPanel)((Border)list.Children[0]).Child).Children[0];
                 first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                for (int j=0; j<1500 && !Get<Button>("Apply").IsEnabled; j++) { Thread.Sleep(10); Pump(); }
                 Check(first.IsChecked == true && all.IsChecked == null && Get<Button>("Apply").IsEnabled &&
-                    ui.ReadyToInstall, "Single selection");
+                    ui.ReadyToInstall && !ui.Downloading, "Single selection");
                 Save("selected");
                 Get<RadioButton>("Mods").IsChecked = true;
                 var mods = catalog.items.Where(i => !i.camo && !i.IsObject).Select(i => i.file);
@@ -379,6 +559,10 @@ namespace Pack
                 Save("objects", 1120, 620);
                 search.Text = "TankMan";
                 Check(list.Children.Count == 0, "Camouflage leaked into object search");
+                var camera = objects.Single(i => i.key == "__EnchantressII_Update_Camera");
+                search.Text = "Апдейт";
+                Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == camera.file,
+                      "Camera not found separately from Update camouflage");
                 search.Text = "doom";
                 Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == doom.file,
                       "Object search failed");
@@ -393,17 +577,15 @@ namespace Pack
                 Check(all.IsChecked == true, "Object selection lost after changing tabs");
                 all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(all.IsChecked == false && !Get<Button>("Apply").IsEnabled, "Clear objects failed");
-                Console.WriteLine("OK  Separate DOOM tab, search, select all and clear");
+                Console.WriteLine("OK  Objects tab, DOOM and Update Camera search, select all and clear");
                 Get<RadioButton>("Mods").IsChecked = true;
-                SaveList("mods-full", mods.Count());
-                Save("mods");
                 var additions = new [] {"Rancorous", "PenetrationMarker", "Reticle"};
                 var cards = list.Children.OfType<Border>().Where(b =>
                     additions.Any(k => ((string)b.Tag).StartsWith("EnchantressII_" + k + "_"))).ToArray();
                 Check(cards.Length == additions.Length, "New mods missing from the list");
                 foreach (var card in cards)
                     ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                for (int j=0; j<800 && !Get<Button>("Apply").IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                Check(ui.ReadyToInstall && !ui.Downloading, "Mod selection not ready");
                 Get<ScrollViewer>("Scroll").ScrollToVerticalOffset(cards[0].TranslatePoint(new Point(), list).Y);
                 Pump();
                 Save("additions");
@@ -417,10 +599,13 @@ namespace Pack
                     additions.Any(k => ((string)b.Tag).StartsWith("EnchantressII_" + k + "_"))).ToArray();
                 foreach (var card in pending)
                     ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                for (int j=0; j<800 && pending.Length > 0 && !ui.ReadyToInstall; j++) { Thread.Sleep(10); Pump(); }
                 Check(pending.Length == 0 || (ui.ReadyToInstall && Get<TextBlock>("ApplyLabel").Text == "Обновить"), "Update selection");
                 SaveList("updates", int.Parse(Get<TextBlock>("UpdateCount").Text), 840);
-                Console.WriteLine("OK  Native UI, checkboxes, search, GIF hover, local download and tabs");
+                var styles = catalog.items.Where(i => i.camo).Select(i => i.file).ToArray();
+                var updateTypes = list.Children.OfType<Border>().Select(b => styles.Contains((string)b.Tag)).ToArray();
+                Check(updateTypes.SequenceEqual(updateTypes.OrderBy(s => s)), "Updates should group styles at the bottom");
+                Check(!ui.Downloading && previousCache.SequenceEqual(CachedPackages()), "Selection fetched a package");
+                Console.WriteLine("OK  Native UI, Settings preset, previews, selection without downloads and tabs");
                 w.Close();
                 return 0;
             }

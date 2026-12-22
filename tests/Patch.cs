@@ -61,6 +61,18 @@ namespace Pack
                     case "enable-feed":
                         job.Enable(root, feed.Sync(Installer.GameVersion(root), CancellationToken.None));
                         return 0;
+                    case "withdrawn":
+                        var visible = feed.Sync(Installer.GameVersion(root), CancellationToken.None);
+                        var stale = new[] {
+                            new Item { id = "enchantressii.maneuvers", version = "1.3.2" },
+                            new Item { id = "enchantressii.local_camouflage", version = "1.3.9" }
+                        };
+                        if (visible.Any(i => stale.Any(old => old.id == i.id)))
+                            throw new Exception("Found withdrawn packages in the old catalog");
+                        // Old UI snapshots must not re-enrol installed local test files.
+                        job.Enable(root, visible.Concat(stale));
+                        job.Record(root, stale);
+                        return 0;
                     case "record-feed":
                         var latest = feed.Sync(Installer.GameVersion(root), CancellationToken.None);
                         var selected = latest.Single(i => i.key == "Aurora" && i.camo);

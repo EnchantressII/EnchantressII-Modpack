@@ -13,7 +13,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from mirror import ROOT, mirror
 
-CHAT = "EnchantressII_BattleChatFocus"
+RANCOROUS = "EnchantressII_Rancorous"
 TANK = "TankMan"
 DOOM = "__EnchantressII_DOOM_Collection"
 MARKER = "EnchantressII_Marker"
@@ -117,7 +117,34 @@ def exercise(work):
             check(not hits, f"Unexpected network access during {operation}: {hits}")
 
     set_game(before)
-    put(old, CHAT)
+    profile = work / "sandbox" / "auto.json"
+    withdrawn = []
+    for uid, key, title, version in (
+        ("enchantressii.maneuvers", "EnchantressII_Maneuvers", "Манёвры", "1.3.2"),
+        ("enchantressii.local_camouflage", "__EnchantressII_LocalCamouflage", "Примерка стилей", "1.3.9"),
+    ):
+        check(key not in items, "Withdrawn mod in the current release: " + key)
+        row = dict(id=uid, key=key, title=title, description=title, group="Ангар", camo=False, preview="")
+        body = new_package(row, version)
+        (old / row["file"]).write_bytes(body)
+        withdrawn.append(row)
+    local = inventory(old)
+    stale = dict(catalog, items=catalog["items"] + withdrawn)
+    run("withdrawn", stale)
+    state = json.loads(profile.read_text(encoding="utf-8-sig"))
+    check(not state["versions"] and not state["hashes"], "Re-enrolled a local mod via Enable or Record")
+    # A previous installation can have subscribed only to the two withdrawn mods.
+    state["versions"] = {row["id"]: row["version"] for row in withdrawn}
+    state["hashes"] = {row["id"]: row["sha256"] for row in withdrawn}
+    profile.write_text(json.dumps(state), encoding="utf-8")
+    run(0, stale, expect_catalog=False)
+    cleared = json.loads(profile.read_text(encoding="utf-8-sig"))
+    check(not cleared["versions"] and not cleared["hashes"] and inventory(old) == local,
+          "Withdrawing local mods changed their files or left a stale profile")
+    run("disable", catalog, expect_catalog=False)
+    print("OK  Ignored withdrawn packages in an old catalog and cleared old subscriptions without deleting files")
+
+    put(old, RANCOROUS)
     put(old, TANK)
     put(old, REMOVED)
     with zipfile.ZipFile(old / "foreign.wotmod", "w") as archive:
@@ -144,7 +171,6 @@ def exercise(work):
     patch["items"].extend([clock, aurora])
 
     # A running game must defer patch migration before scanning away a selection or fetching metadata.
-    profile = work / "sandbox" / "auto.json"
     running = work / "sandbox" / "client-running"
     original_profile = profile.read_bytes()
     running.touch()
@@ -163,9 +189,9 @@ def exercise(work):
 
     current.mkdir(exist_ok=True)
     shutil.copyfile(old / "foreign.wotmod", current / "foreign.wotmod")
-    run(3, patch, {items[key]["file"]: None for key in (CHAT, TANK, DOOM)})
+    run(3, patch, {items[key]["file"]: None for key in (RANCOROUS, TANK, DOOM)})
     expected = {"foreign.wotmod": originals["foreign.wotmod"]}
-    expected.update({items[key]["file"]: items[key]["sha256"] for key in (CHAT, TANK, DOOM)})
+    expected.update({items[key]["file"]: items[key]["sha256"] for key in (RANCOROUS, TANK, DOOM)})
     check(inventory(current) == expected, "Patch did not restore exactly the recorded selections")
     run(0, patch)
     check(inventory(current) == expected, "Patch replay changed installed packages")
@@ -187,17 +213,17 @@ def exercise(work):
     update = copy.deepcopy(patch)
     update["tag"] = bump(patch["tag"])
     rows = {r["key"]: r for r in update["items"]}
-    chat = new_package(rows[CHAT])
+    rancorous = new_package(rows[RANCOROUS])
     clock_update = new_package(rows[CLOCK])
     new_package(rows[MARKER])  # Installed but not opted in. It must not be downloaded.
     # An omitted ID in one release must not erase the selection or block other same-client updates.
     partial = dict(update, items=[r for r in update["items"] if r["key"] != AURORA])
-    run(2, partial, {rows[CHAT]["file"]: chat, rows[CLOCK]["file"]: clock_update})
-    prior = items[CHAT]["file"]
+    run(2, partial, {rows[RANCOROUS]["file"]: rancorous, rows[CLOCK]["file"]: clock_update})
+    prior = items[RANCOROUS]["file"]
     backups = list((client / "EnchantressII_Backups").glob("*/" + prior))
     check(len(backups) == 1 and hashlib.sha256(backups[0].read_bytes()).hexdigest() == expected.pop(prior),
           "Same-client update did not preserve the prior package")
-    expected[rows[CHAT]["file"]] = rows[CHAT]["sha256"]
+    expected[rows[RANCOROUS]["file"]] = rows[RANCOROUS]["sha256"]
     expected.pop(clock["file"])
     expected[rows[CLOCK]["file"]] = rows[CLOCK]["sha256"]
     check(inventory(current) == expected, "Partial catalog lost an installed item or changed an untracked mod")
@@ -211,7 +237,7 @@ def exercise(work):
     print("OK  Same-client upgrade, byte-for-byte backup and untracked mod preserved")
 
     changed = copy.deepcopy(update)
-    next(i for i in changed["items"] if i["key"] == CHAT)["sha256"] = "0" * 64
+    next(i for i in changed["items"] if i["key"] == RANCOROUS)["sha256"] = "0" * 64
     run("reject", changed)
     check(inventory(current) == expected, "Same-version replacement accepted")
     # Reconciliation must find the new IDs in the previous directory on a patch.
@@ -225,7 +251,7 @@ def exercise(work):
     update.update(game=next_game, tag=bump(update["tag"]))
     run(4, update)
     check(inventory(previous) == expected, "Migration changed the previous client directory")
-    expected = {rows[key]["file"]: rows[key]["sha256"] for key in (CHAT, TANK, CLOCK, AURORA)}
+    expected = {rows[key]["file"]: rows[key]["sha256"] for key in (RANCOROUS, TANK, CLOCK, AURORA)}
     check(inventory(current) == expected, "Patch dropped an ID that was not embedded in the installer")
     print("OK  Future mod and style tracked only after installation, updated and migrated from an older client")
 
@@ -250,13 +276,13 @@ def exercise(work):
     profile.unlink()
     run(0, update, expect_catalog=False)
     check(not profile.exists(), "Missing profile was silently recreated")
-    chat_id = rows[CHAT]["id"]
+    rancorous_id = rows[RANCOROUS]["id"]
     versions, hashes = state["versions"], state["hashes"]
     invalid_fields = [
         {"revision": ""}, {"game": "2.4"}, {"versions": None}, {"hashes": None},
-        {"versions": {**versions, chat_id: "1.invalid.0"}},
+        {"versions": {**versions, rancorous_id: "1.invalid.0"}},
         {"versions": {**versions, "": "1.0.0"}},
-        {"hashes": {**hashes, chat_id: "z" * 64}},
+        {"hashes": {**hashes, rancorous_id: "z" * 64}},
         {"hashes": {**hashes, "enchantressii.untracked": "1" * 64}},
     ]
     invalid_profiles = [b'{"versions":', b' ' * 65537]
@@ -275,7 +301,7 @@ def exercise(work):
     # Invalidate the user selection, then the target client, during independent transfers.
     # Use distinct fixture versions so the second request cannot be satisfied by the first cache hit.
     pending = copy.deepcopy(update)
-    change = next(row for row in pending["items"] if row["key"] == CHAT)
+    change = next(row for row in pending["items"] if row["key"] == RANCOROUS)
     backups = client / "EnchantressII_Backups"
     prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
     pending["tag"] = bump(pending["tag"])
@@ -294,7 +320,7 @@ def exercise(work):
           not list((work / "sandbox").rglob("*.part")), "Aborted check left uncommitted changes")
     set_game(next_game)
     run(1, pending)
-    expected.pop(rows[CHAT]["file"])
+    expected.pop(rows[RANCOROUS]["file"])
     expected[change["file"]] = change["sha256"]
     check(inventory(current) == expected, "Retry after interrupted download failed")
     run(0, pending)
@@ -302,8 +328,8 @@ def exercise(work):
 
     # Open the simulated client only after the package request reaches the mirror.
     # While it stays open, even a verified cache hit must not trigger installation.
-    installed_chat = change["file"]
-    prior_hash = expected[installed_chat]
+    installed_rancorous = change["file"]
+    prior_hash = expected[installed_rancorous]
     saved = profile.read_bytes()
     prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
     pending["tag"] = bump(pending["tag"])
@@ -318,26 +344,26 @@ def exercise(work):
           not list((work / "sandbox").rglob("*.part")), "Open game did not preserve files and profile")
     running.unlink()
     run(1, pending)  # Only the catalog is allowed, so a second download fails this test.
-    expected.pop(installed_chat)
+    expected.pop(installed_rancorous)
     expected[change["file"]] = change["sha256"]
-    archived, = backups.glob("*/" + installed_chat)
+    archived, = backups.glob("*/" + installed_rancorous)
     check(inventory(current) == expected and hashlib.sha256(archived.read_bytes()).hexdigest() == prior_hash and
-          json.loads(profile.read_text(encoding="utf-8-sig"))["hashes"][chat_id] == change["sha256"],
+          json.loads(profile.read_text(encoding="utf-8-sig"))["hashes"][rancorous_id] == change["sha256"],
           "Update after game exit did not preserve the old package or save the new one")
     run(0, pending)
     check(inventory(current) == expected, "Repeated check after game exit changed installed packages")
     print("OK  Game opened during transfer, update deferred and installed once from cache after exit")
 
     # Removing a package in the game folder while its replacement is in transit is an opt-out.
-    installed_chat = change["file"]
+    installed_rancorous = change["file"]
     pending["tag"] = bump(pending["tag"])
     data = new_package(change)
-    run(0, pending, {change["file"]: data}, before_download=(current / installed_chat).unlink)
-    expected.pop(installed_chat)
+    run(0, pending, {change["file"]: data}, before_download=(current / installed_rancorous).unlink)
+    expected.pop(installed_rancorous)
     check(inventory(current) == expected, "A manually removed package was reinstalled during transfer")
     run(0, pending)
     check(inventory(current) == expected and
-          chat_id not in json.loads(profile.read_text(encoding="utf-8-sig"))["versions"],
+          rancorous_id not in json.loads(profile.read_text(encoding="utf-8-sig"))["versions"],
           "A manually removed package was still tracked on the next check")
     print("OK  Manual removal during a download persists after the next check")
 

@@ -31,6 +31,11 @@ def check_ui_update(catalog, release):
         added = [row for row in catalog["items"] if row["key"] in requested]
         for name in (item["file"], "catalog.json", *(row["file"] for row in added)):
             shutil.copyfile(release / name, assets / name)
+        # A poster is available, but its GIF is intentionally missing in this fixture.
+        posters = work / "previews" / "mods"
+        posters.mkdir(parents=True)
+        poster = "EnchantressII_Rancorous.png"
+        shutil.copyfile(ROOT / "previews" / "mods" / poster, posters / poster)
         client = work / "sandbox" / "Client"
         target = client / "mods" / catalog["game"]
         target.mkdir(parents=True)
@@ -56,10 +61,12 @@ def check_ui_update(catalog, release):
               "Incorrect UI update package")
         check(len(added) == 3 and {p.name for p in target.iterdir()} == {item["file"], *(r["file"] for r in added)},
               "Unexpected files after selecting three mods")
+        check({p.name for p in (work / "sandbox" / "cache").glob("*.pkg")}
+              == {r["sha256"] + ".pkg" for r in [item, *added]}, "Unexpected downloads in UI cache")
         for row in added:
             check(hashlib.sha256((target / row["file"]).read_bytes()).hexdigest() == row["sha256"],
                   "Downloaded mod failed verification " + row["file"])
-        print("OK  Three selected mods installed from local mirror with matching hashes, no extra packages")
+        print("OK  Selected packages installed from local mirror with matching hashes, no extra packages")
         print("OK  TankMan upgraded once after timed tray wait, file and backup verified")
 
 
@@ -81,6 +88,8 @@ def check_native_tray(catalog, release):
         subprocess.run([str(exe)], cwd=work, timeout=30, check=True)
         check({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()}
               == {asset["file"]: asset["sha256"]}, "Native tray process exited without installation")
+        check({p.name for p in (work / "sandbox" / "cache").glob("*.pkg")}
+              == {asset["sha256"] + ".pkg"}, "Native tray downloaded more than its selection")
         print("OK  Tray process terminated, single mod SHA-256 verified")
 
 

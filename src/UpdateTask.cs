@@ -50,7 +50,7 @@ namespace Pack
         {
             var source = Assembly.GetExecutingAssembly().Location;
             string directory = Directory.CreateDirectory(Path.Combine(folder, "worker", tag)).FullName;
-            string worker = Path.Combine(directory, "EnchantressII.exe");
+            string worker = Path.Combine(directory, Feed.InstallerName(tag));
             if (!string.Equals(source, worker, StringComparison.OrdinalIgnoreCase))
             {
                 string tmp = worker + "." + Guid.NewGuid().ToString("N") + ".part";

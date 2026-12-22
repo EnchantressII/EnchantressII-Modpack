@@ -54,8 +54,11 @@ namespace Pack
             return path;
         }
 
-        Profile Load()
+        Profile Load() => Load(out _);
+
+        Profile Load(out bool retired)
         {
+            retired = false;
             if (!File.Exists(profile)) return null;
             var json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 6 };
             using (var file = File.Open(profile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
@@ -74,6 +77,13 @@ namespace Pack
                     !Version.TryParse(p.game, out var game) || game.Revision < 0 || game.ToString(4) != p.game ||
                     string.IsNullOrWhiteSpace(p.root) || !Path.IsPathRooted(p.root) || !Same(Client(p.root), p.root))
                     throw new InvalidDataException("Проверьте настройки автообновления.");
+                // Only forget the subscriptions. Files outside the active catalog may be local test builds.
+                foreach (var id in p.versions.Keys.Where(Catalog.Retired).ToArray())
+                {
+                    p.versions.Remove(id);
+                    p.hashes.Remove(id);
+                    retired = true;
+                }
                 return p;
             }
         }
@@ -105,7 +115,7 @@ namespace Pack
             root = Client(root);
             var game = Installer.GameVersion(root);
             var target = Installer.DetectTarget(root, game);
-            var candidates = (known ?? catalog.items).ToArray();
+            var candidates = (known ?? catalog.items).Where(i => !Catalog.Retired(i.id)).ToArray();
             var installed = Directory.Exists(target) ? Installer.Scan(target, candidates)
                 : new Dictionary<string, string>();
             var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
@@ -137,7 +147,8 @@ namespace Pack
         {
             if (!File.Exists(profile)) return;
             root = Client(root);
-            var items = added.ToArray();
+            var items = added.Where(i => !Catalog.Retired(i.id)).ToArray();
+            if (items.Length == 0) return;
             var path = Installer.DetectTarget(root, Installer.GameVersion(root));
             if (!Directory.Exists(path)) return;
             var installed = Installer.Scan(path, items);
@@ -174,8 +185,8 @@ namespace Pack
 
         public int Run(CancellationToken token)
         {
-            var p = Load();
-            if (p == null || p.versions.Count == 0) return 0;
+            var p = Load(out bool retired);
+            if (p == null || (!retired && p.versions.Count == 0)) return 0;
             var game = Installer.GameVersion(p.root);
             if (new Version(game) < new Version(p.game))
                 throw new InvalidOperationException("Версия игры стала ниже. Проверьте папку клиента.");
@@ -187,11 +198,11 @@ namespace Pack
             var tracked = p.versions.Keys.Select(id => new Item { id = id }).ToArray();
             var oldPath = Path.Combine(p.root, "mods", p.game);
             Dictionary<string, string> Snapshot(string directory) =>
-                Directory.Exists(directory) ? Installer.Scan(directory, tracked) : null;
+                tracked.Length != 0 && Directory.Exists(directory) ? Installer.Scan(directory, tracked) : null;
             var current = Snapshot(path);
             var installed = current ?? new Dictionary<string, string>();
             var previous = patch ? Snapshot(oldPath) : current;
-            if (Reconcile(p, previous, installed))
+            if (Reconcile(p, previous, installed) || retired)
             {
                 using (Lock())
                 {

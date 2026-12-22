@@ -10,7 +10,6 @@ sys.dont_write_bytecode = True
 from mirror import ROOT, mirror
 
 
-EXE = "EnchantressII.exe"
 SUMS = "SHA256SUMS.txt"
 
 
@@ -18,11 +17,18 @@ def exercise(work):
     (work / "isolated-test").touch()
     catalog = json.loads((ROOT / "catalog" / "catalog.json").read_text(encoding="utf-8"))
     tag = catalog["tag"]
+    EXE = f"EnchantressII_{tag}.exe"
     release = ROOT / "out" / tag
     names = [{"file": name} for name in (EXE, SUMS)]
     assets = dict(repo=catalog["repo"], tag=tag, items=names)
     prefix, patch = tag.rsplit(".", 1)
-    mismatch = dict(assets, tag=f"{prefix}.{int(patch) + 10}")
+    wrong = f"{prefix}.{int(patch) + 10}"
+    wrong_exe = f"EnchantressII_{wrong}.exe"
+    mismatch = dict(assets, tag=wrong, items=[{"file": wrong_exe}, {"file": SUMS}])
+    different = work / 'wrong'
+    different.mkdir()
+    (different / wrong_exe).write_bytes((release / EXE).read_bytes())
+    (different / SUMS).write_bytes((release / SUMS).read_bytes().replace(EXE.encode(), wrong_exe.encode()))
     line, = [row for row in (release / SUMS).read_bytes().splitlines() if row.endswith(b"  " + EXE.encode())]
     invalid = (b"0" if line[:1] != b"0" else b"1") + line[1:]
     bad_sums = {
@@ -57,7 +63,7 @@ def exercise(work):
         return True
 
     with mirror(release, assets, fault=fault) as (origin, hits), \
-            mirror(release, mismatch) as (other, wrong_hits):
+            mirror(different, mismatch) as (other, wrong_hits):
         subprocess.run([str(ROOT / "out" / "InstallerUpdate.exe"), origin, other],
                        cwd=work, check=True, timeout=90)
 
@@ -69,7 +75,7 @@ def exercise(work):
             expected[case, EXE] = 1
     if calls != expected or len(hits) != 2 * sum(expected.values()):
         raise RuntimeError(f"Unexpected installer requests: {calls}, {hits}")
-    if [p for p in wrong_hits if p.startswith("/assets/")] != ["/assets/" + SUMS, "/assets/" + EXE]:
+    if [p for p in wrong_hits if p.startswith("/assets/")] != ["/assets/" + SUMS, "/assets/" + wrong_exe]:
         raise RuntimeError(f"Product version check was not exercised: {wrong_hits}")
     result = work / "updates" / tag / EXE
     if result.read_bytes() != (release / EXE).read_bytes():

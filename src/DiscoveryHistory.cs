@@ -14,13 +14,16 @@ namespace Pack
         static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
         readonly string file;
         readonly string[] baselineIds;
-        // Null denotes membership in the original installation, independent of later EXE versions.
+        readonly HashSet<string> introduced;
+        // Null denotes a baseline item that has never been recorded as new.
         volatile Dictionary<string, DateTime?> snapshot;
 
         public DiscoveryHistory(string folder, Catalog baseline)
         {
             file = Path.Combine(Directory.CreateDirectory(folder).FullName, "discovery.json");
             baselineIds = baseline.items.Select(i => i.id).Distinct(Ids).ToArray();
+            introduced = new HashSet<string>(baseline.newIds ?? Array.Empty<string>(), Ids);
+            introduced.IntersectWith(baselineIds);
             using (Acquire())
             {
                 if (File.Exists(file)) snapshot = Read();
@@ -90,10 +93,16 @@ namespace Pack
             {
                 // Another installer may have observed a package since this process last read the file.
                 var latest = Read();
-                int before = latest.Count;
+                bool changed = false;
                 foreach (var id in ids)
-                    if (!latest.ContainsKey(id)) latest.Add(id, now);
-                if (latest.Count != before) Save(latest);
+                {
+                    // A fresh profile or an older preview may have marked this release's
+                    // additions as baseline. Never overwrite an actual first-seen date.
+                    if (latest.TryGetValue(id, out var seen) && (seen.HasValue || !introduced.Contains(id))) continue;
+                    latest[id] = now;
+                    changed = true;
+                }
+                if (changed) Save(latest);
                 snapshot = latest;
             }
         }

@@ -31,9 +31,9 @@ namespace Pack
                 var folder = Path.Combine(work, "updates");
                 Check(File.Exists(Path.Combine(work, "isolated-test")) && !Directory.Exists(folder),
                     "Expected a new isolated test directory");
-                const string file = "EnchantressII.exe";
                 var catalog = Catalog.BuiltIn();
                 var tag = catalog.tag;
+                var file = Feed.InstallerName(tag);
                 var version = new Version(tag.Substring(1));
                 var wrong = "v" + new Version(version.Major, version.Minor, version.Build + 10);
                 var dest = Path.Combine(folder, tag, file);
@@ -52,7 +52,7 @@ namespace Pack
                 // This mirror serves the authentic release and checksum under an incorrect version.
                 var mismatch = new Feed(catalog, work, testEndpoint: args[1]);
                 Reject<InvalidDataException>(() => mismatch.FetchInstaller(wrong, folder, none), "product version");
-                Check(!File.Exists(Path.Combine(folder, wrong, file)), "Saved an incorrectly tagged executable");
+                Check(!File.Exists(Path.Combine(folder, wrong, Feed.InstallerName(wrong))), "Saved an incorrectly tagged executable");
                 Clean();
 
                 catalog = Catalog.BuiltIn();

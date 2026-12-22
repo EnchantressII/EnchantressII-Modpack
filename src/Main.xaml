@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WoT Modpack • EnchantressII"
+        Title="Wot Modpack by EnchantressII"
         Width="1136" Height="861" MinWidth="960" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="#14151C" Foreground="#E9EAF1" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
@@ -151,8 +151,29 @@
     <Border Background="#0E0F16" BorderBrush="#252730" BorderThickness="0,0,0,1" Padding="22,0">
       <DockPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Image x:Name="Brand" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <TextBlock FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,1">WoT Modpack <Hyperlink x:Name="Clan" NavigateUri="https://eu.wargaming.net/clans/wot/500185545/" ToolTip="GF1R3 · Galaxy on Fire"><Hyperlink.Style><Style TargetType="Hyperlink">
+          <Button x:Name="BrandLink" Width="40" Height="40" ToolTip="GF1R3 · Galaxy on Fire" AutomationProperties.Name="Открыть страницу клана GF1R3" Padding="0">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Grid>
+                  <ContentPresenter x:Name="Normal"/>
+                  <Image x:Name="Blue" Source="{TemplateBinding Tag}" Width="40" Height="40"
+                         RenderOptions.BitmapScalingMode="HighQuality" Visibility="Hidden"/>
+                </Grid>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Normal" Property="Visibility" Value="Hidden"/>
+                    <Setter TargetName="Blue" Property="Visibility" Value="Visible"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Normal" Property="Visibility" Value="Hidden"/>
+                    <Setter TargetName="Blue" Property="Visibility" Value="Visible"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Button.Template>
+            <Image x:Name="Brand" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Button>
+          <TextBlock x:Name="BrandTitle" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,1">Wot Modpack by <Hyperlink x:Name="Clan" NavigateUri="https://eu.wargaming.net/clans/wot/500185545/" ToolTip="GF1R3 · Galaxy on Fire"><Hyperlink.Style><Style TargetType="Hyperlink">
             <Setter Property="Foreground" Value="#9A83FF"/><Setter Property="TextDecorations" Value="{x:Null}"/>
             <Style.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Trigger>
@@ -318,6 +339,26 @@
             </StackPanel>
           </Button>
         </Grid>
+      </Grid>
+    </Border>
+    <Border x:Name="PreviewOverlay" Grid.RowSpan="4" Background="#0A0B12" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+      <Grid Margin="24,16,24,18">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,14">
+          <Button x:Name="PreviewClose" DockPanel.Dock="Right" Content="Закрыть" ToolTip="Esc"/>
+          <TextBlock Name="PreviewTitle" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="21" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <Border Grid.Row="1" Background="#10121A" CornerRadius="8" BorderBrush="#37384A" BorderThickness="1">
+          <Grid>
+            <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock Name="PreviewStatus" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Sub}"/>
+          </Grid>
+        </Border>
+        <DockPanel Grid.Row="2" Margin="0,14,0,0">
+          <Button Name="PreviewPlay" DockPanel.Dock="Right" Content="Пауза" MinWidth="118" Foreground="{StaticResource Mint}"/>
+          <Button Name="PreviewRestart" DockPanel.Dock="Right" Content="Сначала" Margin="10,0"/>
+          <TextBlock Name="PreviewCaption" TextWrapping="Wrap" Foreground="#CFD1E6" VerticalAlignment="Center" FontSize="15"/>
+        </DockPanel>
       </Grid>
     </Border>
   </Grid>

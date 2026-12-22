@@ -10,7 +10,7 @@ namespace Pack
 {
     internal sealed partial class Feed
     {
-        const string InstallerFile = "EnchantressII.exe";
+        internal static string InstallerName(string tag) => "EnchantressII_" + tag + ".exe";
         const int InstallerLimit = 64 * 1024 * 1024;
         const int ChecksumLimit = 512 * 1024;
 
@@ -45,6 +45,7 @@ namespace Pack
 
         string InstallerChecksum(string tag, CancellationToken token)
         {
+            string installerFile = InstallerName(tag);
             using (var buffer = new MemoryStream())
             {
                 CopyReleaseAsset(tag, "SHA256SUMS.txt", buffer, ChecksumLimit, token);
@@ -58,8 +59,8 @@ namespace Pack
                         var entry = Regex.Match(line, @"\A([a-fA-F0-9]{64}) [ *]([A-Za-z0-9_.-]+)\z");
                         if (!entry.Success) throw new InvalidDataException("Некорректный файл SHA256SUMS.txt.");
                         string name = entry.Groups[2].Value;
-                        if (!string.Equals(name, InstallerFile, StringComparison.OrdinalIgnoreCase)) continue;
-                        if (name != InstallerFile || checksum != null)
+                        if (!string.Equals(name, installerFile, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (name != installerFile || checksum != null)
                             throw new InvalidDataException("Неоднозначная запись установщика в SHA256SUMS.txt.");
                         checksum = entry.Groups[1].Value.ToLowerInvariant();
                     }
@@ -95,7 +96,7 @@ namespace Pack
             if (!NewInstaller(tag))
                 throw new InvalidDataException("Нужна более новая версия установщика.");
             var directory = Path.Combine(Path.GetFullPath(folder), tag);
-            var dest = Path.Combine(directory, InstallerFile);
+            var dest = Path.Combine(directory, InstallerName(tag));
             if (string.Equals(dest, typeof(Feed).Assembly.Location, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Нельзя заменить работающий установщик.");
 
@@ -113,7 +114,7 @@ namespace Pack
                 using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     created = true;
-                    CopyReleaseAsset(tag, InstallerFile, output, InstallerLimit, token);
+                    CopyReleaseAsset(tag, InstallerName(tag), output, InstallerLimit, token);
                 }
                 if (!VerifiedInstaller(temp, tag, checksum, token))
                     throw new InvalidDataException("Версия или SHA-256 установщика не совпадает с выпуском.");

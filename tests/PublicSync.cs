@@ -10,9 +10,51 @@ using System.Threading.Tasks;
 
 namespace Pack
 {
-    // Explicit, post-release test. No mirrors, profile, scheduled tasks or real client.
+    // The local media test exits before fetching any catalog or touching a real client.
     internal static class PublicSync
     {
+        sealed class LocalMedia : IWebRequestCreate
+        {
+            public int Port;
+            public WebRequest Create(Uri uri)
+            {
+                if (uri.Host != "raw.githubusercontent.com" || !uri.IsDefaultPort || uri.Query != "")
+                    throw new InvalidDataException("Unexpected media URL");
+                var request = WebRequest.CreateHttp(new Uri("http://127.0.0.1:" + Port + uri.AbsolutePath));
+                request.Proxy = null;
+                return request;
+            }
+        }
+
+        static void CheckMedia(Catalog catalog, Item[] items)
+        {
+            foreach (var item in items)
+            {
+                var gif = Thumbnails.Movie(catalog, item, false, CancellationToken.None).GetAwaiter().GetResult();
+                if (gif == null) throw new InvalidDataException("Missing or invalid GIF " + item.key);
+                if (!item.IsObject && Thumbnails.Load(catalog, item, false, CancellationToken.None)
+                        .GetAwaiter().GetResult() == null)
+                    throw new InvalidDataException("Missing or invalid PNG " + item.key);
+            }
+            Console.WriteLine($"OK  {items.Length} GIFs and {items.Count(i => !i.IsObject)} PNGs via HTTP");
+        }
+
+        static int LocalMediaTest(int port)
+        {
+            if (port < 1 || port > 65535 ||
+                !WebRequest.RegisterPrefix("https://raw.githubusercontent.com/", new LocalMedia { Port = port }))
+                throw new InvalidOperationException("Failed to route test requests to loopback");
+            var catalog = Catalog.BuiltIn();
+            CheckMedia(catalog, catalog.items);
+            foreach (var key in new[] { "Corrupt", "Truncated", "Redirect", "Oversized", "Unavailable", "../bad" })
+            {
+                var item = new Item { key = key, Release = catalog.tag };
+                if (Thumbnails.Movie(catalog, item, false, CancellationToken.None).GetAwaiter().GetResult() != null)
+                    throw new InvalidDataException("Accepted " + key);
+            }
+            return 0;
+        }
+
         static DirectoryInfo IsolatedFolder(string path)
         {
             if (!Path.IsPathRooted(path) || Path.GetPathRoot(path).Length != 3)
@@ -74,6 +116,7 @@ namespace Pack
         {
             try
             {
+                if (args.Length == 2 && args[0] == "--local-media") return LocalMediaTest(int.Parse(args[1]));
                 bool sample = args.Length == 2 && args[1] == "--sample";
                 if (args.Length != 1 && !sample)
                     throw new ArgumentException("Usage: PublicSync.exe <empty-temporary-directory> [--sample]");
@@ -105,14 +148,15 @@ namespace Pack
                     remote.Where(i => i.camo).OrderBy(i => i.size).First(),
                     remote.Single(i => i.key == "__EnchantressII_DOOM_Collection" && i.IsObject)
                 } : remote.ToArray();
+                CheckMedia(latest, selected);
                 long total = selected.Sum(i => i.size);
                 Console.WriteLine($"OK  Anonymous catalog {catalog.repo} {catalog.tag}, EU {catalog.game}, {remote.Count} packages");
                 if (feed.NewInstaller(latest.tag)) throw new InvalidDataException("Self-update to the same version");
                 var simulated = Catalog.BuiltIn();
-                simulated.tag = "v1.0.1";
+                simulated.tag = "v1.0.2";
                 var older = new Feed(simulated, Path.Combine(work.FullName, "cache"));
                 if (!older.NewInstaller(latest.tag)) throw new InvalidDataException("Missing installer update");
-                var saved = Retry("EnchantressII.exe", () =>
+                var saved = Retry(Feed.InstallerName(latest.tag), () =>
                     older.FetchInstaller(latest.tag, Path.Combine(work.FullName, "installer"), token));
                 Console.WriteLine($"OK  Simulated older version, anonymous verified EXE {latest.tag}, {new FileInfo(saved).Length} bytes, no launch");
                 Console.WriteLine($"Downloading {selected.Length} packages, {total} bytes");

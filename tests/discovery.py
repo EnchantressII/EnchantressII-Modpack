@@ -89,7 +89,7 @@ def exercise(work):
         raise RuntimeError("Wrong backup for the newly discovered camouflage")
     screens = ROOT / "out" / "screens"
     screens.mkdir(exist_ok=True)
-    for name in ("news-demo.png", "news-empty.png", "installer-update.png"):
+    for name in ("news-first.png", "news-demo.png", "news-empty.png", "installer-update.png"):
         shutil.copyfile(work / name, screens / name)
     print(f"OK  {original['tag']} discovered {tag}, then upgraded the new camouflage from {updated.name}")
 

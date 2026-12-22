@@ -15,56 +15,74 @@ namespace Pack
         static readonly SemaphoreSlim Slots = new SemaphoreSlim(2);
         static readonly Lazy<string> Repository = new Lazy<string>(() => Catalog.BuiltIn().repo);
 
-        internal static async Task<BitmapImage> Load(Catalog catalog, Item item, bool demo, CancellationToken token)
+        internal static Task<BitmapImage> Load(Catalog catalog, Item item, bool demo, CancellationToken token)
+            => Read(catalog, item, demo, token, false, (s,t) => Decode(s,t));
+
+        internal static Task<byte[]> Movie(Catalog catalog, Item item, bool demo, CancellationToken token)
+            => Read(catalog, item, demo, token, true, (s,t) => {
+                using (var data = new MemoryStream())
+                {
+                    var buffer = new byte[65536];
+                    int n;
+                    while ((n = s.Read(buffer, 0, buffer.Length)) > 0) {
+                        t.ThrowIfCancellationRequested();
+                        if (data.Length + n > MovieLimit) return null;
+                        data.Write(buffer, 0, n);
+                    }
+                    var bytes = data.ToArray();
+                    return Gif.Valid(bytes) ? bytes : null;
+                }
+            });
+
+        const int MovieLimit = 12 * 1024 * 1024;
+        static async Task<T> Read<T>(Catalog catalog, Item item, bool demo, CancellationToken token, bool movie,
+            Func<Stream,CancellationToken,T> decode) where T : class
         {
+            string tag = item.Release, key = item.key, repo = catalog.repo;
+            if (repo != Repository.Value ||
+                !Regex.IsMatch(tag ?? "", @"\Av[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}\z") ||
+                !Regex.IsMatch(key ?? "", @"\A[A-Za-z0-9_][A-Za-z0-9_-]{0,99}\z")) return null;
+            var path = "previews/" + (movie || item.camo ? "" : "mods/") + key + (movie ? ".gif" : ".png");
+            int limit = movie ? MovieLimit : Limit;
             try
             {
-                if (catalog == null || item == null || !item.camo) return null;
-                string tag = item.Release, key = item.key, repo = catalog.repo;
-                if (!Regex.IsMatch(tag ?? "", @"\Av[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}\z") ||
-                    !Regex.IsMatch(key ?? "", @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,99}\z")) return null;
-
                 await Slots.WaitAsync(token).ConfigureAwait(false);
                 try
                 {
-                    return await Task.Run(() => Read(repo, tag, key, demo, token), token).ConfigureAwait(false);
+                    return await Task.Run(() => {
+                        token.ThrowIfCancellationRequested();
+                        if (demo)
+                        {
+                            var root = AppDomain.CurrentDomain.BaseDirectory;
+                            var file = Path.Combine(root, tag, path);
+                            if (!File.Exists(file) && tag == catalog.tag) file = Path.Combine(root, path);
+                            if (!File.Exists(file) && tag == catalog.tag && new DirectoryInfo(root).Name == "out")
+                                file = Path.Combine(root, "..", path);
+                            if (!File.Exists(file)) return null;
+                            using (var input = File.OpenRead(file))
+                                return input.Length <= limit ? decode(input, token) : null;
+                        }
+                        var uri = new Uri("https://raw.githubusercontent.com/" + repo + "/" + tag + "/" + path);
+                        var request = (HttpWebRequest)WebRequest.Create(uri);
+                        request.AllowAutoRedirect = false;
+                        request.Timeout = request.ReadWriteTimeout = movie ? 30000 : TimeoutMs;
+                        request.UserAgent = "EnchantressII-Modpack";
+                        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                        {
+                            deadline.CancelAfter(request.Timeout);
+                            using (deadline.Token.Register(request.Abort))
+                            using (var response = (HttpWebResponse)request.GetResponse())
+                            {
+                                if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > limit) return null;
+                                using (var stream = response.GetResponseStream()) return decode(stream, deadline.Token);
+                            }
+                        }
+                    }, token).ConfigureAwait(false);
                 }
                 finally { Slots.Release(); }
             }
             catch (WebException ex) { ex.Response?.Close(); return null; }
-            catch (Exception) { return null; } // A missing thumbnail must not prevent selection.
-        }
-
-        static BitmapImage Read(string repo, string tag, string key, bool demo, CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            if (demo)
-            {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, tag, "previews", key + ".png");
-                if (!File.Exists(path)) return null;
-                using (var file = File.OpenRead(path))
-                    return file.Length <= Limit ? Decode(file, token) : null;
-            }
-
-            // Only the embedded catalog can designate the repository. Never follow a feed URL.
-            if (repo != Repository.Value ||
-                !Regex.IsMatch(repo ?? "", @"\A[A-Za-z0-9-]{1,39}/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\z"))
-                return null;
-            var uri = new Uri("https://raw.githubusercontent.com/" + repo + "/" + tag + "/previews/" + key + ".png");
-            var request = (HttpWebRequest)WebRequest.Create(uri);
-            request.AllowAutoRedirect = false;
-            request.Timeout = request.ReadWriteTimeout = TimeoutMs;
-            request.UserAgent = "EnchantressII-Modpack";
-            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                deadline.CancelAfter(TimeoutMs);
-                using (deadline.Token.Register(request.Abort))
-                using (var response = (HttpWebResponse)request.GetResponse())
-                {
-                    if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > Limit) return null;
-                    using (var stream = response.GetResponseStream()) return Decode(stream, deadline.Token);
-                }
-            }
+            catch (Exception) { return null; }
         }
 
         static uint Number(byte[] bytes, int offset) =>

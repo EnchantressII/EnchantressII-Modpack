@@ -234,6 +234,20 @@ namespace Pack
             }
         }
 
+        internal const string LegacyChatId = "enchantressii.battlechatfocus";
+        internal const string LegacyStyleId = "enchantressii.local_camouflage";
+        static bool OriginalChat(Package entry) =>
+            Names.Equals(entry.Id, LegacyChatId) && entry.Version == "1.0.0" &&
+            Names.Equals(Path.GetFileName(entry.Path), "EnchantressII_BattleChatFocus_1.0.0.wotmod") &&
+            Matches(entry.Path, new Item { size = 4472,
+                sha256 = "479ea5f20e0be26a80bfc5c87ea5fab4cb276624ab1d7fd0a2f0987723d1f174" });
+
+        static bool OriginalStylePreview(Package entry) =>
+            entry.Id == LegacyStyleId && entry.Version == "1.3.9" &&
+            Path.GetFileName(entry.Path) == "__EnchantressII_LocalCamouflage_1.3.9.wotmod" &&
+            Matches(entry.Path, new Item { size = 52359,
+                sha256 = "0a00c17bb72c6e1fe82fd076c20b5c4d678340f24cf008278f051ecd71a63bdc" });
+
         static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate)
         {
             Require(Names.Equals(folder.Parent?.Name, "mods"), "Некорректная папка модов.");
@@ -250,6 +264,7 @@ namespace Pack
             var ids = new HashSet<string>(Names);
             foreach (var item in selected.Keys)
             {
+                Require(!Catalog.Retired(item.id), "Пакет исключён из модпака.");
                 Require(!string.IsNullOrWhiteSpace(item.id) && ids.Add(item.id) && names.Add(item.file) &&
                         Regex.IsMatch(item.file, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\z"),
                         "Некорректное имя или дубликат пакета " + item.file);
@@ -269,6 +284,15 @@ namespace Pack
                 install.Add(item);
             }
             if (install.Count == 0) return "";
+            // Only archive the byte-identical retired package with a replacement that fixes focus.
+            if (install.Any(i => (i.key == "Enchantress_Settings" && new Version(i.version) >= new Version("2.0.2")) ||
+                                 (i.key == "EnchantressII_Statistics" && new Version(i.version) >= new Version("2.5.15"))))
+                remove.AddRange(installed.Where(OriginalChat));
+            // From v1.1.0 the styles own the carousel. Preserve custom copies and previous client folders.
+            if (install.Any(i => i.camo && i.Release?.StartsWith("v", StringComparison.Ordinal) == true &&
+                                 Version.TryParse(i.Release.Substring(1), out var tag) && tag >= new Version(1, 1, 0)))
+                remove.AddRange(installed.Where(p => Names.Equals(Path.GetDirectoryName(p.Path), target) &&
+                                                     OriginalStylePreview(p)));
             void CheckInUse()
             {
                 // Ask the OS for exclusive read access without changing the file.
@@ -313,7 +337,9 @@ namespace Pack
                 foreach (var old in remove)
                 {
                     var current = Inspect(old.Path);
-                    Require(current != null && current.Id == old.Id && current.Version == old.Version,
+                    Require(current != null && current.Id == old.Id && current.Version == old.Version &&
+                            (!Names.Equals(old.Id, LegacyChatId) || OriginalChat(current)) &&
+                            (!Names.Equals(old.Id, LegacyStyleId) || OriginalStylePreview(current)),
                             "Состав модов изменился во время установки. Проверьте " + old.Path);
                     var saved = Path.Combine(backup, old.Path.Substring(target.Length + 1));
                     Directory.CreateDirectory(Path.GetDirectoryName(saved));

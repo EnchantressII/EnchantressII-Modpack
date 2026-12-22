@@ -28,6 +28,7 @@ namespace Pack
     {
         public int schema;
         public string repo, tag, game;
+        public string[] newIds = Array.Empty<string>();
         public Item[] items;
 
         public static Stream Resource(string name) =>
@@ -55,6 +56,9 @@ namespace Pack
                     if (string.IsNullOrEmpty(item?.id)) throw new InvalidDataException("Нет ID пакета.");
                     item.Release = result.tag;
                 }
+                // A previously downloaded catalog can still advertise withdrawn packages.
+                result.items = result.items.Where(i => !Retired(i.id)).ToArray();
+                if (result.items.Length == 0) throw new InvalidDataException("В каталоге нет доступных модов.");
                 return result;
             }
         }
@@ -64,10 +68,15 @@ namespace Pack
             using (var input = Resource("catalog.json")) return Read(input);
         }
 
+        internal static bool Retired(string id) =>
+            string.Equals(id, Installer.LegacyChatId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(id, "enchantressii.maneuvers", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(id, Installer.LegacyStyleId, StringComparison.OrdinalIgnoreCase);
+
         // Only the owner's curated release catalog can introduce packages. Never enumerate
         // arbitrary release attachments, local work folders or URLs provided by a manifest.
         static readonly Regex Excluded = new Regex(
-            @"inform(er|ator)|antisfac|arti(llery)?camera|enemytracker|onslaughtassist|spotchance|cleantanks|sealglow|solotraining|информатор|арткамера",
+            @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|inform(er|ator)|antisfac|arti(llery)?camera|enemytracker|onslaughtassist|spotchance|cleantanks|sealglow|solotraining|информатор|арткамера",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
             && value.Length <= limit && !value.Any(char.IsControl) && !Regex.IsMatch(value, @"[\u202A-\u202E\u2066-\u2069]");
@@ -104,6 +113,7 @@ namespace Pack
             var result = new List<Item>();
             foreach (var row in newer.items)
             {
+                if (Retired(row.id)) continue;
                 if (!seen.Add(row.id)) throw new InvalidDataException("Повторяющийся ID пакета.");
                 bool known = approved.TryGetValue(row.id, out var old);
                 if (!known && !Discoverable(row)) continue;
@@ -233,6 +243,7 @@ namespace Pack
 
         public string Fetch(Item item, CancellationToken token, Action<long> progress)
         {
+            if (Catalog.Retired(item.id)) throw new InvalidDataException("Пакет исключён из модпака.");
             slots.Wait(token);
             string temp = null;
             try

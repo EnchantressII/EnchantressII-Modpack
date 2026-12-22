@@ -19,33 +19,36 @@ try {
     if ($catalog.items | Where-Object bundled) { throw 'All packages must be downloadable.' }
     $ui = @('/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
-        if ($preview.Extension -in '.gif','.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
+        if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
     $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs')
     $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs')
     $info = 'out/ReleaseInfo.g.cs'
     @(
         'using System.Reflection;'
-        '[assembly: AssemblyTitle("EnchantressII Modpack")]'
-        '[assembly: AssemblyProduct("EnchantressII Modpack")]'
+        '[assembly: AssemblyTitle("Wot Modpack by EnchantressII")]'
+        '[assembly: AssemblyProduct("Wot Modpack by EnchantressII")]'
         "[assembly: AssemblyVersion(`"$version.0`")]"
         "[assembly: AssemblyFileVersion(`"$version.0`")]"
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
         Write-Output "Built $path"
     }
-    $exe = Join-Path $release 'EnchantressII.exe'
+    $fileName = "EnchantressII_$($catalog.tag).exe"
+    $exe = Join-Path $release $fileName
     Build-Executable $exe ($app + $ui + '/target:winexe')
+    # 1.0.2 looks up this exact name in the checksum list and release.
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe')
     # Check the final PE, including resources added by any future build steps.
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
     if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'EXE version does not match the catalog.' }
     $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png') +
-        @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -In '.png','.gif' | ForEach-Object { "previews/$($_.Name)" })
+        @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -EQ '.png' | ForEach-Object { "previews/$($_.Name)" })
     if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
         throw 'Unexpected installer resources. Only the catalog and interface assets are allowed.'
     }
@@ -54,7 +57,7 @@ try {
     New-Item -ItemType Directory -Path "$client/mods/$($catalog.game)" -Force | Out-Null
     $xml = "<version.xml><version>v.$($catalog.game) #1018</version><meta><realm>EU</realm></meta></version.xml>"
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot "$client/version.xml"), $xml)
-    $hashes = foreach ($name in (@($catalog.items.file) + 'catalog.json' + 'EnchantressII.exe')) {
+    $hashes = foreach ($name in (@($catalog.items.file) + 'catalog.json' + $fileName + 'EnchantressII.exe')) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         $row = $catalog.items | Where-Object file -EQ $name
         if ($row -and $hash -ne $row.sha256) { throw "SHA-256 mismatch $name" }
@@ -69,7 +72,7 @@ try {
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
-        Build-Executable 'out/PublicSync.exe' ($core + @('tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))
+        Build-Executable 'out/PublicSync.exe' ($core + @('src/Gif.cs','src/Thumbnails.cs','tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))
         Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))
         if (Test-Path -LiteralPath 'tests/Snapshot.cs') {
             Build-Executable 'out/Snapshot.exe' ($app + $ui + 'tests/Snapshot.cs' + '/target:exe' + '/main:Pack.Snapshot')

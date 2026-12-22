@@ -12,7 +12,7 @@ namespace Pack
         string installerTag;
         bool updatingProgram;
         bool CanUpdateProgram => installerTag != null && !disposed && !waiting && !checking &&
-            !applying && selected.Count == 0;
+            !applying && !ExplicitSelection;
 
         void ShowInstallerUpdate()
         {
@@ -23,7 +23,7 @@ namespace Pack
             Text("InstallerLatest").Text = installerTag.Substring(1);
             var button = Find<Button>("UpdateInstaller");
             button.IsEnabled = CanUpdateProgram;
-            button.ToolTip = selected.Count == 0 ? null : "Сначала установите выбранные моды или сбросьте выбор.";
+            button.ToolTip = !ExplicitSelection ? null : "Сначала установите выбранные моды или сбросьте выбор.";
         }
 
         async void UpdateProgram()
@@ -31,7 +31,7 @@ namespace Pack
             if (!CanUpdateProgram || demo) return;
             var tag = installerTag;
             var destination = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                "EnchantressII-" + tag.Substring(1) + ".exe");
+                Feed.InstallerName(tag));
             string question = "Скачать с GitHub и открыть установщик " + tag.Substring(1) +
                 "?\n\n" + destination + "\n\nТекущая версия закроется. Её файл останется на месте.";
             if (MessageBox.Show(window, question, "Обновление установщика", MessageBoxButton.YesNo,

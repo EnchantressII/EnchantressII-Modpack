@@ -1,12 +1,23 @@
-"""Check upgrades to 1.0.2 with a saved selection, history and cache. No live client."""
+"""Exercise 1.1.0 migration and narrowly scoped backups of replaced components."""
 import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 from mirror import ROOT, mirror
+
+CHAT = "enchantressii.battlechatfocus"
+MANEUVERS = "enchantressii.maneuvers"
+PREVIEW = "enchantressii.local_camouflage"
+RETIRED = {MANEUVERS, PREVIEW, CHAT}
+CAMERA = "enchantressii.update.camera"
+UPDATED = {"EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
+SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
 
 def check(condition, message):
@@ -14,17 +25,53 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def exercise(work, tag):
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def inventory(folder):
+    return {f.name: digest(f) for f in folder.iterdir()}
+
+
+def exercise(work, tag, direct=False, custom=False, mods_only=False):
     prior = json.loads(subprocess.check_output(
         ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    check(prior["tag"] == tag and current["tag"] == "v1.0.2", "Unexpected release tag")
-    prior["items"] = [row for row in prior["items"] if row["id"] not in
-                      ("enchantressii.maneuvers", "enchantressii.local_camouflage")]
-    check(dict(prior, tag=current["tag"]) == current, "Unexpected change to the original packages")
-    selected = [i for i in prior["items"] if i["key"] in
-                ("TankMan", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection")]
-    check(len(selected) == 3, "Missing sample package")
+    check(prior["tag"] == tag and current["tag"] == "v1.1.0", "Unexpected release tag")
+    check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
+    old = {i["id"]: i for i in prior["items"]}
+    latest = {i["id"]: i for i in current["items"]}
+    check(set(old) - set(latest) == RETIRED and set(latest) - set(old) == {CAMERA}, "Unexpected package IDs")
+    check(set(current["newIds"]) == set(latest) - set(old), "News must contain only newly introduced IDs")
+    check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
+          and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
+    check(latest[CAMERA]["group"] == "3D-объекты" and not latest[CAMERA]["camo"], "Camera must be a separate object")
+    changed = {uid for uid in old.keys() & latest.keys() if latest[uid]["sha256"] != old[uid]["sha256"]}
+    changed_keys = {latest[uid]["key"] for uid in changed}
+    styles = {i["key"] for i in latest.values() if i["camo"]}
+    check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics and Settings to change")
+    check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
+          "Unexpected Statistics or Settings version")
+    for uid, item in latest.items():
+        if uid == CAMERA:
+            continue
+        if uid in changed:
+            check(tuple(map(int, item["version"].split("."))) > tuple(map(int, old[uid]["version"].split("."))),
+                  "Version did not increase for " + uid)
+        else:
+            check(all(item[k] == old[uid][k] for k in ("key", "version", "size", "file")), "Package changed: " + uid)
+    # Check all catalog versions above, then exercise a small selection of real packages.
+    sample = SAMPLE - styles if mods_only else SAMPLE
+    selected = [i for i in prior["items"] if i["key"] in sample or i["id"] in RETIRED]
+    check(len(selected) == len(sample) + len(RETIRED), "Missing sample package")
+    retained = [latest[i["id"]] for i in selected if i["id"] not in RETIRED]
+    changed.intersection_update(i["id"] for i in retained)
+    expected = {i["file"]: i["sha256"] for i in retained}
+    downloads = {latest[uid]["file"] for uid in changed}
+    chat = old[CHAT]["file"]
+    preview = old[PREVIEW]["file"]
+    maneuvers = old[MANEUVERS]["file"]
+    renamed = "local-style-preview.wotmod"
     release = ROOT / "out" / current["tag"]
     exe = work / "Patch.exe"
     shutil.copyfile(ROOT / "out" / exe.name, exe)
@@ -36,17 +83,39 @@ def exercise(work, tag):
     cache = home / "cache"
     cache.mkdir()
     for row in selected:
-        shutil.copyfile(release / row["file"], target / row["file"])
+        # Reuse a byte-identical local release if an earlier build directory was pruned.
+        source = next((p for p in (ROOT / "out" / version / row["file"]
+                                   for version in (tag, "v1.0.2", current["tag"]))
+                       if p.is_file() and digest(p) == row["sha256"]), None)
+        if source is None and row["id"] == MANEUVERS:
+            # A fresh checkout need not contain the withdrawn Maneuvers payload.
+            with zipfile.ZipFile(target / row["file"], "w") as archive:
+                archive.writestr("meta.xml", f'<root><id>{row["id"]}</id><version>{row["version"]}</version></root>')
+                archive.writestr("res/local.txt", "keep")
+            continue
+        check(source is not None, "Missing previous package fixture: " + row["file"])
+        shutil.copyfile(source, target / row["file"])
         shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))
+    if custom:
+        # A renamed stock preview and a locally edited copy must both survive.
+        shutil.copyfile(target / preview, target / renamed)
+        for name in (chat, preview):
+            with zipfile.ZipFile(target / name, "a") as archive:
+                archive.writestr("res/local.txt", "keep")
+    originals = inventory(target)
 
     def set_client(game):
         (client / "version.xml").write_text(
             f"<version.xml><version>v.{game}</version><meta><realm>EU</realm></meta></version.xml>",
             encoding="utf-8")
 
-    def run(catalog, count, expect_request=True):
+    def run(catalog, count, allowed=(), expect_request=True):
         def serve(handler, name, path):
-            check(name == "catalog.json", "Tried to download an unchanged package")
+            if name in allowed:
+                return False
+            if name != "catalog.json":
+                handler.send_error(404)
+                return True
             data = json.dumps(catalog).encode()
             handler.send_response(200)
             handler.send_header("Content-Length", str(len(data)))
@@ -56,7 +125,10 @@ def exercise(work, tag):
 
         with mirror(release, catalog, fault=serve) as (origin, hits):
             subprocess.run([str(exe), origin, str(count)], cwd=work, check=True, timeout=60)
-        check(len(hits) == (3 if expect_request else 0), "Expected only the catalog and its two redirects")
+        paths = sorted(p.removeprefix("/assets/") for p in hits if p.startswith("/assets/"))
+        check(paths == (sorted(["catalog.json", *allowed]) if expect_request else []) and
+              len(hits) == (3 + 2 * len(allowed) if expect_request else 0),
+              f"Unexpected downloads or repeated requests for {tag}: {hits}")
 
     set_client(prior["game"])
     versions = {i["id"]: i["version"] for i in selected}
@@ -64,30 +136,66 @@ def exercise(work, tag):
     profile.write_text(json.dumps(dict(root=str(client), game=prior["game"], revision="1" * 32,
                                       versions=versions, hashes={i["id"]: i["sha256"] for i in selected})),
                        encoding="utf-8")
-    saved = profile.read_bytes()
     history = home / "discovery.json"
     seen = {i["id"]: None for i in prior["items"]}
     seen[selected[0]["id"]] = "2026-12-21T18:00:00.0000000Z"
     history.write_text(json.dumps(seen), encoding="utf-8")
     timestamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
-    run(current, 0)
-    check(profile.read_bytes() == saved and json.loads(history.read_bytes()) == seen, "Lost user state")
-    check({p.name: p.stat().st_mtime_ns for p in target.iterdir()} == timestamps, "Unnecessary reinstall")
-    print(f"OK  {tag} profile, discovery times and installed packages retained without re-download")
+    def check_profile(game):
+        state = json.loads(profile.read_text(encoding="utf-8-sig"))
+        check(state["game"] == game and state["root"] == str(client), "Wrong client in saved profile")
+        check(state["versions"] == {i["id"]: i["version"] for i in retained} and
+              state["hashes"] == {i["id"]: i["sha256"] for i in retained},
+              "Lost a selection or retained a withdrawn package in the profile")
+        observed = json.loads(history.read_bytes())
+        if CAMERA not in seen:
+            check(isinstance(observed.get(CAMERA), str) and observed[CAMERA].endswith("Z"),
+                  "Missing first discovery time for the optional camera")
+            seen[CAMERA] = observed[CAMERA]
+        check(observed == seen, "Discovery times changed during upgrade")
 
-    updated = dict(current, game="2.4.2.3", tag="v1.0.3")
+    if not direct:
+        run(current, len(changed), downloads)
+        check_profile(prior["game"])
+        active = dict(expected)
+        active[maneuvers] = originals[maneuvers]
+        if custom or mods_only:
+            active[preview] = originals[preview]
+        if custom:
+            active[renamed] = originals[renamed]
+            active[chat] = originals[chat]
+        check(inventory(target) == active, "Unexpected files after in-place upgrade")
+        for name in set(timestamps) & set(active):
+            check((target / name).stat().st_mtime_ns == timestamps[name], "Reinstalled " + name)
+        backups = client / "EnchantressII_Backups"
+        archived = {old[uid]["file"] for uid in changed}
+        if not custom:
+            archived.add(chat)
+            if not mods_only:
+                archived.add(preview)
+        saved = list(backups.rglob("*.wotmod"))
+        check(sorted(f.name for f in saved) == sorted(archived) and
+              all(digest(f) == originals[f.name] for f in saved), "Missing or unexpected upgrade backup")
+        run(current, 0)
+        check(inventory(target) == active, "Repeated check changed the upgraded client")
+        print(f"OK  {tag} in-place upgrade, verified backups, custom={custom}, mods_only={mods_only}")
+
+    # A direct patch also starts with the withdrawn IDs in the old profile and cache.
+    before_patch = inventory(target)
+    updated = dict(current, game="2.4.2.3", tag="v1.1.1")
     set_client(updated["game"])
-    run(updated, 3)
+    run(updated, len(retained), downloads if direct else ())
     new = target.parent / updated["game"]
-    check({f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in new.iterdir()}
-          == {i["file"]: i["sha256"] for i in selected}, "Cache migration failed")
-    check(json.loads(profile.read_bytes())["versions"] == versions, "Selection changed after migration")
-    print(f"OK  Verified {tag} cache reused for a simulated game patch")
+    check(inventory(new) == expected and inventory(target) == before_patch, "Game patch changed the wrong files")
+    check_profile(updated["game"])
+    run(updated, 0)
+    check(inventory(new) == expected, "Repeated patch check restored a retired mod")
+    print(f"OK  {tag} patch migration, direct={direct}, cache reused, no withdrawn package downloaded or moved")
 
     # An existing folder emptied by the user is different from a missing version directory.
-    for row in selected:
+    for row in retained:
         (new / row["file"]).unlink()
-    updated = dict(current, game="2.4.2.4", tag="v1.0.4")
+    updated = dict(current, game="2.4.2.4", tag="v1.1.2")
     set_client(updated["game"])
     run(updated, 0, expect_request=False)
     check(not json.loads(profile.read_bytes())["versions"] and not (target.parent / updated["game"]).exists(),
@@ -96,6 +204,10 @@ def exercise(work, tag):
 
 
 if __name__ == "__main__":
-    for source in ("v0.2.0", "v1.0.0", "v1.0.1"):
-        with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
-            exercise(Path(directory), source)
+    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2"):
+        for direct in (False, True):
+            with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
+                exercise(Path(directory), source, direct=direct)
+    for options in ({"custom": True}, {"mods_only": True}):
+        with tempfile.TemporaryDirectory(prefix="eii-upgrade-extra-") as directory:
+            exercise(Path(directory), "v1.0.2", **options)

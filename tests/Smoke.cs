@@ -59,18 +59,23 @@ namespace Pack
 
             other = Catalog.BuiltIn();
             var rejected = new[] { "Informer", "ArtiCamera", "AntiSFACDepartment", "EnemyTracker",
+                "BattleChatFocus", "Maneuvers", "LocalCamouflage",
                 "OnslaughtAssist", "Spot_ChanceMarker", "CleanTanks", "SealGlow", "SoloTraining" };
             foreach (string key in rejected)
             {
+                string package = key == "LocalCamouflage" ? "__EnchantressII_" + key : "EnchantressII_" + key;
                 var test = new Item {
-                    id = "enchantressii." + key.ToLowerInvariant(), key = "EnchantressII_" + key,
-                    file = "EnchantressII_" + key + "_1.0.0.wotmod", version = "1.0.0",
+                    id = "enchantressii." + (key == "LocalCamouflage" ? "local_camouflage" : key.ToLowerInvariant()),
+                    key = package, file = package + "_1.0.0.wotmod", version = "1.0.0",
                     title = "Тест", description = "Новая запись", group = "Интерфейс",
                     size = 1024, sha256 = new string('a',64), Release = other.tag
                 };
                 other.items = other.items.Concat(new[]{test}).ToArray();
             }
             Check(catalog.Resolve(other, catalog.game).Count == catalog.items.Length, "Excluded package discovered");
+            Check(!catalog.items.Any(i => Catalog.Retired(i.id)), "A retired package was bundled");
+            Check(other.Resolve(other, other.game).All(i => !Catalog.Retired(i.id)),
+                  "A previously known retired package survived catalog refresh");
             var last = other.items.Last();
             last.key = "EnchantressII_Test";
             last.id = "enchantressii.fresh";
@@ -100,9 +105,19 @@ namespace Pack
             first.Observe(new[] { camo }, now);
             second.Observe(new[] { mod, camo }, now.AddHours(1));
             first.Observe(Array.Empty<Item>(), now.AddHours(2));
-            Check(catalog.items.All(i => !first.FirstSeen(i.id).HasValue) &&
+            Check(catalog.items.All(i => first.FirstSeen(i.id) ==
+                      (catalog.newIds.Contains(i.id) ? (DateTime?)now : null)) &&
                   second.FirstSeen(camo.id) == now && first.FirstSeen(mod.id) == now.AddHours(1),
                   "Discovery history lost another installer's records");
+            var legacyFolder = Path.Combine(work, "history-before-news");
+            new DiscoveryHistory(legacyFolder, new Catalog { items = catalog.items }).Observe(catalog.items, now);
+            var migrated = new DiscoveryHistory(legacyFolder, catalog);
+            migrated.Observe(catalog.items, now.AddMinutes(2));
+            migrated.Observe(catalog.items, now.AddDays(2));
+            Check(catalog.items.All(i => migrated.FirstSeen(i.id) ==
+                      (catalog.newIds.Contains(i.id) ? (DateTime?)now.AddMinutes(2) : null)) &&
+                  catalog.items.All(i => !migrated.IsNew(i.id, now.AddDays(2))),
+                  "Migration of an unmarked preview reset or extended the news window");
 
             var extra = new Item { id = "enchantressii.another" };
             var expanded = new Catalog { game = "2.4.2.3", items = catalog.items.Concat(new[] { mod, extra }).ToArray() };

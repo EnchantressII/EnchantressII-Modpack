@@ -40,8 +40,10 @@ def prepare(catalog, release):
         checks[name] = digest
     labels = {p["file"]: f'{p["title"]} · {p["version"]}' for p in rows}
     require(len(labels) == len(rows), "Duplicate package file")
+    exe = 'EnchantressII_' + catalog['tag'] + '.exe'
     labels.update({'catalog.json': 'Каталог версий', 'SHA256SUMS.txt': 'Контрольные суммы SHA-256',
-                   'EnchantressII.exe': 'Установщик Enchantress II · Windows x64'})
+                   exe: exe, 'EnchantressII.exe': 'Копия для обновления версии 1.0.2'})
+    require(checks[exe] == checks['EnchantressII.exe'], 'Compatibility copy differs')
     require(set(checks) == set(labels) - {'SHA256SUMS.txt'}, 'Checksum list differs from release')
     require(set(labels) == {p.name for p in release.iterdir()}, 'Unexpected files in release')
     for row in rows:

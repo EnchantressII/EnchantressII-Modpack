@@ -48,7 +48,9 @@ def inspect(path, key, title, description, group, seen):
         prefix = "__EnchantressII_Camouflage_" + key if camo else key
         if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version) or path.name != f"{prefix}_{version}.wotmod":
             raise ValueError(f"{path.name} vs meta.xml {version}")
-        if not uid or BAD.search(uid) or BAD.search(path.name):
+        if (not uid or BAD.search(uid) or BAD.search(path.name)
+                or uid.casefold() in {'enchantressii.maneuvers', 'enchantressii.local_camouflage', 'enchantressii.battlechatfocus'}
+                or key.casefold() in {'enchantressii_maneuvers', '__enchantressii_localcamouflage', 'enchantressii_battlechatfocus'}):
             raise ValueError(path.name)
         for entry in z.infolist():
             name = entry.filename.replace("\\", "/").lower()
@@ -66,7 +68,9 @@ def inspect(path, key, title, description, group, seen):
         if camo:
             image, = [n for n in z.namelist() if re.fullmatch(r'res/gui/maps/icons/enchantressii/effects_[^/]+\.png', n)]
             preview = f"previews/{key}.png"
-            (ROOT / preview).write_bytes(z.read(image))
+            # Keep reviewed flat covers. A newly discovered style starts with its panel art.
+            if not (ROOT / preview).exists():
+                (ROOT / preview).write_bytes(z.read(image))
     return dict(id=uid, key=key, title=title, description=description, group=group, camo=camo,
                 file=path.name, version=version, size=path.stat().st_size, sha256=sha(path),
                 preview=preview, bundled=False)
@@ -75,12 +79,14 @@ def inspect(path, key, title, description, group, seen):
 def table(row):
     title = row["title"]
     preview = f'<img src="../{row["preview"]}" width="176" alt="{title}"> | ' if row["camo"] else ''
-    if (ROOT / 'previews' / (row["key"] + '.gif')).is_file():
-        preview = preview.removesuffix(' | ') + f'<br>[Архивная GIF](../previews/{row["key"]}.gif) | '
+    if row["camo"]:
+        preview = preview.removesuffix(' | ') + f'<br>[Смотреть GIF](../previews/{row["key"]}.gif) | '
+    else:
+        title = f'[{title}](../previews/{row["key"]}.gif)'
     key = row["key"].lstrip('_').removeprefix("EnchantressII_").removeprefix("Enchantress_")
     key = f'<br>{key}' if title != key else ''
     size = f'{row["size"]/1e6:.3f}' if row["size"] < 100000 else f'{row["size"]/1e6:.2f}'
-    version = row['version'] + (' RC' if row['key'] == 'Mirium' and row['version'] == '3.0.2' else '')
+    version = row['version'] + (' RC' if row['key'] == 'Mirium' and row['version'] in ('3.0.2', '3.0.3') else '')
     return f'| {preview}**{title}**{key} | {row["description"]} | {version} | {size} |'
 
 
@@ -99,6 +105,16 @@ def package_table(rows, camo=False):
     heading = '| Превью ' if camo else ''
     lines = [heading + '| Название | Действие | Версия | МБ |', ('|---' if camo else '') + '|---|---|---|---:|']
     return lines + [table(r) for r in sorted(rows, key=lambda r: r['title'])]
+
+
+def new_ids(tag, rows, previous):
+    """Keep additions across rebuilds of a tag, but not across releases."""
+    if not previous:
+        return []
+    known = {item['id'].casefold() for item in previous['items']}
+    if previous['tag'] == tag:
+        known.difference_update(uid.casefold() for uid in previous.get('newIds', []))
+    return [item['id'] for item in rows if item['id'].casefold() not in known]
 
 
 def stage(args):
@@ -137,9 +153,10 @@ def stage(args):
             sources[filename] = path
     if len(set(r['id'].lower() for r in rows)) != len(rows):
         raise ValueError("Duplicate ID")
-    manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game, items=rows)
     lock = CAT / "catalog.json"
     previous = read(lock) if lock.exists() else {}
+    manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game,
+                    newIds=new_ids(args.tag, rows, previous), items=rows)
     if previous:
         for old in previous['items']:
             for new in rows:
@@ -179,9 +196,10 @@ def stage(args):
         lines = [f'# {name} EnchantressII', '',
                  f'WoT EU {game} · Файлов в каталоге {len(group)} · {sum(r["size"] for r in group)/1e6:.2f} МБ', '']
         if camo:
-            lines += ['Иллюстрации взяты из панели «Особые эффекты». Каждый пакет работает отдельно. Для применения нужен соответствующий стиль в игре.', '']
+            lines += ['Нажмите «Смотреть GIF», чтобы увидеть эффект. Для применения нужен соответствующий стиль в игре.', '']
             lines += package_table(group, camo=True) + ['']
         else:
+            lines += ['Нажмите на название, чтобы открыть наглядный пример работы мода.', '']
             for title in ('Моды', '3D-объекты'):
                 section = [r for r in group if (r['group'] == '3D-объекты') == (title == '3D-объекты')]
                 lines += [f'## {title} ({len(section)})', ''] + package_table(section) + ['']

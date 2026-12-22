@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 
 namespace Pack
 {
@@ -12,10 +13,18 @@ namespace Pack
     {
         internal async Task<WaitTray> BeginTrayTest()
         {
+            if (selected.Count != 1 || selected.Values.Single().item.key != "Enchantress_Settings" ||
+                !selected.Values.Single().preset || Downloading || !ReadyToInstall)
+                throw new InvalidOperationException("Expected Settings as the only default choice");
+            reset.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            if (selected.Count != 0 || ReadyToInstall)
+                throw new InvalidOperationException("Reset did not clear the default choice");
             var item = catalog.items.Single(i => i.key == "EnchantressII_Rancorous");
             Select(item, true);
-            for (int i = 0; i < 200 && !ReadyToInstall; i++) await Task.Delay(25);
-            if (!ReadyToInstall) throw new InvalidOperationException("Could not prepare tray fixture");
+            await Task.Yield();
+            var cache = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sandbox", "cache");
+            if (!ReadyToInstall || Downloading || (Directory.Exists(cache) && Directory.EnumerateFiles(cache, "*.pkg").Any()))
+                throw new InvalidOperationException("Selection must be ready without fetching packages");
             WaitForExit();
             if (window.IsVisible || !HiddenToTray || Tray?.Visible != true)
                 throw new InvalidOperationException("The WPF window did not hide to the tray");

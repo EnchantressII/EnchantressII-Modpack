@@ -114,6 +114,11 @@ namespace Pack
                 void News(params Item[] expected)
                 {
                     Tab("News");
+                    if (now < firstSeen.AddDays(1))
+                        expected = expected.Concat(original.items.Where(i => original.newIds.Contains(i.id))).ToArray();
+                    var styles = expected.Where(i => i.camo).Select(i => i.file).ToArray();
+                    Check(list.Children.OfType<Border>().Skip(expected.Length - styles.Length)
+                              .All(b => styles.Contains((string)b.Tag)), "New styles should follow other new packages");
                     var files = list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(n => n).ToArray();
                     var count = Get<TextBlock>("NewsCount").Text;
                     Check(files.SequenceEqual(expected.Select(i => i.file).OrderBy(n => n)),
@@ -124,8 +129,9 @@ namespace Pack
                 void PreviewLoaded(Item item)
                 {
                     var row = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
-                    Wait(() => ((DockPanel)row.Child).Children.OfType<Border>().Any(tile =>
-                            tile.Background is ImageBrush brush && brush.Opacity == 1 && brush.ImageSource != window.Icon),
+                    var preview = (Button)((DockPanel)row.Child).Children[1];
+                    Wait(() => preview.Content is Border tile && tile.Background is ImageBrush brush &&
+                             brush.Opacity == 1 && brush.ImageSource != window.Icon,
                          "New PNG was not loaded from the release");
                 }
                 void Inventory(params Item[] expected)
@@ -167,17 +173,30 @@ namespace Pack
                     Check(box.IsEnabled && box.IsChecked == false, "New package must be opt-in: " + item.key);
                     box.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Check(box.IsChecked == true, "Selection failed: " + item.key);
+                    Pump();
+                    Check(!ui.Downloading && !File.Exists(Path.Combine(cache, item.sha256 + ".pkg")),
+                          "Selection started a package download: " + item.key);
                 }
                 void Install(bool update)
                 {
-                    Wait(() => apply.IsEnabled, "Package download timed out");
-                    Check(ui.ReadyToInstall, "Download failed: " + Get<TextBlock>("Status").Text);
+                    Check(apply.IsEnabled && ui.ReadyToInstall && !ui.Downloading, "Selection not ready");
                     Check(Get<TextBlock>("ApplyLabel").Text == (update ? "Обновить" : "Установить"),
                           "Wrong action for selection");
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    Wait(() => window.IsEnabled && !apply.IsEnabled, "Installation did not complete");
+                    Wait(() => !ui.Downloading && window.IsEnabled && !apply.IsEnabled, "Installation did not complete");
                 }
 
+                Check(Get<RadioButton>("News").IsChecked == true, "News must be the initial tab");
+                News();
+                if (!restart) Save("news-first");
+                Console.WriteLine("OK  Built-in additions before sync: " + string.Join(", ", original.newIds));
+                var settings = original.items.Single(i => i.key == "Enchantress_Settings");
+                var preset = Choice("Mods", settings);
+                Check(preset.IsChecked == true && preset.IsEnabled && ui.ReadyToInstall && !ui.Downloading &&
+                      Get<TextBlock>("Summary").Text == "Выбрано 1" &&
+                      !File.Exists(Path.Combine(cache, settings.sha256 + ".pkg")), "Invalid default Settings selection");
+                Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(!ui.ReadyToInstall && preset.IsChecked == false && !apply.IsEnabled, "Reset kept Settings");
                 Sync(true);
                 Tab("Updates");
                 var button = Get<Button>("UpdateInstaller");
