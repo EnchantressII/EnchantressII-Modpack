@@ -20,7 +20,8 @@ BASELINE = "v1.1.0"
 PREVIOUS = "v1.2.0"
 RELEASE = "v1.2.1"
 UNCHANGED = ("v1.1.1", "v1.1.3", PREVIOUS)
-UPDATED = {"EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
+LOOT = "Enchantress_Loot"
+UPDATED = {LOOT: "1.3.0", "EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
 
@@ -54,8 +55,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     retired = RETIRED if legacy else set()
     check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
-    check(current["newIds"] == [], "An installer-only release must not reannounce existing packages")
-    check(all(item.get("packageTag") == BASELINE for item in latest.values()),
+    check(current["newIds"] == [], "Updated packages must not be announced as new")
+    check(all(item.get("packageTag") == ("v1.2.1" if item["key"] == LOOT else BASELINE)
+              for item in latest.values()),
           "Every unchanged package must still be downloaded from v1.1.0")
     if tag == BASELINE:
         check(prior["newIds"] == [CAMERA], "Unexpected news in the baseline release")
@@ -69,11 +71,11 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     changed_keys = {latest[uid]["key"] for uid in changed}
     styles = {i["key"] for i in latest.values() if i["camo"]}
     if legacy:
-        check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics and Settings to change")
+        check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics, Settings and Loot to change")
     else:
-        check(not changed, "An installer-only release changed package hashes")
+        check(changed_keys == {LOOT}, "Only Loot should change since v1.1.0")
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
-          "Unexpected Statistics or Settings version")
+          "Unexpected Statistics, Settings or Loot version")
     for uid, item in latest.items():
         if legacy and uid == CAMERA:
             continue
@@ -208,8 +210,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
         run(current, 0)
         check(inventory(target) == active, "Repeated check changed the upgraded client")
         if empty_cache:
-            check(not any(cache.iterdir()), "Installer-only upgrade populated the empty package cache")
-            print(f"OK  {tag} -> {RELEASE}, empty cache, no intermediate release or package requests")
+            check({p.name for p in cache.iterdir()} == {latest[uid]["sha256"] + ".pkg" for uid in changed},
+                  "A cold upgrade should cache only the updated Loot package")
+            print(f"OK  {tag} -> {RELEASE}, empty cache, only Loot downloaded")
             # The separate game patch scenario below starts with a warm cache.
             for row in retained:
                 shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))

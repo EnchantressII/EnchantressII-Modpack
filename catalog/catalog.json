@@ -669,16 +669,16 @@
       "id": "sergey.enchantress.loot",
       "key": "Enchantress_Loot",
       "title": "Сбор наград",
-      "description": "Автоматически забирает награды питомца и «Боевого похода». Также тратит заработанные ваучеры Боевого пропуска.",
+      "description": "При входе в ангар забирает бесплатные подарки новогоднего календаря за сегодня и вчера. Собирает награды питомца и «Боевого похода», расходует заработанные ваучеры Боевого пропуска.",
       "group": "Ангар",
       "camo": false,
-      "file": "Enchantress_Loot_1.2.1.wotmod",
-      "version": "1.2.1",
-      "size": 49437,
-      "sha256": "c67e5e2b7d94b7f3dbc8a6f1b09b2fb21928d42577b47362a98d99631eb053c1",
+      "file": "Enchantress_Loot_1.3.0.wotmod",
+      "version": "1.3.0",
+      "size": 52462,
+      "sha256": "13d10eeac02d64194adaac9049901a3b1b61aff347492fe3a04be7478942a84e",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.2.1"
     },
     {
       "id": "sergey.wotguesser",
