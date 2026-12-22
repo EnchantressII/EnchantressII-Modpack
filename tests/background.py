@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+from discovery import next_tag
 from mirror import ROOT, mirror, check_requests
 
 
@@ -24,13 +25,14 @@ def exercise(work):
     (client / 'version.xml').write_text(
         f"<version.xml><version>v.{cat['game']} #1018</version><meta><realm>EU</realm></meta></version.xml>")
     row = next(i for i in cat['items'] if i['key'] == 'Enchantress_Settings')
-    with zipfile.ZipFile(target / 'Enchantress_Settings_2.0.1.wotmod', 'x') as old:
-        old.writestr('meta.xml', f"<root><id>{row['id']}</id><version>2.0.1</version></root>")
+    with zipfile.ZipFile(target / 'Enchantress_Settings_2.0.2.wotmod', 'x') as old:
+        old.writestr('meta.xml', f"<root><id>{row['id']}</id><version>2.0.2</version></root>")
         old.writestr('res/fixture.txt', 'older')
     shutil.copyfile(ROOT / 'out' / cat['tag'] / row['file'], work / row['file'])
+    future = next_tag(cat['tag'])
     extra = dict(row, key='EnchantressII_Example', id='enchantressii.example', title='Тест',
-                 file='EnchantressII_Example_2.0.2.wotmod', packageTag='v1.2.3')
-    remote = dict(cat, tag='v1.2.3', items=cat['items'] + [extra])
+                 file=f"EnchantressII_Example_{row['version']}.wotmod", packageTag=future)
+    remote = dict(cat, tag=future, items=cat['items'] + [extra])
     (work / 'catalog.json').write_text(json.dumps(remote), encoding='utf-8')
 
     def fault(handler, name, path):
@@ -40,7 +42,7 @@ def exercise(work):
         return False
 
     with mirror(work, remote, fault=fault) as (origin, hits):
-        subprocess.run([str(exe), origin], cwd=work, timeout=60, check=True)
+        subprocess.run([str(exe), origin, future[1:]], cwd=work, timeout=60, check=True)
     check_requests(hits, remote, [row['file']], catalog_requests=9)
     assert [f.name for f in target.iterdir()] == [row['file']]
     print("OK  Nine catalog checks, one selected package, no previews or unrelated downloads")

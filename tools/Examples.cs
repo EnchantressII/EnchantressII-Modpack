@@ -269,7 +269,7 @@ class Examples
             case "LoadInfo":
                 Land();Aim(480,267,55);
                 for(int i=0;i<4;i++){ float ix=392+i*49;Rect(ix,356,28,44,i<2||stage==2?amber:line,3);P(i<2||stage==2?amber:line,ix,356,ix+14,337,ix+28,356); }
-                if(stage==1)Text("Мало снарядов!!!",480,144,42+3*(float)Math.Sin(u*16), "FF7647");
+                if(stage==1)Text("Нехватка боеприпасов!!!",480,144,42+3*(float)Math.Sin(u*16), "FF7647");
                 Hint("В магазине осталось два снаряда","При начале перезарядки появится предупреждение","После пополнения магазин снова полный");break;
             case "CommanderCamera":
                 Land();Tank(446,326,1.65f-wave*1.1f,"ABC2B7");

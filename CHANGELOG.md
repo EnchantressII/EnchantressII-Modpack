@@ -1,5 +1,11 @@
 # История изменений
 
+## [1.2.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.2.3) • Предупреждение о неполном магазине
+
+- [Неполный магазин 1.0.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.2.3/EnchantressII_LoadInfo_1.0.3.wotmod) теперь выводит над прицелом **«Нехватка боеприпасов!!!»**. Условия срабатывания, звук и анимация сохранились. Обновлены [предпросмотр](previews/EnchantressII_LoadInfo.gif) и миниатюра.
+- [Настройки Enchantress 2.0.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.2.3/Enchantress_Settings_2.0.3.wotmod) получают подпись для перемещения предупреждения из самого мода. В редакторе и в бою текст совпадает.
+- При переходе с 1.2.2 на вкладке **Обновления** выберите эти два пакета, если они у вас установлены. Остальные 44 пакета не изменились.
+
 ## [1.2.2](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.2.2) • Удаление пакетов и сжатие загрузок
 
 - **Отметки на стволе 1.0.2.** В бою фон плавно исчезает по всему периметру панели. При удержании Alt ширина перехода остаётся прежней.

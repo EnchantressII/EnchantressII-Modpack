@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.2",
+  "tag": "v1.2.3",
   "game": "2.4.2.2",
   "newIds": [],
   "items": [
@@ -483,13 +483,13 @@
       "description": "Нажмите Alt+K, чтобы сменить цвета и передвинуть панели.",
       "group": "Интерфейс",
       "camo": false,
-      "file": "Enchantress_Settings_2.0.2.wotmod",
-      "version": "2.0.2",
-      "size": 243963,
-      "sha256": "8ed4e5d76fb8d4c24a92d0c612b7bd23f9da98751634501186b9380454e35e3e",
+      "file": "Enchantress_Settings_2.0.3.wotmod",
+      "version": "2.0.3",
+      "size": 243896,
+      "sha256": "3a188c203ab151e2e11e4dd4768239dbac5c1ae1f5ea2453298964033e78755d",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.2.3"
     },
     {
       "id": "sergey.enchantressii.sensitivityeditor",
@@ -660,16 +660,16 @@
       "id": "sergey.enchantressii.loadinfo",
       "key": "EnchantressII_LoadInfo",
       "title": "Неполный магазин",
-      "description": "Предупреждает, если перезарядка началась, а в магазине ещё есть снаряды.",
+      "description": "Показывает над прицелом «Нехватка боеприпасов!!!», если перезарядка началась, а в магазине ещё есть снаряды.",
       "group": "Прицел",
       "camo": false,
-      "file": "EnchantressII_LoadInfo_1.0.2.wotmod",
-      "version": "1.0.2",
-      "size": 48279,
-      "sha256": "b916f774e5d8a80f843f65fe8275bc15a6af5e8dd5fd013f07b1b760ec33baff",
+      "file": "EnchantressII_LoadInfo_1.0.3.wotmod",
+      "version": "1.0.3",
+      "size": 48202,
+      "sha256": "9e7020b106e8df788757fb2cae420b0ae9655ae1738c56c3eee4c9689a63f960",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.2.3"
     },
     {
       "id": "sergey.enchantressii.commandercamera",

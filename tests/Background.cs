@@ -101,7 +101,7 @@ namespace Pack
                     Thread.Sleep(1200);
                     return 0;
                 }
-                Need(File.Exists(Path.Combine(here, "isolated-test")) && args.Length == 1 &&
+                Need(File.Exists(Path.Combine(here, "isolated-test")) && args.Length == 2 &&
                     new Uri(args[0]).IsLoopback, "Use tests/background.py");
                 var home = Path.Combine(here, "sandbox");
                 var client = Path.Combine(home, "Client");
@@ -156,7 +156,7 @@ namespace Pack
                 permitted = true;
                 now = now.AddHours(2);
                 Run("--auto-update");
-                Need(notices.Count == 1 && notices[0].Contains("установщик 1.2.3") &&
+                Need(notices.Count == 1 && notices[0].Contains("установщик " + args[1]) &&
                     notices[0].Contains("модов — 1") && notices[0].Contains("Новинок — 1"), "Missing update summary");
                 now = now.AddHours(2);
                 Run("--auto-update");
