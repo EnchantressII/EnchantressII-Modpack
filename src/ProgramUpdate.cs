@@ -19,7 +19,7 @@ namespace Pack
             bool show = page == Updates && installerTag != null;
             Find<Border>("InstallerBanner").Visibility = Show(show);
             if (!show) return;
-            Text("InstallerVersion").Text = catalog.tag.Substring(1) + "   →";
+            Text("InstallerVersion").Text = catalog.InstallerTag.Substring(1) + "   →";
             Text("InstallerLatest").Text = installerTag.Substring(1);
             var button = Find<Button>("UpdateInstaller");
             button.IsEnabled = CanUpdateProgram;

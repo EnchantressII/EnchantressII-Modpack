@@ -51,13 +51,14 @@ def release(work, original, tag, camo_version):
 
 def exercise(work):
     original = json.loads((ROOT / "catalog/catalog.json").read_text(encoding="utf-8"))
-    tag = next_tag(original["tag"])
     game = original["game"]
     if not re.fullmatch(r"\d+(?:\.\d+){3}", game):
         raise ValueError("Invalid fixture client version")
     exe = work / "Discovery.exe"
     shutil.copyfile(ROOT / "out" / exe.name, exe)
     (work / "isolated-test").touch()
+    installed = subprocess.check_output([str(exe), "--installer-tag"], cwd=work, text=True, timeout=10).strip()
+    tag = next_tag(installed)
     client = work / "sandbox" / "Client"
     target = client / "mods" / game
     target.mkdir(parents=True)

@@ -40,7 +40,7 @@ namespace Pack
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly DispatcherTimer waitForExit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         readonly Grid list;
-        readonly CheckBox all, automatic;
+        readonly CheckBox all, automatic, deleteOldVersions;
         readonly Button apply, check, reset, choose;
         readonly TextBlock status;
         readonly TextBox search;
@@ -51,7 +51,7 @@ namespace Pack
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
         int page;
-        bool checking, applying, checkedFeed, disposed, waiting;
+        bool checking, applying, checkedFeed, disposed, waiting, confirming, deleteAfterExit;
         int checkNumber;
         string notice = "";
         static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
@@ -89,6 +89,7 @@ namespace Pack
             list = Find<Grid>("List");
             all = Find<CheckBox>("All");
             automatic = Find<CheckBox>("AutoUpdate");
+            deleteOldVersions = Find<CheckBox>("DeleteOldVersions");
             search = Find<TextBox>("Search");
             status = Text("Status");
             apply = Find<Button>("Apply");
@@ -98,7 +99,7 @@ namespace Pack
             tabs = new[] { Find<RadioButton>("News"), Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
                 Find<RadioButton>("Objects"), Find<RadioButton>("Updates") };
             StartNews(home, utcNow ?? (() => DateTime.UtcNow));
-            window.Title = (demo ? "Предпросмотр • " : "") + window.Title + "_" + catalog.tag;
+            window.Title = (demo ? "Предпросмотр • " : "") + window.Title + "_" + catalog.InstallerTag;
             var brand = ReadImage("brand.png");
             window.Icon = Find<Image>("Brand").Source = brand;
             Find<Button>("BrandLink").Tag = HoverIcon(brand);
@@ -223,6 +224,7 @@ namespace Pack
         {
             var game = Installer.GameVersion(root);
             var next = Installer.DetectTarget(root, game);
+            if (!string.Equals(target, next, StringComparison.OrdinalIgnoreCase)) deleteOldVersions.IsChecked = false;
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values, repeated)
                 : new Dictionary<string, string>();
@@ -273,11 +275,11 @@ namespace Pack
         // or a background installation, without resetting an active selection or scrolling.
         async void RefreshClient()
         {
-            if (disposed || checking || applying || ExplicitSelection) return;
+            if (disposed || checking || applying || waiting || confirming || ExplicitSelection) return;
             try
             {
                 if (DateTime.UtcNow >= nextCatalogCheck) await CheckForUpdates(true);
-                if (disposed || clientRoot == null || ExplicitSelection) return;
+                if (disposed || applying || waiting || confirming || clientRoot == null || ExplicitSelection) return;
                 if (demo && Watching && DateTime.UtcNow >= nextPreviewCheck)
                 {
                     nextPreviewCheck = DateTime.UtcNow.AddMinutes(15);
@@ -362,7 +364,7 @@ namespace Pack
 
         internal async Task CheckForUpdates(bool background = false)
         {
-            if (disposed || checking || applying || waiting || (background && ExplicitSelection)) return;
+            if (disposed || checking || applying || waiting || confirming || (background && ExplicitSelection)) return;
             int number = ++checkNumber;
             nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
             if (!background)
@@ -378,7 +380,7 @@ namespace Pack
                 var previousRoot = clientRoot;
                 var latest = await Task.Run(() => feed.Latest(lifetime.Token));
                 if (disposed || number != checkNumber || previousRoot != clientRoot) return;
-                if (background && (applying || ExplicitSelection)) {
+                if (background && (applying || waiting || confirming || ExplicitSelection)) {
                     nextCatalogCheck = DateTime.UtcNow.AddMinutes(1);
                     return;
                 }
@@ -495,11 +497,14 @@ namespace Pack
         {
             waitForExit.Stop();
             waiting = false;
+            deleteAfterExit = false;
+            deleteOldVersions.IsChecked = false;
             RestoreFromTray();
         }
 
-        void WaitForExit()
+        void WaitForExit(bool deleteOld = false)
         {
+            deleteAfterExit = deleteOld;
             waiting = true;
             waitForExit.Start();
             try
@@ -533,16 +538,17 @@ namespace Pack
                 waitForExit.Stop();
                 waiting = false;
                 Tray?.Show(selected.Count, true);
-                Apply(confirmed: true);
+                Apply(confirmed: true, deleteOld: deleteAfterExit);
             }
             catch (Exception ex) { StopWaiting(); notice = ex.Message; Update(); }
         }
 
-        async void Apply(bool confirmed = false)
+        async void Apply(bool confirmed = false, bool deleteOld = false)
         {
-            if (disposed || applying || waiting || checking || selected.Count == 0 || !Compatible) return;
+            if (disposed || applying || waiting || confirming || checking || selected.Count == 0 || !Compatible) return;
             if (target == null) { Browse(); return; }
             var files = selected.Values.ToDictionary(j => j.item, j => j.path);
+            if (!confirmed) deleteOld = deleteOldVersions.IsChecked == true && files.Keys.Any(HasUpdate);
             bool immediate = false, committed = false, closeAfterSuccess = false;
             string warnings = "";
             if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
@@ -554,20 +560,28 @@ namespace Pack
                 bool open;
                 try { open = Installer.ClientRunning(clientRoot); }
                 catch (Exception ex) { Error(ex.Message); return; }
-                if (open)
+                confirming = true;
+                try
                 {
-                    var choice = InstallDialog.Ask(window, files.Count, target, warnings);
-                    if (choice == InstallChoice.AfterExit) { WaitForExit(); return; }
-                    if (choice != InstallChoice.Now) return;
-                    immediate = true;
+                    if (open)
+                    {
+                        var choice = InstallDialog.Ask(window, files.Count, target, warnings, deleteOld: deleteOld);
+                        if (choice == InstallChoice.AfterExit) { WaitForExit(deleteOld); return; }
+                        if (choice != InstallChoice.Now) { deleteOldVersions.IsChecked = false; return; }
+                        immediate = true;
+                    }
+                    else if (!demo)
+                    {
+                        string policy = deleteOld ? InstallDialog.DeleteWarning :
+                            "Прежние версии будут сохранены в EnchantressII_Backups.";
+                        string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
+                            "?\n\n" + policy + warnings;
+                        if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo,
+                            deleteOld ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No)
+                            != MessageBoxResult.Yes) { deleteOldVersions.IsChecked = false; return; }
+                    }
                 }
-                else if (!demo)
-                {
-                    string message = "Установить выбранные пакеты (" + files.Count + ") в\n" + target +
-                        "?\n\nПрежние версии будут сохранены в EnchantressII_Backups." + warnings;
-                    if (MessageBox.Show(window, message, "Установка", MessageBoxButton.YesNo,
-                        MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                }
+                finally { confirming = false; }
             }
             applying = true;
             transfer = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -592,13 +606,15 @@ namespace Pack
                 window.IsEnabled = false;
                 Update();
                 var backup = await Task.Run(() => {
-                    if (immediate) return Installer.ApplyNow(Installer.EnsureTargetNow(clientRoot, clientGame), files);
+                    if (immediate) return Installer.ApplyNow(Installer.EnsureTargetNow(clientRoot, clientGame), files, deleteOld);
                     Installer.CheckClosed(clientRoot);
-                    return Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files);
+                    return Installer.Apply(Installer.EnsureTarget(clientRoot, clientGame), files, deleteOld);
                 });
                 committed = true;
                 foreach (var i in files.Keys) Select(i, false);
-                notice = "Установлено " + files.Count + (backup.Length > 0 ? ". Прежние версии сохранены." : "");
+                notice = "Установлено " + files.Count;
+                if (backup.Length > 0) notice += deleteOld ? ". Есть файлы в резервной копии." : ". Прежние версии сохранены.";
+                else if (deleteOld) notice += ". Старые версии удалены.";
                 if (immediate) notice += " Перезапустите игру.";
                 status.ToolTip = backup.Length > 0 ? backup : null;
                 SetTarget(clientRoot);
@@ -621,14 +637,14 @@ namespace Pack
             catch (Installer.ClientRunningException)
             {
                 // Keep the confirmed selection in this window only. Closing the window cancels it.
-                WaitForExit();
+                WaitForExit(deleteOld);
             }
             catch (IOException ex) when (immediate && !committed &&
                 ((ex.HResult & 0xffff) == 32 || (ex.HResult & 0xffff) == 33))
             {
                 window.IsEnabled = true;
-                if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true) == InstallChoice.AfterExit)
-                    WaitForExit();
+                if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true, deleteOld: deleteOld) == InstallChoice.AfterExit)
+                    WaitForExit(deleteOld);
             }
             catch (Exception ex)
             {
@@ -640,6 +656,7 @@ namespace Pack
             }
             finally {
                 applying = false;
+                if (!waiting) { deleteAfterExit = false; deleteOldVersions.IsChecked = false; }
                 window.IsEnabled = true;
                 if (closeAfterSuccess) window.Close();
                 else {
@@ -662,6 +679,10 @@ namespace Pack
         void Update()
         {
             var active = selected.Values;
+            bool replacing = active.Any(j => HasUpdate(j.item));
+            deleteOldVersions.Visibility = Show(replacing);
+            deleteOldVersions.IsEnabled = replacing && !checking && !waiting && !applying;
+            if (!replacing) deleteOldVersions.IsChecked = false;
             var total = active.Sum(j => j.item.size);
             var done = active.Sum(j => j.received);
             var broken = active.FirstOrDefault(j => j.error != null);

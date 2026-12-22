@@ -1,4 +1,4 @@
-"""Exercise 1.1.0 migration and narrowly scoped backups of replaced components."""
+"""Exercise legacy migration and an installer-only upgrade from the same package set."""
 import hashlib
 import json
 import shutil
@@ -9,13 +9,14 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from mirror import ROOT, mirror
+from mirror import ROOT, check_requests, mirror
 
 CHAT = "enchantressii.battlechatfocus"
 MANEUVERS = "enchantressii.maneuvers"
 PREVIEW = "enchantressii.local_camouflage"
 RETIRED = {MANEUVERS, PREVIEW, CHAT}
 CAMERA = "enchantressii.update.camera"
+BASELINE = "v1.1.0"
 UPDATED = {"EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
@@ -33,27 +34,42 @@ def inventory(folder):
     return {f.name: digest(f) for f in folder.iterdir()}
 
 
+def increment(version):
+    prefix, number = version.rsplit(".", 1)
+    return f"{prefix}.{int(number) + 1}"
+
+
 def exercise(work, tag, direct=False, custom=False, mods_only=False):
     prior = json.loads(subprocess.check_output(
         ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    check(prior["tag"] == tag and current["tag"] == "v1.1.0", "Unexpected release tag")
+    check(prior["tag"] == tag and current["tag"] == increment(BASELINE), "Unexpected release tag")
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
     latest = {i["id"]: i for i in current["items"]}
-    check(set(old) - set(latest) == RETIRED and set(latest) - set(old) == {CAMERA}, "Unexpected package IDs")
-    check(set(current["newIds"]) == set(latest) - set(old), "News must contain only newly introduced IDs")
+    legacy = tag != BASELINE
+    retired = RETIRED if legacy else set()
+    check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
+          "Unexpected package IDs")
+    check(current["newIds"] == [], "An installer-only release must not reannounce existing packages")
+    check(all(item.get("packageTag") == BASELINE for item in latest.values()),
+          "Every unchanged v1.1.1 package must still be downloaded from v1.1.0")
+    if not legacy:
+        check(prior["newIds"] == [CAMERA], "Unexpected news in the previous release")
     check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
           and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
     check(latest[CAMERA]["group"] == "3D-объекты" and not latest[CAMERA]["camo"], "Camera must be a separate object")
     changed = {uid for uid in old.keys() & latest.keys() if latest[uid]["sha256"] != old[uid]["sha256"]}
     changed_keys = {latest[uid]["key"] for uid in changed}
     styles = {i["key"] for i in latest.values() if i["camo"]}
-    check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics and Settings to change")
+    if legacy:
+        check(changed_keys == styles | set(UPDATED), "Expected all 23 styles, Statistics and Settings to change")
+    else:
+        check(not changed, "An installer-only release changed package hashes")
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
           "Unexpected Statistics or Settings version")
     for uid, item in latest.items():
-        if uid == CAMERA:
+        if legacy and uid == CAMERA:
             continue
         if uid in changed:
             check(tuple(map(int, item["version"].split("."))) > tuple(map(int, old[uid]["version"].split("."))),
@@ -62,15 +78,18 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
             check(all(item[k] == old[uid][k] for k in ("key", "version", "size", "file")), "Package changed: " + uid)
     # Check all catalog versions above, then exercise a small selection of real packages.
     sample = SAMPLE - styles if mods_only else SAMPLE
-    selected = [i for i in prior["items"] if i["key"] in sample or i["id"] in RETIRED]
-    check(len(selected) == len(sample) + len(RETIRED), "Missing sample package")
-    retained = [latest[i["id"]] for i in selected if i["id"] not in RETIRED]
+    if not legacy:
+        sample = sample | {latest[CAMERA]["key"]}
+    selected = [i for i in prior["items"] if i["key"] in sample or i["id"] in retired]
+    check(len(selected) == len(sample) + len(retired), "Missing sample package")
+    retained = [latest[i["id"]] for i in selected if i["id"] not in retired]
     changed.intersection_update(i["id"] for i in retained)
     expected = {i["file"]: i["sha256"] for i in retained}
     downloads = {latest[uid]["file"] for uid in changed}
-    chat = old[CHAT]["file"]
-    preview = old[PREVIEW]["file"]
-    maneuvers = old[MANEUVERS]["file"]
+    if legacy:
+        chat = old[CHAT]["file"]
+        preview = old[PREVIEW]["file"]
+        maneuvers = old[MANEUVERS]["file"]
     renamed = "local-style-preview.wotmod"
     release = ROOT / "out" / current["tag"]
     exe = work / "Patch.exe"
@@ -125,6 +144,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
 
         with mirror(release, catalog, fault=serve) as (origin, hits):
             subprocess.run([str(exe), origin, str(count)], cwd=work, check=True, timeout=60)
+        check_requests(hits, catalog, allowed, catalog_requests=int(expect_request))
         paths = sorted(p.removeprefix("/assets/") for p in hits if p.startswith("/assets/"))
         check(paths == (sorted(["catalog.json", *allowed]) if expect_request else []) and
               len(hits) == (3 + 2 * len(allowed) if expect_request else 0),
@@ -138,7 +158,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
                        encoding="utf-8")
     history = home / "discovery.json"
     seen = {i["id"]: None for i in prior["items"]}
-    seen[selected[0]["id"]] = "2026-12-21T18:00:00.0000000Z"
+    seen[selected[0]["id"] if legacy else CAMERA] = "2026-12-21T18:00:00.0000000Z"
     history.write_text(json.dumps(seen), encoding="utf-8")
     timestamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
     def check_profile(game):
@@ -158,18 +178,19 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
         run(current, len(changed), downloads)
         check_profile(prior["game"])
         active = dict(expected)
-        active[maneuvers] = originals[maneuvers]
-        if custom or mods_only:
-            active[preview] = originals[preview]
-        if custom:
-            active[renamed] = originals[renamed]
-            active[chat] = originals[chat]
+        if legacy:
+            active[maneuvers] = originals[maneuvers]
+            if custom or mods_only:
+                active[preview] = originals[preview]
+            if custom:
+                active[renamed] = originals[renamed]
+                active[chat] = originals[chat]
         check(inventory(target) == active, "Unexpected files after in-place upgrade")
         for name in set(timestamps) & set(active):
             check((target / name).stat().st_mtime_ns == timestamps[name], "Reinstalled " + name)
         backups = client / "EnchantressII_Backups"
         archived = {old[uid]["file"] for uid in changed}
-        if not custom:
+        if legacy and not custom:
             archived.add(chat)
             if not mods_only:
                 archived.add(preview)
@@ -180,9 +201,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
         check(inventory(target) == active, "Repeated check changed the upgraded client")
         print(f"OK  {tag} in-place upgrade, verified backups, custom={custom}, mods_only={mods_only}")
 
-    # A direct patch also starts with the withdrawn IDs in the old profile and cache.
+    # Direct migration from a legacy release starts with withdrawn IDs in the profile and cache.
     before_patch = inventory(target)
-    updated = dict(current, game="2.4.2.3", tag="v1.1.1")
+    updated = dict(current, game=increment(current["game"]), tag=increment(current["tag"]))
     set_client(updated["game"])
     run(updated, len(retained), downloads if direct else ())
     new = target.parent / updated["game"]
@@ -195,7 +216,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     # An existing folder emptied by the user is different from a missing version directory.
     for row in retained:
         (new / row["file"]).unlink()
-    updated = dict(current, game="2.4.2.4", tag="v1.1.2")
+    updated = dict(current, game=increment(updated["game"]), tag=increment(updated["tag"]))
     set_client(updated["game"])
     run(updated, 0, expect_request=False)
     check(not json.loads(profile.read_bytes())["versions"] and not (target.parent / updated["game"]).exists(),
@@ -204,7 +225,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
 
 
 if __name__ == "__main__":
-    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2"):
+    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE):
         for direct in (False, True):
             with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
                 exercise(Path(directory), source, direct=direct)

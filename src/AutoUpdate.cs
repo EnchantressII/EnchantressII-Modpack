@@ -124,7 +124,7 @@ namespace Pack
             using (Lock())
             {
                 bool first = !File.Exists(profile);
-                if (!sandbox) UpdateTask.Install(folder, catalog.tag);
+                if (!sandbox) UpdateTask.Install(folder, catalog.InstallerTag);
                 try { Save(p); }
                 catch
                 {

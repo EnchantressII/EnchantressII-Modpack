@@ -47,6 +47,11 @@ namespace Pack
                 string here = AppDomain.CurrentDomain.BaseDirectory;
                 Check(File.Exists(Path.Combine(here, "isolated-test")), "Run tests/discovery.py in a disposable directory");
                 var original = Catalog.BuiltIn();
+                if (args.SequenceEqual(new[] { "--installer-tag" }))
+                {
+                    Console.WriteLine(original.InstallerTag);
+                    return 0;
+                }
                 var latest = Path.Combine(here, original.tag, "catalog.json");
                 var next = Path.Combine(here, "next.json");
                 var mods = Path.Combine(here, "sandbox", "Client", "mods", original.game);
@@ -201,6 +206,7 @@ namespace Pack
                 Tab("Updates");
                 var button = Get<Button>("UpdateInstaller");
                 Check(Get<Border>("InstallerBanner").Visibility == Visibility.Visible &&
+                      Get<TextBlock>("InstallerVersion").Text.StartsWith(original.InstallerTag.Substring(1) + " ") &&
                       Get<TextBlock>("InstallerLatest").Text == future.tag.Substring(1) &&
                       Get<TextBlock>("UpdateCount").Text == "1" && button.IsEnabled &&
                       Get<Border>("EmptyPanel").Visibility == Visibility.Collapsed,
@@ -208,7 +214,7 @@ namespace Pack
                 Check(!Directory.EnumerateFiles(here, "EnchantressII*.exe", SearchOption.AllDirectories).Any(),
                       "Program downloaded without consent");
                 if (!restart) Save("installer-update");
-                Console.WriteLine("OK  Background installer notice " + original.tag + " -> " + future.tag);
+                Console.WriteLine("OK  Background installer notice " + original.InstallerTag + " -> " + future.tag);
                 News(addon, camo, obj);
                 CheckPages(camo);
                 if (!restart)

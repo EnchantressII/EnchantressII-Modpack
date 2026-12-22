@@ -35,6 +35,19 @@ namespace Pack
 
         static void CatalogChecks(Catalog catalog)
         {
+            Catalog ReadSource(string source)
+            {
+                var json = "{\"schema\":1,\"tag\":\"v1.1.1\",\"game\":\"2.4.2.2\",\"items\":[{\"id\":\"fixture\"" +
+                    (source == null ? "" : ",\"packageTag\":\"" + source + "\"") + "}]}";
+                using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))) return Catalog.Read(stream);
+            }
+            Check(ReadSource(null).items[0].PackageRelease == "v1.1.1", "Legacy package URL broken");
+            var inherited = ReadSource("v1.1.0").items[0];
+            Check(inherited.PackageRelease == "v1.1.0" && inherited.Release == "v1.1.1", "Preview/package tags mixed");
+            Check(ReadSource("v1.1.1").items[0].PackageRelease == "v1.1.1", "New package URL broken");
+            foreach (var bad in new[]{"", "../v1.1.0", "v1.1.0/other", "https://example.org", "v1.1.2",
+                                      "v1.01.0", "v2147483648.0.0", "v1.1", "v1.1.0?x", "v1.1.0#x"})
+                Reject<InvalidDataException>(() => ReadSource(bad), "Invalid package source " + bad);
             var remote = Catalog.BuiltIn();
             var nextGame = new Version(catalog.game);
             remote.game = new Version(nextGame.Major, nextGame.Minor, nextGame.Build, nextGame.Revision + 1).ToString();

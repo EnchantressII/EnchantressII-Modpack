@@ -214,22 +214,26 @@ namespace Pack
                     Names.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), item.sha256);
         }
 
-        public static string Apply(string target, Dictionary<Item, string> selected) =>
-            WithLock(target, selected, false);
+        public static string Apply(string target, Dictionary<Item, string> selected) => Apply(target, selected, false);
+
+        public static string Apply(string target, Dictionary<Item, string> selected, bool deleteOldVersions) =>
+            WithLock(target, selected, false, deleteOldVersions);
 
         // Only a one-time choice in the interactive installer can request a live installation.
         // Never persist this option in a profile or pass it to the background worker.
-        public static string ApplyNow(string target, Dictionary<Item, string> selected) =>
-            WithLock(target, selected, true);
+        public static string ApplyNow(string target, Dictionary<Item, string> selected) => ApplyNow(target, selected, false);
 
-        static string WithLock(string target, Dictionary<Item, string> selected, bool immediate)
+        public static string ApplyNow(string target, Dictionary<Item, string> selected, bool deleteOldVersions) =>
+            WithLock(target, selected, true, deleteOldVersions);
+
+        static string WithLock(string target, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions)
         {
             if (selected.Count == 0) return "";
             using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
             {
                 try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
                 catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
-                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate); }
+                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions); }
                 finally { mutex.ReleaseMutex(); }
             }
         }
@@ -248,7 +252,44 @@ namespace Pack
             Matches(entry.Path, new Item { size = 52359,
                 sha256 = "0a00c17bb72c6e1fe82fd076c20b5c4d678340f24cf008278f051ecd71a63bdc" });
 
-        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate)
+        static byte[] Digest(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            using (var hash = SHA256.Create()) return hash.ComputeHash(stream);
+        }
+
+        // The installation has committed. Only discard the exact copies moved in this run.
+        // If a file changed or is in use, keep it. Never roll back after a deletion.
+        static void DiscardOldCopies(string backup, Dictionary<string, byte[]> copies)
+        {
+            foreach (var copy in copies)
+            {
+                try
+                {
+                    PlainPath(copy.Key);
+                    if (!Digest(copy.Key).SequenceEqual(copy.Value)) continue;
+                    File.Delete(copy.Key);
+                    // Non-recursive. Stop at our own transaction folder or any nonempty directory.
+                    var parent = Path.GetDirectoryName(copy.Key);
+                    while (parent.StartsWith(backup + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        PlainPath(parent);
+                        if (Directory.EnumerateFileSystemEntries(parent).Any()) break;
+                        Directory.Delete(parent);
+                        parent = Path.GetDirectoryName(parent);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException) { }
+            }
+            try
+            {
+                PlainPath(backup);
+                if (!Directory.EnumerateFileSystemEntries(backup).Any()) Directory.Delete(backup);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException) { }
+        }
+
+        static string ApplyExclusive(DirectoryInfo folder, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions)
         {
             Require(Names.Equals(folder.Parent?.Name, "mods"), "Некорректная папка модов.");
             string root = folder.Parent.Parent.FullName;
@@ -259,6 +300,7 @@ namespace Pack
                 Require(!installed.Any(p => Names.Equals(p.Id, "enchantressii.camouflage.sealglow")),
                     "Архивный SealGlow конфликтует с «Жнецом» и «Воздаянием». Перенесите SealGlow за пределы папки mods.");
             var remove = new List<Package>();
+            var obsolete = new HashSet<Package>();
             var install = new List<Item>();
             var names = new HashSet<string>(Names);
             var ids = new HashSet<string>(Names);
@@ -275,6 +317,7 @@ namespace Pack
                     Require(Version.TryParse(p.Version, out var previous),
                             "Не удалось определить версию " + p.Path);
                     Require(previous <= next, "Уже установлена более новая версия " + p.Path);
+                    if (deleteOldVersions && previous < next) obsolete.Add(p);
                 }
                 var dest = Path.Combine(target, item.file);
                 Require(!Directory.Exists(dest) && (!File.Exists(dest) || old.Any(p => Names.Equals(dest, p.Path))),
@@ -311,6 +354,7 @@ namespace Pack
             Directory.CreateDirectory(incoming);
             PlainPath(incoming);
             var created = new List<string>();
+            var discard = new Dictionary<string, byte[]>(Names);
             var undo = new Stack<Action>();
             try
             {
@@ -344,6 +388,7 @@ namespace Pack
                     var saved = Path.Combine(backup, old.Path.Substring(target.Length + 1));
                     Directory.CreateDirectory(Path.GetDirectoryName(saved));
                     PlainPath(Path.GetDirectoryName(saved));
+                    if (obsolete.Contains(old)) discard.Add(saved, Digest(old.Path));
                     if (!immediate) CheckClosed(root);
                     File.Move(old.Path, saved);
                     undo.Push(() => File.Move(saved, old.Path));
@@ -356,9 +401,15 @@ namespace Pack
                     File.Move(src, dest);
                     undo.Push(() => File.Move(dest, src));
                 }
+                if (discard.Count != 0)
+                    foreach (var item in install)
+                    {
+                        var dest = Path.Combine(target, item.file);
+                        PlainPath(dest);
+                        Require(Matches(dest, item), "Не удалось проверить установленный файл " + item.file);
+                    }
                 if (!immediate) CheckClosed(root);
                 ValidateRoot(root, folder.Name);
-                return remove.Count == 0 ? "" : backup;
             }
             catch (Exception failure)
             {
@@ -384,6 +435,8 @@ namespace Pack
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+            if (discard.Count != 0) DiscardOldCopies(backup, discard);
+            return Directory.Exists(backup) ? backup : "";
         }
     }
 }

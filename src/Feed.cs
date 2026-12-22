@@ -15,10 +15,12 @@ namespace Pack
 {
     internal sealed class Item
     {
-        public string id, key, title, description, group, file, version, sha256, preview;
+        public string id, key, title, description, group, file, version, sha256, preview, packageTag;
         public bool camo;
         public long size;
         [ScriptIgnore] public string Release;
+        // The catalog and previews belong to Release. Only the package may live in an older release.
+        [ScriptIgnore] public string PackageRelease => packageTag ?? Release;
         [ScriptIgnore] public bool Discovered;
         [ScriptIgnore] public bool IsObject => group == "3D-объекты";
         public string Label => title + " " + version;
@@ -28,6 +30,13 @@ namespace Pack
     {
         public int schema;
         public string repo, tag, game;
+        // A local installer patch can use the current published package catalog until its release.
+        [ScriptIgnore] public string InstallerTag {
+            get {
+                var build = typeof(Catalog).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+                return build == null ? tag : "v" + build.InformationalVersion;
+            }
+        }
         public string[] newIds = Array.Empty<string>();
         public Item[] items;
 
@@ -54,6 +63,11 @@ namespace Pack
                     throw new InvalidDataException("Формат каталога не поддерживается.");
                 foreach (var item in result.items) {
                     if (string.IsNullOrEmpty(item?.id)) throw new InvalidDataException("Нет ID пакета.");
+                    if (item.packageTag != null &&
+                        (!Regex.IsMatch(item.packageTag, @"\Av[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}\z") ||
+                         !Version.TryParse(item.packageTag.Substring(1), out var source) ||
+                         source > releaseVersion || "v" + source.ToString(3) != item.packageTag))
+                        throw new InvalidDataException("Некорректная версия источника пакета " + item.id);
                     item.Release = result.tag;
                 }
                 // A previously downloaded catalog can still advertise withdrawn packages.
@@ -180,7 +194,7 @@ namespace Pack
                     uri.Host == "github-releases.githubusercontent.com");
                 if (!permitted || uri.UserInfo != "") throw new InvalidDataException("Неизвестный адрес загрузки.");
                 var request = (HttpWebRequest)WebRequest.Create(uri);
-                request.UserAgent = "EnchantressII-Modpack/" + catalog.tag;
+                request.UserAgent = "EnchantressII-Modpack/" + catalog.InstallerTag;
                 if (origin.IsLoopback) request.Proxy = null;
                 request.AllowAutoRedirect = false;
                 request.Timeout = 20000;
@@ -264,7 +278,7 @@ namespace Pack
                 Action<Stream> save = s => Save(s, temp, item, token, progress);
                 if (local != null) {
                     using (var stream = File.OpenRead(Path.Combine(local, item.Release, item.file))) save(stream);
-                } else Request("download/" + item.Release + "/" + item.file, token, save);
+                } else Request("download/" + item.PackageRelease + "/" + item.file, token, save);
                 token.ThrowIfCancellationRequested();
                 // The interactive installer and the background check can finish the same download.
                 try { File.Move(temp, dest); }

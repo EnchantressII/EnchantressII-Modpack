@@ -147,6 +147,9 @@ namespace Pack
                 void Answer(Window dialog, string answer, bool locked, string image = null)
                 {
                     var panel = (DockPanel)dialog.Content;
+                    var explanation = (StackPanel)((ScrollViewer)panel.Children[1]).Content;
+                    Check(explanation.Children.OfType<TextBlock>().Any(x => x.Text == InstallDialog.DeleteWarning)
+                          == (Get<CheckBox>("DeleteOldVersions").IsChecked == true), "Wrong deletion warning");
                     double width = dialog.Width - 16;
                     panel.Measure(new Size(width, dialog.MaxHeight - 42));
                     panel.Arrange(new Rect(0,0,width,panel.DesiredSize.Height));
@@ -199,6 +202,7 @@ namespace Pack
                         Check(ui.Closed, "Previous window still open");
                         ui = new MainWindow(true, uri => opened = uri);
                         w = ui.window;
+                        root = (FrameworkElement)w.Content;
                         list = Get<Grid>("List");
                         all = Get<CheckBox>("All");
                         search = Get<TextBox>("Search");
@@ -214,12 +218,23 @@ namespace Pack
                     void SelectUpdate()
                     {
                         OpenUpdates();
+                        var deletion = Get<CheckBox>("DeleteOldVersions");
+                        Check(deletion.Visibility == Visibility.Collapsed && deletion.IsChecked == false,
+                              "Delete option active without upgrades");
                         Check(list.Children.Count == 1, "Expected exactly one update");
                         var card = (Border)list.Children[0];
                         Check((string)card.Tag == item.file, "Expected TankMan update");
                         var cache = CachedPackages();
                         Click((CheckBox)((DockPanel)card.Child).Children[0]);
                         Pump();
+                        Check(deletion.Visibility == Visibility.Visible && deletion.IsEnabled && deletion.IsChecked == false,
+                              "Missing opt-in deletion on upgrade");
+                        deletion.IsChecked = true;
+                        Get<RadioButton>("Mods").IsChecked = true;
+                        search.Text = "Rancorous";
+                        Check(deletion.Visibility == Visibility.Visible && deletion.IsChecked == true, "Deletion lost across tabs");
+                        OpenUpdates();
+                        Check(deletion.IsChecked == true, "Deletion lost during same-target scan");
                         Check(apply.IsEnabled && ui.ReadyToInstall && !ui.Downloading && cache.SequenceEqual(CachedPackages()),
                               "Update selection must not download packages");
                     }
@@ -231,6 +246,7 @@ namespace Pack
                     }
                     void CheckWaiting()
                     {
+                        Check(!Get<CheckBox>("DeleteOldVersions").IsEnabled, "Deletion option available while waiting");
                         Check(!ui.Closed && w.IsEnabled && apply.IsEnabled && ui.ReadyToInstall &&
                               Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
                               Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
@@ -261,6 +277,7 @@ namespace Pack
                         gameOpen = false;
                         ui.ResumeAfterExit();
                         Pump();
+                        Check(Get<CheckBox>("DeleteOldVersions").IsChecked == false, "Deletion still active after cancellation");
                         Check(!tray.Visible && !ui.HiddenToTray && !ui.Closed && list.IsEnabled && w.IsEnabled &&
                               ui.ReadyToInstall == keepSelection && apply.IsEnabled == keepSelection &&
                               Get<TextBlock>("ApplyLabel").Text != "Отменить", "Cancellation lost state or resumed");
@@ -274,6 +291,8 @@ namespace Pack
                     Check(asked == 1 && ui.ReadyToInstall && w.IsEnabled && list.IsEnabled && !ui.HiddenToTray &&
                           ui.Tray?.Visible != true && !ui.Downloading && CachedPackages().Length == 0 && File.Exists(original),
                           "Dialog cancellation lost selection");
+                    Check(Get<CheckBox>("DeleteOldVersions").IsChecked == false, "Dismissed warning left deletion selected");
+                    Get<CheckBox>("DeleteOldVersions").IsChecked = true;
                     InstallDialog.TestDialog = dialog => {
                         asked++;
                         Answer(dialog, asked == 2 ? "Установить сейчас" : "После закрытия игры", asked == 3);
@@ -282,6 +301,7 @@ namespace Pack
                     using (var held = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
                         fallback = SubmitAndWait();
                     Check(asked == 3, "Missing fallback choice after locked file");
+                    Check(Get<CheckBox>("DeleteOldVersions").IsChecked == true, "Lost opt-in after file lock");
                     InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false);
                     Restore(fallback);
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -330,7 +350,19 @@ namespace Pack
 
                     Reopen();
                     SelectUpdate();
+                    bool discard = args.Contains("--delete-old");
+                    Get<CheckBox>("DeleteOldVersions").IsChecked = discard;
+                    Directory.CreateDirectory(folder);
+                    Save("delete-old-versions", 960, 560);
+                    var option = Get<CheckBox>("DeleteOldVersions");
+                    var square = (Border)option.Template.FindName("Box", option);
+                    Check(option.ActualWidth + option.Margin.Left + option.Margin.Right >= option.DesiredSize.Width - 1 &&
+                          option.TranslatePoint(new Point(option.ActualWidth, 0), root).X <
+                          Get<Button>("Reset").TranslatePoint(new Point(), root).X, "Clipped delete checkbox");
+                    Check(option.Foreground.ToString() == "#FFFF7884" && square.BorderBrush.ToString() == "#FFFF6C79" &&
+                          square.Background.ToString() == (discard ? "#FFFF6C79" : "#FF25151D"), "Wrong checkbox color");
                     var timed = SubmitAndWait();
+                    Check(option.IsChecked == discard, "Lost backup policy while waiting");
                     bool windowClosed = false;
                     w.Closed += (s, e) => windowClosed = true;
                     gameOpen = false;

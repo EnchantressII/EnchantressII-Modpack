@@ -127,6 +127,23 @@
               <MultiTrigger.Conditions><Condition Property="Tag" Value="News"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
               <Setter TargetName="Box" Property="BorderBrush" Value="#FFBE78"/>
             </MultiTrigger>
+            <Trigger Property="Tag" Value="DeleteOld">
+              <Setter TargetName="Box" Property="BorderBrush" Value="#FF6C79"/>
+              <Setter TargetName="Box" Property="Background" Value="#25151D"/>
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="DeleteOld"/><Condition Property="IsChecked" Value="True"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="Background" Value="#FF6C79"/>
+              <Setter TargetName="Tick" Property="Stroke" Value="#330912"/>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="DeleteOld"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="BorderBrush" Value="#FFC2C7"/>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="DeleteOld"/><Condition Property="IsKeyboardFocused" Value="True"/></MultiTrigger.Conditions>
+              <Setter TargetName="Box" Property="BorderBrush" Value="White"/>
+            </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -322,7 +339,7 @@
       <Grid>
         <Border x:Name="Progress" Height="3" VerticalAlignment="Top" Background="{StaticResource Mint}"/>
         <Grid Margin="24,15,24,16">
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
             <StackPanel Orientation="Horizontal">
               <Path x:Name="BoxIcon" Style="{StaticResource LineIcon}" Stroke="{StaticResource Mint}" Data="M1,6 L11,1 21,6 21,17 11,22 1,17 Z M1,6 L11,11 21,6 M11,11 V22 M6,3.5 L16,8.5"/>
@@ -331,8 +348,12 @@
             </StackPanel>
             <TextBlock Name="Status" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Sub}" FontSize="13"/>
           </StackPanel>
-          <Button x:Name="Reset" Grid.Column="1" Content="Сбросить" Background="Transparent" BorderBrush="Transparent" Foreground="#B4B5CB" Margin="0,0,9,0"/>
-          <Button x:Name="Apply" Grid.Column="2" MinWidth="170" FontSize="15" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
+          <CheckBox x:Name="DeleteOldVersions" Grid.Column="1" Content="Удалить старые версии" Tag="DeleteOld"
+                    Foreground="#FF7884" VerticalAlignment="Center" Padding="9,0,0,0" Margin="0,0,14,0"
+                    Visibility="Collapsed" IsChecked="False"
+                    ToolTip="После проверки обновления удалить заменённые версии без возможности отката. Ранее созданные копии останутся."/>
+          <Button x:Name="Reset" Grid.Column="2" Content="Сбросить" Background="Transparent" BorderBrush="Transparent" Foreground="#B4B5CB" Margin="0,0,9,0"/>
+          <Button x:Name="Apply" Grid.Column="3" MinWidth="170" FontSize="15" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
             <StackPanel Orientation="Horizontal">
               <Path x:Name="ApplyIcon" Style="{StaticResource LineIcon}" Width="17" Height="17" Data="M11,1 V14 M5.5,9 L11,14.5 16.5,9 M2,14 V20 H20 V14"/>
               <TextBlock x:Name="ApplyLabel" Text="Установить" VerticalAlignment="Center"/>

@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from mirror import ROOT, mirror
+from mirror import ROOT, check_requests, mirror
 
 
 def check(condition, message):
@@ -18,13 +18,14 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def check_ui_update(catalog, release):
+def check_ui_update(catalog, release, delete_old=False):
     item = next(i for i in catalog["items"] if i["key"] == "TankMan")
     with tempfile.TemporaryDirectory(prefix="eii-ui-") as directory:
         work = Path(directory)
         (work / "isolated-test").touch()
         exe = work / "Snapshot.exe"
         shutil.copyfile(ROOT / "out" / exe.name, exe)
+        # Demo mode always reads the complete staging directory for the catalog.
         assets = work / catalog["tag"]
         assets.mkdir()
         requested = {"EnchantressII_" + name for name in ("Rancorous", "PenetrationMarker", "Reticle")}
@@ -50,13 +51,18 @@ def check_ui_update(catalog, release):
             with zipfile.ZipFile(target / prior, "w") as fixture:
                 fixture.writestr("meta.xml", f'<root><id>{item["id"]}</id><version>3.0.7</version></root>')
         old_hash = hashlib.sha256((target / prior).read_bytes()).hexdigest()
-        subprocess.run([str(exe), "--update-test"], cwd=work, timeout=60, check=True)
+        flags = ["--delete-old"] if delete_old else []
+        subprocess.run([str(exe), "--update-test", *flags], cwd=work, timeout=60, check=True)
         check((client / "version.xml").read_bytes() == version_xml and set(target.parent.iterdir()) == {target},
               "Unexpected client state after the version changed during tray wait")
-        backup, = (client / "EnchantressII_Backups").rglob("*.wotmod")
-        check(backup.name == prior and hashlib.sha256(backup.read_bytes()).hexdigest() == old_hash
-              and not (target / prior).exists(),
-              "Incorrect UI update backup")
+        backups = list((client / "EnchantressII_Backups").rglob("*.wotmod"))
+        check(not (target / prior).exists(), "Old version still active")
+        if delete_old:
+            check(not backups, "Tray ignored delete option")
+        else:
+            backup, = backups
+            check(backup.name == prior and hashlib.sha256(backup.read_bytes()).hexdigest() == old_hash,
+                  "Incorrect UI update backup")
         check(hashlib.sha256((target / item["file"]).read_bytes()).hexdigest() == item["sha256"],
               "Incorrect UI update package")
         check(len(added) == 3 and {p.name for p in target.iterdir()} == {item["file"], *(r["file"] for r in added)},
@@ -67,7 +73,7 @@ def check_ui_update(catalog, release):
             check(hashlib.sha256((target / row["file"]).read_bytes()).hexdigest() == row["sha256"],
                   "Downloaded mod failed verification " + row["file"])
         print("OK  Selected packages installed from local mirror with matching hashes, no extra packages")
-        print("OK  TankMan upgraded once after timed tray wait, file and backup verified")
+        print("OK  Timed tray update verified, delete old versions =", delete_old)
 
 
 def check_native_tray(catalog, release):
@@ -94,11 +100,13 @@ def check_native_tray(catalog, release):
 
 
 def verify(full):
+    subprocess.run([str(ROOT / "out" / "OldVersions.exe")], check=True, timeout=30)
     catalog = json.loads((ROOT / "catalog/catalog.json").read_text(encoding="utf-8"))
     release = ROOT / "out" / catalog["tag"]
     check(json.loads((release / "catalog.json").read_text(encoding="utf-8")) == catalog,
           "Release catalog differs from catalog/catalog.json")
     check_ui_update(catalog, release)
+    check_ui_update(catalog, release, delete_old=True)
     check_native_tray(catalog, release)
     items = catalog["items"]
     check(all(i["bundled"] is False for i in items), "Expected a download-only catalog")
@@ -127,17 +135,10 @@ def verify(full):
                 cmd.append("--full")
             subprocess.run(cmd, check=True, cwd=directory)
 
-        prefix = "/" + catalog["repo"] + "/releases/"
-        versioned = prefix + "download/" + catalog["tag"] + "/"
         check(damaged, "No corruption injected")
-        for route in [prefix + "latest/download/catalog.json", versioned + "catalog.json", "/assets/catalog.json"]:
-            check(hits.count(route) == 2, f"Missing catalog redirects for {route}")
-        for item in items:
-            expected = int(item in selected)
-            if item == update:
-                expected += 3  # Corrupt response, retry and recovery after local cache damage.
-            for route in [versioned + item["file"], "/assets/" + item["file"]]:
-                check(hits.count(route) == expected, f"Unexpected downloads for {route}")
+        # The sample is also fetched for corruption, retry and local cache repair.
+        downloads = [item["file"] for item in selected] + [update["file"]] * 3
+        check_requests(hits, catalog, downloads, catalog_requests=2)
 
         target = Path(directory) / "client" / "mods" / catalog["game"]
         names = {i["file"] for i in selected} | {"foreign.wotmod"}

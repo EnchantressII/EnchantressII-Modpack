@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from mirror import ROOT, mirror
+from mirror import ROOT, check_requests, mirror
 
 
 CASES = ("Before", "Cancel", "Disconnect", "Unavailable", "Empty", "Short", "Long",
@@ -35,6 +35,12 @@ def exercise(work):
     folder = work / "fixtures"
     folder.mkdir()
     rows = {case: fixture(folder, case) for case in CASES}
+    # Mix pinned earlier releases and old-schema rows with no packageTag.
+    # Failures, retries, concurrent requests and cancellation cover both routes.
+    for case in ("Cancel", "Disconnect", "Short", "Concurrent"):
+        rows[case]["packageTag"] = "v0.2.0"
+    rows["Corrupt"]["packageTag"] = "v0.1.2"
+    rows["Long"]["packageTag"] = None
     catalog = dict(schema=1, repo="fixture/transfers", tag="v1.0.0", game="1.0.0.0",
                    items=list(rows.values()))
     (folder / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
@@ -82,6 +88,7 @@ def exercise(work):
     received = Counter(p.removeprefix("/assets/") for p in hits if p.startswith("/assets/"))
     if received != expected:
         raise RuntimeError(f"Unexpected transfer counts: {received}")
+    check_requests(hits, catalog, {name: count for name, count in expected.items() if name != "catalog.json"})
     cache = work / "cache"
     if {p.name for p in cache.iterdir()} != {r["sha256"] + ".pkg" for r in rows.values()}:
         raise RuntimeError("Unexpected temporary files or missing packages")

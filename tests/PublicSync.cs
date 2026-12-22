@@ -139,6 +139,7 @@ namespace Pack
                     throw new InvalidDataException("Expected a distinct download for every package");
                 foreach (var item in remote)
                     if (!expected.TryGetValue(item.id, out var local) || item.Release != catalog.tag ||
+                        item.PackageRelease != local.PackageRelease ||
                         item.file != local.file || item.version != local.version ||
                         item.sha256 != local.sha256 || item.size != local.size)
                         throw new InvalidDataException("Catalog mismatch for " + item.id);

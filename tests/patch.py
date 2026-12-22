@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from mirror import ROOT, mirror
+from mirror import ROOT, check_requests, mirror
 
 RANCOROUS = "EnchantressII_Rancorous"
 TANK = "TankMan"
@@ -38,7 +38,7 @@ def bump(version):
     return f"{prefix}.{int(suffix) + 1}"
 
 
-def new_package(row, version=None):
+def new_package(row, tag, version=None):
     """Make a tiny, non-executable update in memory. No real mod or release file is modified."""
     version = version or bump(row["version"])
     key = row["key"]
@@ -48,7 +48,7 @@ def new_package(row, version=None):
         archive.writestr("meta.xml", f'<root><id>{row["id"]}</id><version>{version}</version></root>')
         archive.writestr(f"res/{key}.txt", "test")
     content = data.getvalue()
-    row.update(version=version, file=f'{prefix}{key}_{version}.wotmod',
+    row.update(version=version, packageTag=tag, file=f'{prefix}{key}_{version}.wotmod',
                size=len(content), sha256=hashlib.sha256(content).hexdigest())
     return content
 
@@ -108,6 +108,7 @@ def exercise(work):
 
         with mirror(release, remote, fault=serve) as (origin, hits):
             subprocess.run([str(exe), origin, str(operation)], cwd=work, check=True, timeout=30)
+        check_requests(hits, remote, allowed.keys(), catalog_requests=int(expect_catalog))
         downloads = sorted(h.removeprefix("/assets/") for h in hits
                            if h.startswith("/assets/") and h != "/assets/catalog.json")
         check(downloads == sorted(allowed), f"Unexpected downloads for {operation}: {hits}")
@@ -125,7 +126,7 @@ def exercise(work):
     ):
         check(key not in items, "Withdrawn mod in the current release: " + key)
         row = dict(id=uid, key=key, title=title, description=title, group="Ангар", camo=False, preview="")
-        body = new_package(row, version)
+        body = new_package(row, catalog["tag"], version)
         (old / row["file"]).write_bytes(body)
         withdrawn.append(row)
     local = inventory(old)
@@ -166,8 +167,8 @@ def exercise(work):
     aurora = dict(id="enchantressii.camouflage.aurora", key=AURORA, title="Северное сияние",
                   description="По корпусу движутся зелёные и синие волны света.", group="Камуфляжи",
                   camo=True, preview="previews/Aurora.png", bundled=False)
-    clock_data = new_package(clock, "1.0.0")
-    aurora_data = new_package(aurora, "1.0.0")
+    clock_data = new_package(clock, patch["tag"], "1.0.0")
+    aurora_data = new_package(aurora, patch["tag"], "1.0.0")
     patch["items"].extend([clock, aurora])
 
     # A running game must defer patch migration before scanning away a selection or fetching metadata.
@@ -186,6 +187,13 @@ def exercise(work):
         run("reject", rejected)
         check(not inventory(current) and inventory(old) == originals, "Partial patch applied")
     print("OK  Incompatible and incomplete releases rejected without partial installation")
+
+    for bad_tag in (bump(patch["tag"]), "v01.1.0", ""):
+        invalid = copy.deepcopy(patch)
+        next(row for row in invalid["items"] if row["key"] == RANCOROUS)["packageTag"] = bad_tag
+        run("reject", invalid)
+        check(not inventory(current) and inventory(old) == originals, "Invalid source changed client files")
+    print("OK  Future, noncanonical and empty package tags rejected before any package request")
 
     current.mkdir(exist_ok=True)
     shutil.copyfile(old / "foreign.wotmod", current / "foreign.wotmod")
@@ -213,9 +221,9 @@ def exercise(work):
     update = copy.deepcopy(patch)
     update["tag"] = bump(patch["tag"])
     rows = {r["key"]: r for r in update["items"]}
-    rancorous = new_package(rows[RANCOROUS])
-    clock_update = new_package(rows[CLOCK])
-    new_package(rows[MARKER])  # Installed but not opted in. It must not be downloaded.
+    rancorous = new_package(rows[RANCOROUS], update["tag"])
+    clock_update = new_package(rows[CLOCK], update["tag"])
+    new_package(rows[MARKER], update["tag"])  # Installed but not opted in. It must not be downloaded.
     # An omitted ID in one release must not erase the selection or block other same-client updates.
     partial = dict(update, items=[r for r in update["items"] if r["key"] != AURORA])
     run(2, partial, {rows[RANCOROUS]["file"]: rancorous, rows[CLOCK]["file"]: clock_update})
@@ -228,7 +236,7 @@ def exercise(work):
     expected[rows[CLOCK]["file"]] = rows[CLOCK]["sha256"]
     check(inventory(current) == expected, "Partial catalog lost an installed item or changed an untracked mod")
     update["tag"] = bump(update["tag"])
-    aurora_update = new_package(rows[AURORA])
+    aurora_update = new_package(rows[AURORA], update["tag"])
     run(1, update, {rows[AURORA]["file"]: aurora_update})
     expected.pop(aurora["file"])
     expected[rows[AURORA]["file"]] = rows[AURORA]["sha256"]
@@ -305,13 +313,13 @@ def exercise(work):
     backups = client / "EnchantressII_Backups"
     prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
     pending["tag"] = bump(pending["tag"])
-    data = new_package(change)
+    data = new_package(change, pending["tag"])
     run(0, pending, {change["file"]: data}, before_download=profile.unlink)
     check(not profile.exists() and inventory(current) == expected, "Worker ignored opt-out during download")
     profile.write_bytes(saved)
 
     pending["tag"] = bump(pending["tag"])
-    data = new_package(change)
+    data = new_package(change, pending["tag"])
     newer = bump(next_game)
     run("client-changed", pending, {change["file"]: data}, before_download=lambda: set_game(newer))
     check(profile.read_bytes() == saved and inventory(current) == expected and
@@ -333,7 +341,7 @@ def exercise(work):
     saved = profile.read_bytes()
     prior_backups = {p.relative_to(backups) for p in backups.rglob("*")}
     pending["tag"] = bump(pending["tag"])
-    data = new_package(change)
+    data = new_package(change, pending["tag"])
     run("opened-during-download", pending, {change["file"]: data}, before_download=running.touch)
     cached = work / "sandbox" / "cache" / (change["sha256"] + ".pkg")
     check(cached.read_bytes() == data, "Completed download missing from verified cache")
@@ -357,7 +365,7 @@ def exercise(work):
     # Removing a package in the game folder while its replacement is in transit is an opt-out.
     installed_rancorous = change["file"]
     pending["tag"] = bump(pending["tag"])
-    data = new_package(change)
+    data = new_package(change, pending["tag"])
     run(0, pending, {change["file"]: data}, before_download=(current / installed_rancorous).unlink)
     expected.pop(installed_rancorous)
     check(inventory(current) == expected, "A manually removed package was reinstalled during transfer")
@@ -369,7 +377,7 @@ def exercise(work):
 
     run("disable", pending, expect_catalog=False)
     pending["tag"] = bump(pending["tag"])
-    new_package(next(row for row in pending["items"] if row["key"] == CLOCK))
+    new_package(next(row for row in pending["items"] if row["key"] == CLOCK), pending["tag"])
     run(0, pending, expect_catalog=False)
     check(inventory(current) == expected and inventory(old) == originals, "Client files unexpectedly changed")
     check(config.read_bytes() == b'{"keep":true}', "User settings changed")

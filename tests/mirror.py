@@ -1,15 +1,36 @@
 """A temporary loopback mirror. Only the supplied release files can be served."""
+from collections import Counter
 import hashlib
 import http.server
 import json
 import shutil
 import threading
-import urllib.parse
+import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_requests(hits, catalog, packages, catalog_requests=1):
+    """Check all redirect hops, including failed attempts at undeclared tags."""
+    prefix = f"/{catalog['repo']}/releases/"
+    expected = Counter()
+    if catalog_requests:
+        for path in ("latest/download/catalog.json", f"download/{catalog['tag']}/catalog.json"):
+            expected[prefix + path] = catalog_requests
+        expected["/assets/catalog.json"] = catalog_requests
+    by_name = {item["file"]: item for item in catalog["items"]}
+    for name, count in Counter(packages).items():
+        tag = by_name[name].get("packageTag") if name.endswith(".wotmod") else None
+        if tag is None:
+            tag = catalog["tag"]
+        expected[f"{prefix}download/{tag}/{name}"] = count
+        expected["/assets/" + name] = count
+    actual = Counter(hits)
+    if actual != expected:
+        raise RuntimeError(f"Incorrect mirror routes: missing {expected - actual}, unexpected {actual - expected}")
 
 
 @contextmanager
@@ -20,7 +41,16 @@ def mirror(directory, catalog, fault=None, nonce=''):
     mount = '/' + nonce if nonce else ''
     prefix = mount + '/' + catalog['repo'] + '/releases/'
     asset_path = mount + '/assets/'
-    versioned = prefix + 'download/' + catalog['tag'] + '/'
+    manifest = prefix + 'download/' + catalog['tag'] + '/catalog.json'
+    routes = {manifest: 'catalog.json'}
+    # Local staging is complete, while a GitHub release can contain only the
+    # changed files. Never accept a second tag for the same package.
+    for row in catalog['items']:
+        name = row['file']
+        tag = catalog['tag']
+        if name.endswith('.wotmod') and row.get('packageTag') is not None:
+            tag = row['packageTag']
+        routes[prefix + 'download/' + tag + '/' + name] = name
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -30,12 +60,12 @@ def mirror(directory, catalog, fault=None, nonce=''):
             hits.append(self.path)
             if self.path == prefix + "latest/download/catalog.json":
                 self.send_response(302)
-                self.send_header('Location', versioned + 'catalog.json')
+                self.send_header('Location', manifest)
                 self.end_headers()
                 return
-            if self.path.startswith(versioned) and self.path[len(versioned):] in names:
+            if self.path in routes:
                 self.send_response(302)
-                self.send_header('Location', asset_path + self.path[len(versioned):])
+                self.send_header('Location', asset_path + routes[self.path])
                 self.end_headers()
                 return
             name = self.path.removeprefix(asset_path)
@@ -76,9 +106,23 @@ if __name__ == '__main__':
         for item in catalog['items']:
             digest = hashlib.sha256()
             count = 0
-            with opener.open(url + 'download/' + catalog['tag'] + '/' + item['file'], timeout=15) as response:
+            tag = item['packageTag'] if item.get('packageTag') is not None else catalog['tag']
+            with opener.open(url + 'download/' + tag + '/' + item['file'], timeout=15) as response:
                 for block in iter(lambda: response.read(1024 * 1024), b''):
                     count += len(block)
                     digest.update(block)
             assert count == item['size'] and digest.hexdigest() == item['sha256']
+        check_requests(hits, catalog, (item['file'] for item in catalog['items']))
+        # A complete local directory must not hide a missing asset on Latest.
+        for item in catalog['items']:
+            if item.get('packageTag') and item['packageTag'] != catalog['tag']:
+                wrong = url + 'download/' + catalog['tag'] + '/' + item['file']
+                try:
+                    with opener.open(wrong, timeout=10):
+                        raise AssertionError('The mirror served a package from the wrong tag')
+                except urllib.error.HTTPError as error:
+                    error.close()
+                    if error.code != 404:
+                        raise
+                break
         print('HTTP OK:', len(catalog['items']), 'files,', len(hits), 'requests including redirects')

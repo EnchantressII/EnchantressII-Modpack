@@ -85,7 +85,7 @@ namespace Pack
             }
         }
 
-        internal bool NewInstaller(string tag) => InstallerVersion(tag) > InstallerVersion(catalog.tag);
+        internal bool NewInstaller(string tag) => InstallerVersion(tag) > InstallerVersion(catalog.InstallerTag);
 
         internal string FetchInstaller(string tag, string folder, CancellationToken token)
             => FetchInstaller(tag, folder, token, out _);

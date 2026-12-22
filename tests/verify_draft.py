@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True
 from mirror import ROOT, mirror
 sys.path.insert(0, str(ROOT / 'tools'))
-from release import REPO, prepare, read, require, sha, verify
+from release import REPO, prepare, read, require, sha, verify, published_sources
 
 API = 'api.github.com'
 CDN = {'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
@@ -147,6 +147,11 @@ def run(draft_id, headers, directory, wait=0):
         time.sleep(8)
     require(inventory(draft_id, catalog, expected, headers) == done, 'Draft changed during verification')
     print(f"OK  {len(done)} private assets, {sum(r['size'] for r in plan):,} bytes", flush=True)
+    inherited = published_sources(catalog, headers)
+    for row in catalog['items']:
+        if row['file'] in inherited:
+            download(dict(name=row['file'], size=row['size'], digest='sha256:' + row['sha256']),
+                     inherited[row['file']], directory, headers)
     exercise(directory, catalog)
 
 

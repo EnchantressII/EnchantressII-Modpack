@@ -44,7 +44,7 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-baseline=subprocess.check_output(['git', 'show', 'v1.0.2:catalog/catalog.json'])
+baseline=subprocess.check_output(['git', 'show', 'v1.1.0:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:
@@ -73,7 +73,7 @@ keys=['EnchantressII_Statistics','Enchantress_Settings','__EnchantressII_Update_
 items=sorted(c['items'],key=lambda x: (x['camo'], keys.index(x['key']) if x['key'] in keys else 9, x['title'].casefold().replace('ё','е')))
 cards='\n'.join(map(tile,items))
 html="""<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wot Modpack by EnchantressII_v1.1.0 · На согласование</title>
+<title>Wot Modpack by EnchantressII_v1.1.1 · Пакеты</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0e17;color:#f3f2fb;font:16px/1.53 "Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:35px 22px 65px}
 header{display:flex;align-items:center;gap:12px;padding-bottom:24px;color:#ccc6ff}header img{width:42px}
@@ -100,21 +100,14 @@ dialog{background:#11121c;color:white;width:min(1050px,96vw);max-height:96vh;bor
 dialog section{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}dialog h2{margin:0;font-size:21px}dialog img{width:100%;height:auto;max-height:67vh;object-fit:contain;display:block;background:#090913;border-radius:7px}dialog p{margin-top:8px}
 @media(max-width:620px){main{padding:18px 13px}.hero{padding:20px}input{width:100%}.card{padding:10px;gap:10px}nav button{font-size:14px;padding:8px}header{font-size:13px}}
 </style></head>
-<body><main><header><a href="https://eu.wargaming.net/clans/wot/500185545/" target="_blank" rel="noopener noreferrer" title="GF1R3"><img src="../src/assets/brand.png?v=__ICON__" alt=""><b>Wot Modpack by <span>EnchantressII</span></b></a><mark>На согласование</mark></header>
-<div class="hero"><h1>EnchantressII<em>_v1.1.0</em></h1>
-<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.0.2</p>
+<body><main><header><a href="https://eu.wargaming.net/clans/wot/500185545/" target="_blank" rel="noopener noreferrer" title="GF1R3"><img src="../src/assets/brand.png?v=__ICON__" alt=""><b>Wot Modpack by <span>EnchantressII</span></b></a><mark>Пакеты</mark></header>
+<div class="hero"><h1>EnchantressII<em>_v1.1.1</em></h1>
+<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.1.0</p>
 <ul>
-<li>В Alt+K откройте «Статистика игроков». Настройка «Прогноз» скрывает и возвращает шанс победы в центре экрана. «Шрифт прогноза» меняет его размер на 75%, 100% или 125%. Текст в списках команд остаётся прежним.</li>
-<li>В ангаре фильтр «Свечение» показывает только имеющиеся на аккаунте камуфляжи и стили. В установщике доступны все 23. «Примерка стилей» и «Манёвры» оставлены для локальных тестов.</li>
-<li>У всех камуфляжей плоские обложки с рисунком стиля. Кнопка ▶ показывает эффект на танке.</li>
-<li>Для обычных модов при выборе загружается обложка. Пакеты скачиваются после подтверждения установки.</li>
-<li>«Настройки» выбраны по умолчанию. Исправление фокуса чата перенесено в настройки и статистику. Отдельный мод для чата исключён.</li>
-<li>В «Новинках» на сутки появится вещательная камера «Апдейт». Затем она останется в «3D-объектах». Значок с шестерёнкой и ник открывают страницу GF1R3.</li>
+<li>Обновился только установщик. Все 46 пакетов совпадают с выпуском 1.1.0.</li>
+<li>Красная галочка «Удалить старые версии» действует на выбранное обновление, в том числе при ожидании в трее. По умолчанию прежние версии сохраняются для отката.</li>
 </ul>
-<a href="../docs/news.png">Новинки</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/updates.png">Обновления</a>
-<details><summary>Что проверено и что осталось</summary>
-<p>Проверены 46 пакетов и 46 анимаций. В реплее переключались все три размера прогноза и его видимость. В ангаре список из 15 стилей совпал с инвентарём EBR 75. Проверены эффекты «Апдейта» и «Предвестника».</p>
-<p>Редактор открывали тестовым событием Alt+K. Физическое сочетание и фокус чата в реплее подтвердить не удалось. При 125% в редакторе надписи пересекаются. <a href="../docs/TESTS.md">Подробнее о проверках</a></p></details></div>
+<a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>
 <p class="muted">Откройте карточку, чтобы запустить GIF с диска. Для модов показаны рисованные примеры. Esc закрывает просмотр.</p>
 <nav><button data-tab="Новинки">Новинки версии · __NEW__</button><button aria-pressed="true" data-tab="Все">Все</button><button data-tab="Обновления">Обновления__UPDATES__</button><button data-tab="Изменения">Изменения · __CHANGES__</button><button data-tab="Моды">Моды</button><button data-tab="Камуфляжи">Камуфляжи</button><button data-tab="3D-объекты">3D-объекты</button><input id="query" type="search" placeholder="Поиск" aria-label="Поиск"></nav>
@@ -129,7 +122,7 @@ let group='Все';
 function filter(){let n=0; const q=$('#query').value.toLowerCase().trim();
 const updating=group==='Обновления';
 $('#cards').classList.toggle('updates',updating);
-$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение модпака 1.0.2 и 1.1.0':'';
+$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов 1.1.0 и 1.1.1':'';
 $('#scope').hidden=!$('#scope').textContent;
 for(const card of cards){
     const data=card.dataset;
@@ -151,5 +144,5 @@ html=html.replace('__UPDATES__','' if installed is None else ' · '+str(len(
 html=html.replace('__UPDATE_COUNT__','null' if installed is None else str(len(updates)))
 html=html.replace('__NEW__',str(cards.count('data-new="1"'))).replace('__ICON__',sha256(Path('src/assets/brand.png').read_bytes()).hexdigest()[:12])
 Path("out").mkdir(exist_ok=True)
-Path('out/Review-1.1.0.html').write_text(html,encoding='utf-8')
+Path('out/Review-1.1.1.html').write_text(html,encoding='utf-8')
 print('Review gallery:',len(items),'packages,', cards.count('data-change="1"'), 'changed')

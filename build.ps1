@@ -1,4 +1,4 @@
-param([switch]$Tests)
+param([switch]$Tests, [string]$LocalVersion)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -8,6 +8,14 @@ try {
     $release = Join-Path 'out' $catalog.tag
     if ((Get-FileHash -LiteralPath 'catalog/catalog.json').Hash -ne (Get-FileHash -LiteralPath "$release/catalog.json").Hash) {
         throw 'Staged catalog and embedded catalog do not match.'
+    }
+    if ($LocalVersion) {
+        if ($LocalVersion -cnotmatch '^\d+\.\d+\.\d+$' -or [version]$LocalVersion -le [version]$version) {
+            throw 'The local installer version must be newer than the published catalog.'
+        }
+        $version = $LocalVersion
+        $release = Join-Path 'out/local-only' "v$version"
+        New-Item -ItemType Directory -Path $release -Force | Out-Null
     }
     $sdk = (& dotnet --list-sdks | Select-Object -Last 1)
     if ($sdk -notmatch '^(\S+) \[([^\]]+)\]') { throw 'A .NET SDK with Roslyn is required.' }
@@ -38,15 +46,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
         Write-Output "Built $path"
     }
-    $fileName = "EnchantressII_$($catalog.tag).exe"
+    $fileName = "EnchantressII_v$version.exe"
     $exe = Join-Path $release $fileName
     Build-Executable $exe ($app + $ui + '/target:winexe')
     # 1.0.2 looks up this exact name in the checksum list and release.
-    Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe')
+    if (!$LocalVersion) { Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe') }
     # Check the final PE, including resources added by any future build steps.
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
-    if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'EXE version does not match the catalog.' }
+    if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'Unexpected installer version.' }
     $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png') +
         @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -EQ '.png' | ForEach-Object { "previews/$($_.Name)" })
     if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
@@ -57,11 +65,13 @@ try {
     New-Item -ItemType Directory -Path "$client/mods/$($catalog.game)" -Force | Out-Null
     $xml = "<version.xml><version>v.$($catalog.game) #1018</version><meta><realm>EU</realm></meta></version.xml>"
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot "$client/version.xml"), $xml)
-    $hashes = foreach ($name in (@($catalog.items.file) + 'catalog.json' + $fileName + 'EnchantressII.exe')) {
+    $files = if ($LocalVersion) { $fileName } else { @($catalog.items.file) + 'catalog.json' + $fileName + 'EnchantressII.exe' }
+    $hashes = foreach ($name in $files) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         $row = $catalog.items | Where-Object file -EQ $name
         if ($row -and $hash -ne $row.sha256) { throw "SHA-256 mismatch $name" }
-        "$hash  $name"
+        # Verify the full local set, but publish checksums only for this release's attachments.
+        if (!$row -or !$row.packageTag -or $row.packageTag -ceq $catalog.tag) { "$hash  $name" }
     }
     $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
     if ($Tests) {
@@ -70,6 +80,7 @@ try {
         Build-Executable 'out/InstallerUpdate.exe' ($core + @('tests/InstallerUpdate.cs','/target:exe','/main:Pack.CheckInstallerUpdate'))
         Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
+        Build-Executable 'out/OldVersions.exe' ($core + @('tests/OldVersions.cs','/target:exe','/main:Pack.OldVersions'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
         Build-Executable 'out/PublicSync.exe' ($core + @('src/Gif.cs','src/Thumbnails.cs','tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))

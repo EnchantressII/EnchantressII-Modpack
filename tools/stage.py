@@ -23,6 +23,53 @@ def game_version(value):
     return value
 
 
+def tag_version(tag):
+    part = r'(?:0|[1-9][0-9]{0,9})'
+    if not isinstance(tag, str) or not re.fullmatch(rf'v{part}(?:\.{part}){{2}}', tag):
+        raise ValueError(f"Invalid release tag {tag!r}")
+    version = tuple(map(int, tag[1:].split('.')))
+    if max(version) > 2147483647:
+        raise ValueError(f"Invalid release tag {tag!r}")
+    return version
+
+
+def same_package(a, b):
+    return all(a[field] == b[field] for field in ('id', 'version', 'file', 'size', 'sha256'))
+
+
+def validate_package_tags(catalog, *, legacy=False):
+    if catalog.get('repo') != REPO:
+        raise ValueError("Unexpected package repository")
+    current = tag_version(catalog['tag'])
+    ids, files = set(), set()
+    for row in catalog['items']:
+        uid, name = row['id'].casefold(), row['file'].casefold()
+        if not uid or uid in ids or name in files:
+            raise ValueError(f"Missing or duplicate package identity {name}")
+        if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod', row['file']):
+            raise ValueError(f"Invalid package filename {name}")
+        ids.add(uid)
+        files.add(name)
+        tag = row.get('packageTag', catalog['tag'] if legacy else None)
+        if tag_version(tag) > current:
+            raise ValueError(f"Future package tag {tag} for {name}")
+
+
+def assign_package_tags(rows, tag, previous):
+    current = tag_version(tag)
+    prior = {}
+    if previous:
+        validate_package_tags(previous, legacy=True)
+        if tag_version(previous['tag']) > current:
+            raise ValueError("Cannot stage a release older than the reviewed catalog")
+        prior = {item['id']: item for item in previous['items']}
+    for row in rows:
+        # Never take an origin from an input row, filename alone or another package's hash.
+        old = prior.get(row['id'])
+        row['packageTag'] = (old.get('packageTag', previous['tag'])
+                             if old is not None and same_package(old, row) else tag)
+
+
 def sha(path):
     digest = hashlib.sha256()
     with path.open('rb') as f:
@@ -97,8 +144,7 @@ def can_link(source, row, previous):
     expected = ROOT / 'out' / tag / source.name
     if source.absolute() != expected or source.resolve(strict=True) != expected or not source.is_file():
         return False
-    return any(all(old[field] == row[field] for field in ('file', 'size', 'sha256'))
-               for old in previous['items'])
+    return any(same_package(old, row) for old in previous['items'])
 
 
 def package_table(rows, camo=False):
@@ -118,8 +164,7 @@ def new_ids(tag, rows, previous):
 
 
 def stage(args):
-    if not re.fullmatch(r'v\d+\.\d+\.\d+', args.tag):
-        raise ValueError(args.tag)
+    tag_version(args.tag)
     game = game_version(args.game)
     release = ROOT / "out" / args.tag
     if release.resolve() != release:
@@ -151,12 +196,12 @@ def stage(args):
                 raise FileNotFoundError(filename)
             rows.append(inspect(path, key, title, description, group, seen))
             sources[filename] = path
-    if len(set(r['id'].lower() for r in rows)) != len(rows):
-        raise ValueError("Duplicate ID")
     lock = CAT / "catalog.json"
     previous = read(lock) if lock.exists() else {}
+    assign_package_tags(rows, args.tag, previous)
     manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game,
                     newIds=new_ids(args.tag, rows, previous), items=rows)
+    validate_package_tags(manifest)
     if previous:
         for old in previous['items']:
             for new in rows:
@@ -185,7 +230,7 @@ def stage(args):
     dump(release / "catalog.json", manifest)
     if not args.camo_only:
         dump(lock, manifest)
-    checksums = [r['sha256'] + '  ' + r['file'] for r in rows]
+    checksums = [r['sha256'] + '  ' + r['file'] for r in rows if r['packageTag'] == args.tag]
     checksums.append(sha(release / 'catalog.json') + '  catalog.json')
     (release / 'SHA256SUMS.txt').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
     for camo in (True, False):

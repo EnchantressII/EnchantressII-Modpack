@@ -13,7 +13,8 @@ namespace Pack
 #if ISOLATED_TESTS
         internal static Action<Window> TestDialog;
 #endif
-        internal static InstallChoice Ask(Window owner, int count, string target, string warnings, bool locked = false)
+        internal const string DeleteWarning = "После проверки обновления старые версии будут удалены. Откат к ним будет недоступен.";
+        internal static InstallChoice Ask(Window owner, int count, string target, string warnings, bool locked = false, bool deleteOld = false)
         {
             Brush Paint(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
             var choice = InstallChoice.Cancel;
@@ -84,6 +85,7 @@ namespace Pack
                 : "Установленные сейчас моды заработают после перезапуска игры.",
                 locked ? "#FFBE78" : "#E9EAF1", 15);
             Line("Установщик дождётся выхода из игры в трее, установит моды и закроется.", "#E9EAF1", 8);
+            if (deleteOld) Line(DeleteWarning, "#FF7884", 14, 14, true);
             if (!string.IsNullOrWhiteSpace(warnings)) Line(warnings.Trim(), "#FFBE78", 14);
             layout.Children.Add(new ScrollViewer {
                 Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

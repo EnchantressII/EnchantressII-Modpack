@@ -10,7 +10,7 @@ import threading
 from contextlib import contextmanager
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from stage import ROOT, CAT, REPO, read, dump, sha
+from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags
 
 
 def require(condition, message):
@@ -19,7 +19,8 @@ def require(condition, message):
 
 
 def prepare(catalog, release):
-    require(catalog["repo"] == REPO and catalog == read(release / "catalog.json"), "Review the catalog")
+    validate_package_tags(catalog)
+    require(catalog == read(release / "catalog.json"), "Review the catalog")
     camo = read(CAT / "camo.json")
     mods = read(CAT / "mods.json")
     rows = sorted(catalog["items"], key=lambda r: not r['camo'])
@@ -38,22 +39,28 @@ def prepare(catalog, release):
         digest, name = line.split('  ', 1)
         require(name not in checks, name)
         checks[name] = digest
-    labels = {p["file"]: f'{p["title"]} · {p["version"]}' for p in rows}
-    require(len(labels) == len(rows), "Duplicate package file")
+    labels = {p["file"]: f'{p["title"]} · {p["version"]}' for p in rows if p["packageTag"] == catalog["tag"]}
     exe = 'EnchantressII_' + catalog['tag'] + '.exe'
     labels.update({'catalog.json': 'Каталог версий', 'SHA256SUMS.txt': 'Контрольные суммы SHA-256',
                    exe: exe, 'EnchantressII.exe': 'Копия для обновления версии 1.0.2'})
-    require(checks[exe] == checks['EnchantressII.exe'], 'Compatibility copy differs')
     require(set(checks) == set(labels) - {'SHA256SUMS.txt'}, 'Checksum list differs from release')
-    require(set(labels) == {p.name for p in release.iterdir()}, 'Unexpected files in release')
+    require(checks[exe] == checks['EnchantressII.exe'], 'Compatibility copy differs')
+    # Keep a complete local mirror for recovery and tests, even when only the installer ships.
+    local = set(labels) | {row["file"] for row in rows}
+    require(local == {p.name for p in release.iterdir()}, 'Unexpected or missing files in release')
+    verified = {}
     for row in rows:
-        require(checks[row["file"]] == row["sha256"] and row["size"] == (release / row['file']).stat().st_size,
-                row['file'])
+        name = row["file"]
+        path = release / name
+        require(not path.is_symlink() and path.is_file() and 0 < row["size"] < 2**31
+                and path.stat().st_size == row["size"], name)
+        verified[name] = sha(path)
+        require(verified[name] == row["sha256"], name)
     plan = []
     for name, label in labels.items():
         path = release / name
         require(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name) and not path.is_symlink(), name)
-        digest = sha(path)
+        digest = verified[name] if name in verified else sha(path)
         require(0 < path.stat().st_size < 2**31 and checks.get(name, digest) == digest, name)
         plan.append(dict(name=name, label=label, size=path.stat().st_size, digest='sha256:' + digest,
                          url=f"https://github.com/{REPO}/releases/download/{catalog['tag']}/{name}"))
@@ -123,6 +130,37 @@ def verify(result, row):
             'Check uploaded name, label, size and digest for ' + row['name'])
 
 
+def published_sources(catalog, headers):
+    """Check all reused assets on the original release before uploading a new one."""
+    validate_package_tags(catalog)
+    inherited = {}
+    for row in catalog['items']:
+        if row['packageTag'] != catalog['tag']:
+            inherited.setdefault(row['packageTag'], []).append(row)
+    result = {}
+    for tag, rows in inherited.items():
+        conn = http.client.HTTPSConnection('api.github.com', timeout=45)
+        try:
+            conn.request('GET', f'/repos/{REPO}/releases/tags/{tag}', headers=headers)
+            response = conn.getresponse()
+            require(response.status == 200, f'Cannot verify release {tag}, HTTP {response.status}')
+            info = json.load(response)
+        finally:
+            conn.close()
+        require(info['tag_name'] == tag and not info['draft'] and info['published_at'],
+                f'Unpublished source {tag}')
+        assets = {asset['name']: asset for asset in info['assets']}
+        for row in rows:
+            name = row['file']
+            asset = assets.get(name, {})
+            require(asset.get('state') == 'uploaded' and asset['size'] == row['size']
+                    and asset['digest'] == 'sha256:' + row['sha256']
+                    and asset['browser_download_url'] == f'https://github.com/{REPO}/releases/download/{tag}/{name}',
+                    f'Missing or changed package {tag}/{name}')
+            result[name] = asset['id']
+    return result
+
+
 def send(plan, folder, route, headers, port=None):
     for row in plan:
         if port is not None:
@@ -143,14 +181,18 @@ def send(plan, folder, route, headers, port=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-sources', action='store_true', help='Verify earlier release assets on GitHub (read only)')
     parser.add_argument('--upload-to-draft', type=int, metavar='ID', help='Explicitly upload to an EXISTING GitHub draft only')
     args = parser.parse_args()
     catalog = read(CAT / "catalog.json")
-    require(re.fullmatch(r'v\d+\.\d+\.\d+', catalog['tag']), 'Bad tag')
+    tag_version(catalog['tag'])
     folder = ROOT / 'out' / catalog['tag']
     plan = prepare(catalog, folder)
     headers = {'User-Agent': 'EnchantressII-release', 'Accept': 'application/vnd.github+json'}
     route = f"/repos/{REPO}/releases/"
+    if args.check_sources and args.upload_to_draft is None:
+        print(f"Verified {len(published_sources(catalog, headers))} packages in earlier GitHub releases.")
+        return
     if args.upload_to_draft is None:
         route += '1/assets'
         with local_server(route) as port:
@@ -159,6 +201,7 @@ def main():
         return
     require(args.upload_to_draft > 0, 'Invalid release ID')
     headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
+    published_sources(catalog, headers)
     route += str(args.upload_to_draft)
     existing = check_draft(route, headers, catalog, plan)
     send([row for row in plan if row['name'] not in existing], folder, route + '/assets', headers)
