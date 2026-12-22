@@ -63,7 +63,7 @@ namespace Pack
         {
             public Item item;
             public long received;
-            public string path, error;
+            public string path, error, failure;
             public bool preset;
         }
 
@@ -447,7 +447,7 @@ namespace Pack
 
         async Task<string> Download(Choice job, CancellationToken token)
         {
-            job.error = null;
+            job.error = job.failure = null;
             job.received = 0;
             job.path = null;
             try
@@ -465,7 +465,19 @@ namespace Pack
             }
             catch (Exception ex)
             {
-                if (!token.IsCancellationRequested) job.error = ex.Message;
+                var response = (ex as WebException)?.Response as HttpWebResponse;
+                if (!token.IsCancellationRequested)
+                {
+                    job.error = ex.Message;
+                    if (response?.StatusCode == HttpStatusCode.NotFound || response?.StatusCode == HttpStatusCode.Gone)
+                    {
+                        job.failure = "Файл недоступен";
+                        job.error = "В выпуске " + job.item.PackageRelease + " нет файла " + job.item.file +
+                            ". Проверьте обновления позже.";
+                    }
+                    else if (ex is InvalidDataException) job.failure = "Файл не прошёл проверку";
+                }
+                response?.Close();
                 throw;
             }
         }
@@ -583,6 +595,32 @@ namespace Pack
                 }
                 finally { confirming = false; }
             }
+            // A background update can finish after selection, even while the window waits in the tray.
+            // Never reuse confirmation for a different client version or a changed replacement.
+            try
+            {
+                var before = new Dictionary<string, string>(installed, StringComparer.OrdinalIgnoreCase);
+                var previousGame = clientGame;
+                SetTarget(clientRoot);
+                if (previousGame != clientGame || !Compatible)
+                    throw new InvalidOperationException("Версия игры изменилась. Проверьте обновления.");
+                if (selected.Keys.Any(id => (before.TryGetValue(id, out var old) ? old : null) !=
+                                           (installed.TryGetValue(id, out var current) ? current : null)))
+                    throw new InvalidOperationException("Состав модов изменился. Проверьте выбор.");
+                if (selected.Count == 0)
+                {
+                    if (confirmed) window.Close();
+                    else { notice = "Выбранные пакеты уже обновлены."; Render(); }
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                StopWaiting();
+                notice = ex.Message;
+                Render();
+                return;
+            }
             applying = true;
             transfer = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             var token = transfer.Token;
@@ -627,12 +665,12 @@ namespace Pack
             }
             catch (Exception) when (token.IsCancellationRequested)
             {
-                foreach (var job in jobs) { job.error = null; job.received = 0; }
+                foreach (var job in jobs) { job.error = job.failure = null; job.received = 0; }
                 notice = "Загрузка отменена.";
             }
             catch (Exception) when (jobs.Any(j => j.error != null))
             {
-                notice = "Проверьте соединение и повторите установку.";
+                notice = "Установка не выполнена. Повторите загрузку.";
             }
             catch (Installer.ClientRunningException)
             {
@@ -717,7 +755,9 @@ namespace Pack
             status.Text = waiting ? "Жду закрытия игры. После установки окно закроется." :
                 updatingProgram ? "Загрузка и проверка установщика…" :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) :
-                applying ? "Установка…" : broken != null ? "Не удалось загрузить «" + broken.item.title + "»." : notice;
+                applying ? "Установка…" : broken == null ? notice :
+                broken.failure == null ? "Не удалось загрузить «" + broken.item.title + "»." :
+                "«" + broken.item.title + "». " + broken.failure + ".";
             if (broken != null) status.ToolTip = broken.error;
             else if (!notice.StartsWith("Установлено ")) status.ToolTip = null;
             status.Visibility = Show(status.Text.Length > 0);
@@ -905,7 +945,7 @@ namespace Pack
                     if (choice?.error == null) detail.Foreground = on ? tangerine : newsLight;
                 }
                 else if (isNew && !installed.ContainsKey(item.id) && !on) detail.Foreground = tangerine;
-                detail.Text = !on ? label : choice.error != null ? "Ошибка загрузки" : !Downloading || choice.path != null ? label :
+                detail.Text = !on ? label : choice.error != null ? choice.failure ?? "Ошибка загрузки" : !Downloading || choice.path != null ? label :
                     (100L * choice.received / item.size) + " %";
                 detail.Visibility = Show(detail.Text.Length > 0);
             };

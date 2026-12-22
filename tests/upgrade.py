@@ -1,4 +1,4 @@
-"""Exercise legacy migration and an installer-only upgrade from the same package set."""
+"""Exercise legacy migrations and a direct installer upgrade from 1.1.1 to 1.1.3."""
 import hashlib
 import json
 import shutil
@@ -17,6 +17,8 @@ PREVIEW = "enchantressii.local_camouflage"
 RETIRED = {MANEUVERS, PREVIEW, CHAT}
 CAMERA = "enchantressii.update.camera"
 BASELINE = "v1.1.0"
+PREVIOUS = "v1.1.1"
+RELEASE = "v1.1.3"
 UPDATED = {"EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
@@ -43,19 +45,22 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     prior = json.loads(subprocess.check_output(
         ["git", "show", tag + ":catalog/catalog.json"], cwd=ROOT))
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    check(prior["tag"] == tag and current["tag"] == increment(BASELINE), "Unexpected release tag")
+    check(prior["tag"] == tag and current["tag"] == RELEASE, "Unexpected release tag")
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
     latest = {i["id"]: i for i in current["items"]}
-    legacy = tag != BASELINE
+    legacy = tag not in (BASELINE, PREVIOUS)
     retired = RETIRED if legacy else set()
     check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
     check(current["newIds"] == [], "An installer-only release must not reannounce existing packages")
     check(all(item.get("packageTag") == BASELINE for item in latest.values()),
-          "Every unchanged v1.1.1 package must still be downloaded from v1.1.0")
-    if not legacy:
-        check(prior["newIds"] == [CAMERA], "Unexpected news in the previous release")
+          "Every unchanged package must still be downloaded from v1.1.0")
+    if tag == BASELINE:
+        check(prior["newIds"] == [CAMERA], "Unexpected news in the baseline release")
+    if tag == PREVIOUS:
+        check(prior["newIds"] == [] and all(i.get("packageTag") == BASELINE for i in old.values()),
+              "Unexpected news or package sources in v1.1.1")
     check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
           and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
     check(latest[CAMERA]["group"] == "3D-объекты" and not latest[CAMERA]["camo"], "Camera must be a separate object")
@@ -101,6 +106,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     target.mkdir(parents=True)
     cache = home / "cache"
     cache.mkdir()
+    empty_cache = tag == PREVIOUS and not direct
     for row in selected:
         # Reuse a byte-identical local release if an earlier build directory was pruned.
         source = next((p for p in (ROOT / "out" / version / row["file"]
@@ -114,7 +120,8 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
             continue
         check(source is not None, "Missing previous package fixture: " + row["file"])
         shutil.copyfile(source, target / row["file"])
-        shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))
+        if not empty_cache:
+            shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))
     if custom:
         # A renamed stock preview and a locally edited copy must both survive.
         shutil.copyfile(target / preview, target / renamed)
@@ -199,6 +206,12 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
               all(digest(f) == originals[f.name] for f in saved), "Missing or unexpected upgrade backup")
         run(current, 0)
         check(inventory(target) == active, "Repeated check changed the upgraded client")
+        if empty_cache:
+            check(not any(cache.iterdir()), "Installer-only upgrade populated the empty package cache")
+            print(f"OK  {tag} -> {RELEASE}, empty cache, no intermediate release or package requests")
+            # The separate game patch scenario below starts with a warm cache.
+            for row in retained:
+                shutil.copyfile(target / row["file"], cache / (row["sha256"] + ".pkg"))
         print(f"OK  {tag} in-place upgrade, verified backups, custom={custom}, mods_only={mods_only}")
 
     # Direct migration from a legacy release starts with withdrawn IDs in the profile and cache.
@@ -225,7 +238,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
 
 
 if __name__ == "__main__":
-    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE):
+    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, PREVIOUS):
         for direct in (False, True):
             with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
                 exercise(Path(directory), source, direct=direct)

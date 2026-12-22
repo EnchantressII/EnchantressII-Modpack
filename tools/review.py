@@ -44,7 +44,7 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-baseline=subprocess.check_output(['git', 'show', 'v1.1.0:catalog/catalog.json'])
+baseline=subprocess.check_output(['git', 'show', 'v1.1.1:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:
@@ -73,7 +73,7 @@ keys=['EnchantressII_Statistics','Enchantress_Settings','__EnchantressII_Update_
 items=sorted(c['items'],key=lambda x: (x['camo'], keys.index(x['key']) if x['key'] in keys else 9, x['title'].casefold().replace('ё','е')))
 cards='\n'.join(map(tile,items))
 html="""<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wot Modpack by EnchantressII_v1.1.1 · Пакеты</title>
+<title>Wot Modpack by EnchantressII_v1.1.3 · Пакеты</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0e17;color:#f3f2fb;font:16px/1.53 "Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:35px 22px 65px}
 header{display:flex;align-items:center;gap:12px;padding-bottom:24px;color:#ccc6ff}header img{width:42px}
@@ -101,11 +101,11 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 @media(max-width:620px){main{padding:18px 13px}.hero{padding:20px}input{width:100%}.card{padding:10px;gap:10px}nav button{font-size:14px;padding:8px}header{font-size:13px}}
 </style></head>
 <body><main><header><a href="https://eu.wargaming.net/clans/wot/500185545/" target="_blank" rel="noopener noreferrer" title="GF1R3"><img src="../src/assets/brand.png?v=__ICON__" alt=""><b>Wot Modpack by <span>EnchantressII</span></b></a><mark>Пакеты</mark></header>
-<div class="hero"><h1>EnchantressII<em>_v1.1.1</em></h1>
-<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.1.0</p>
+<div class="hero"><h1>EnchantressII<em>_v1.1.3</em></h1>
+<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией 1.1.1</p>
 <ul>
-<li>Обновился только установщик. Все 46 пакетов совпадают с выпуском 1.1.0.</li>
-<li>Красная галочка «Удалить старые версии» действует на выбранное обновление, в том числе при ожидании в трее. По умолчанию прежние версии сохраняются для отката.</li>
+<li>Обновился только установщик. Все 46 пакетов совпадают с выпуском 1.1.1.</li>
+<li>Перед загрузкой установщик заново проверяет папку игры и пропускает уже обновлённые пакеты.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>
@@ -122,7 +122,7 @@ let group='Все';
 function filter(){let n=0; const q=$('#query').value.toLowerCase().trim();
 const updating=group==='Обновления';
 $('#cards').classList.toggle('updates',updating);
-$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов 1.1.0 и 1.1.1':'';
+$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов 1.1.1 и 1.1.3':'';
 $('#scope').hidden=!$('#scope').textContent;
 for(const card of cards){
     const data=card.dataset;
@@ -144,5 +144,5 @@ html=html.replace('__UPDATES__','' if installed is None else ' · '+str(len(
 html=html.replace('__UPDATE_COUNT__','null' if installed is None else str(len(updates)))
 html=html.replace('__NEW__',str(cards.count('data-new="1"'))).replace('__ICON__',sha256(Path('src/assets/brand.png').read_bytes()).hexdigest()[:12])
 Path("out").mkdir(exist_ok=True)
-Path('out/Review-1.1.1.html').write_text(html,encoding='utf-8')
+Path('out/Review-1.1.3.html').write_text(html,encoding='utf-8')
 print('Review gallery:',len(items),'packages,', cards.count('data-change="1"'), 'changed')

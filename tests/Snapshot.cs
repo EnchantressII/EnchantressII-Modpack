@@ -329,6 +329,7 @@ namespace Pack
                     Reopen();
                     SelectUpdate();
                     var failed = SubmitAndWait();
+                    var cacheBeforePatch = CachedPackages();
                     var xml = Path.Combine(client, "version.xml");
                     var savedXml = File.ReadAllBytes(xml);
                     try
@@ -342,11 +343,43 @@ namespace Pack
                         Check(!ui.Closed && list.IsEnabled && status.Visibility == Visibility.Visible &&
                               (status.Text.Contains(catalog.game) || status.Text.IndexOf("верси", StringComparison.OrdinalIgnoreCase) >= 0),
                               "No client version warning after tray wait");
+                        Check(CachedPackages().SequenceEqual(cacheBeforePatch), "Downloaded for a different game version");
                         Unchanged();
                     }
                     finally { File.WriteAllBytes(xml, savedXml); }
                     w.Close();
                     Console.WriteLine("OK  Changed client version restored the window with an error and no installation");
+
+                    // A second updater finishes while the user is still in the game. With an empty
+                    // cache and no source, any attempt to fetch the same update again would fail.
+                    Reopen();
+                    SelectUpdate();
+                    var alreadyInstalled = SubmitAndWait();
+                    var source = Path.Combine(here, catalog.tag, item.file);
+                    var latest = Path.Combine(folderForMods, item.file);
+                    var parked = Path.Combine(here, "old-package");
+                    var cacheDir = Path.Combine(here, "sandbox", "cache");
+                    var parkedCache = Path.Combine(here, "parked-cache");
+                    if (Directory.Exists(cacheDir)) Directory.Move(cacheDir, parkedCache);
+                    File.Move(original, parked);
+                    File.Move(source, latest);
+                    try
+                    {
+                        var stamp = File.GetLastWriteTimeUtc(latest);
+                        gameOpen = false;
+                        ui.ResumeAfterExit();
+                        Wait(() => ui.Closed || !ui.HiddenToTray, "Already updated client left in tray");
+                        Check(ui.Closed && !alreadyInstalled.Visible && !Directory.Exists(cacheDir) &&
+                              File.GetLastWriteTimeUtc(latest) == stamp, "Downloaded or rewrote an up-to-date package");
+                    }
+                    finally
+                    {
+                        File.Move(latest, source);
+                        File.Move(parked, original);
+                        if (Directory.Exists(parkedCache) && !Directory.Exists(cacheDir)) Directory.Move(parkedCache, cacheDir);
+                    }
+                    Unchanged();
+                    Console.WriteLine("OK  Update completed during tray wait, no repeat download or write");
 
                     Reopen();
                     SelectUpdate();
