@@ -1,4 +1,4 @@
-param([switch]$Tests, [string]$LocalVersion)
+param([switch]$Tests, [string]$LocalVersion, [string]$PromoServer)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -17,11 +17,18 @@ try {
         $release = Join-Path 'out/local-only' "v$version"
         New-Item -ItemType Directory -Path $release -Force | Out-Null
     }
+    if ($PromoServer) {
+        $localTest = $LocalVersion -and $PromoServer -cmatch '^http://127\.0\.0\.1:[0-9]+/exec$'
+        if (!$localTest -and $PromoServer -cnotmatch '^https://script\.google\.com/macros/s/[a-zA-Z0-9_-]+/exec$') {
+            throw 'Use the Google Apps Script web app HTTPS /exec URL.'
+        }
+        $PromoServer = ([Uri]$PromoServer).AbsoluteUri
+    }
     $sdk = (& dotnet --list-sdks | Select-Object -Last 1)
     if ($sdk -notmatch '^(\S+) \[([^\]]+)\]') { throw 'A .NET SDK with Roslyn is required.' }
     $compiler = Join-Path $Matches[2] "$($Matches[1])\Roslyn\bincore\csc.dll"
     $refs = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
-    $libs = 'mscorlib','System','System.Core','Microsoft.CSharp','System.Xml','System.Web.Extensions','System.IO.Compression','System.Drawing','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms'
+    $libs = 'mscorlib','System','System.Core','System.Security','Microsoft.CSharp','System.Xml','System.Web.Extensions','System.IO.Compression','System.Drawing','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms'
     $common = @('/nologo','/nostdlib+','/langversion:latest','/deterministic+','/optimize+','/platform:x64','/codepage:65001','/nowarn:0649','/resource:catalog/catalog.json,catalog.json')
     foreach ($lib in $libs) { $common += "/r:$refs\$lib.dll" }
     if ($catalog.items | Where-Object bundled) { throw 'All packages must be downloadable.' }
@@ -29,8 +36,8 @@ try {
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
-    $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs')
-    $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs')
+    $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
+    $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs')
     $info = 'out/ReleaseInfo.g.cs'
     @(
         'using System.Reflection;'
@@ -39,8 +46,9 @@ try {
         "[assembly: AssemblyVersion(`"$version.0`")]"
         "[assembly: AssemblyFileVersion(`"$version.0`")]"
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
+        "[assembly: AssemblyMetadata(`"PromoServer`", `"$PromoServer`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
@@ -77,11 +85,17 @@ try {
     if ($Tests) {
         Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
         $common += '/define:ISOLATED_TESTS'
+        if (Test-Path -LiteralPath 'tests/Promo.cs') {
+            Build-Executable 'out/Promo.exe' ($app + $ui + 'tests/Promo.cs' + '/target:exe' + '/main:Pack.PromoTests')
+        }
         Build-Executable 'out/InstallerUpdate.exe' ($core + @('tests/InstallerUpdate.cs','/target:exe','/main:Pack.CheckInstallerUpdate'))
         Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
         Build-Executable 'out/OldVersions.exe' ($core + @('tests/OldVersions.cs','/target:exe','/main:Pack.OldVersions'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
+        if (Test-Path -LiteralPath 'tests/PromoAuto.cs') {
+            Build-Executable 'out/PromoAuto.exe' ($engine + @('tests/PromoAuto.cs','/target:exe','/main:Pack.PromoAuto'))
+        }
         Build-Executable 'out/PrivateSync.exe' ($engine + @('tests/PrivateSync.cs','/target:exe','/main:Pack.PrivateSync'))
         Build-Executable 'out/PublicSync.exe' ($core + @('src/Gif.cs','src/Thumbnails.cs','tests/PublicSync.cs','/target:exe','/main:Pack.PublicSync'))
         Build-Executable 'out/Patch.exe' ($engine + @('tests/Patch.cs','/target:exe','/main:Pack.Patch'))

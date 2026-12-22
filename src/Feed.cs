@@ -22,6 +22,8 @@ namespace Pack
         // The catalog and previews belong to Release. Only the package may live in an older release.
         [ScriptIgnore] public string PackageRelease => packageTag ?? Release;
         [ScriptIgnore] public bool Discovered;
+        internal bool Restricted;
+        internal byte[] BonusPreview;
         [ScriptIgnore] public bool IsObject => group == "3D-объекты";
         public string Label => title + " " + version;
     }
@@ -90,9 +92,9 @@ namespace Pack
         // Only the owner's curated release catalog can introduce packages. Never enumerate
         // arbitrary release attachments, local work folders or URLs provided by a manifest.
         static readonly Regex Excluded = new Regex(
-            @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|inform(er|ator)|antisfac|arti(llery)?camera|enemytracker|onslaughtassist|spotchance|cleantanks|sealglow|solotraining|информатор|арткамера",
+            @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|enemytracker|cleantanks|sealglow|solotraining",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
+        internal static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
             && value.Length <= limit && !value.Any(char.IsControl) && !Regex.IsMatch(value, @"[\u202A-\u202E\u2066-\u2069]");
         static bool Discoverable(Item row)
         {
@@ -107,9 +109,9 @@ namespace Pack
             string identity = Regex.Replace(row.id + " " + row.key + " " + row.title, @"[\W_]", "");
             if (Excluded.IsMatch(identity)) return false;
             string preview = row.camo ? "previews/" + row.key + ".png" : "";
-            if (!string.IsNullOrEmpty(row.preview) && row.preview != preview) return false;
-            row.preview = preview;
-            return true;
+            // Public staging always writes an explicit preview field. Never accept an
+            // incomplete row or inline content from a different catalog.
+            return row.preview == preview;
         }
 
         public List<Item> Resolve(Catalog newer, string client)
@@ -130,7 +132,13 @@ namespace Pack
                 if (Retired(row.id)) continue;
                 if (!seen.Add(row.id)) throw new InvalidDataException("Повторяющийся ID пакета.");
                 bool known = approved.TryGetValue(row.id, out var old);
-                if (!known && !Discoverable(row)) continue;
+                if (!known)
+                {
+                    if (string.IsNullOrEmpty(row.file) || row.file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        throw new InvalidDataException("Некорректное имя пакета в каталоге.");
+                    // Only a newer public release can introduce new packages.
+                    if (newer.tag == tag || !Discoverable(row)) continue;
+                }
                 string prefix = known ? old.file.Substring(0, old.file.Length - old.version.Length - ".wotmod".Length) :
                     (row.camo ? "__EnchantressII_Camouflage_" : "") + row.key + "_";
                 if ((known && (row.camo != old.camo || row.key != old.key)) ||
@@ -233,7 +241,7 @@ namespace Pack
         static string Hash(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
 
         // Verify the exact bytes before moving a download into the cache.
-        static void Save(Stream src, string dest, Item item, CancellationToken token, Action<long> progress)
+        internal static void Save(Stream src, string dest, Item item, CancellationToken token, Action<long> progress)
         {
             using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var hash = SHA256.Create())
@@ -257,7 +265,7 @@ namespace Pack
 
         public string Fetch(Item item, CancellationToken token, Action<long> progress)
         {
-            if (Catalog.Retired(item.id)) throw new InvalidDataException("Пакет исключён из модпака.");
+            if (item.Restricted || Catalog.Retired(item.id)) throw new InvalidDataException("Пакет недоступен в открытом каталоге.");
             slots.Wait(token);
             string temp = null;
             try

@@ -46,7 +46,7 @@ namespace Pack
         readonly TextBox search;
         readonly RadioButton[] tabs;
         readonly Brush mint, sub, cyan;
-        const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4;
+        const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4, Danger = 5;
         string target, clientRoot, clientGame, feedGame, autoRoot;
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
@@ -81,6 +81,7 @@ namespace Pack
             var home = demo ? Path.Combine(here, "sandbox") : AutoUpdate.Home;
             feed = new Feed(catalog, Path.Combine(home, "cache"), demo ? here : null);
             updater = new AutoUpdate(home, catalog, feed, demo);
+            promoVault = new PromoVault(home);
             feedGame = catalog.game;
             foreach (var item in catalog.items) available.Add(item.id, item);
             sub = (Brush)window.Resources["Sub"];
@@ -97,7 +98,8 @@ namespace Pack
             choose = Find<Button>("Choose");
             check = Find<Button>("Check");
             tabs = new[] { Find<RadioButton>("News"), Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
-                Find<RadioButton>("Objects"), Find<RadioButton>("Updates") };
+                Find<RadioButton>("Objects"), Find<RadioButton>("Updates"), Find<RadioButton>("Danger") };
+            InitPromo();
             StartNews(home, utcNow ?? (() => DateTime.UtcNow));
             window.Title = (demo ? "Предпросмотр • " : "") + window.Title + "_" + catalog.InstallerTag;
             var brand = ReadImage("brand.png");
@@ -119,7 +121,7 @@ namespace Pack
             choose.Visibility = Show(!demo);
             choose.ToolTip = "Выбрать папку World of Tanks EU";
             automatic.ToolTip = demo ? "Только в тестовой папке. Задачи Windows не создаются." :
-                "Раз в 15 минут Windows проверяет GitHub. Обновляются только установленные пакеты, когда игра закрыта.";
+                "Раз в 15 минут Windows проверяет доступные обновления. Обновляются только установленные пакеты, когда игра закрыта.";
             try { autoRoot = updater.Root; profileTime = updater.Modified; }
             catch (Exception ex) { notice = ex.Message; }
             if (demo) {
@@ -143,6 +145,7 @@ namespace Pack
                 }
                 catch (Exception ex) { notice = ex.Message; }
             }
+            RestorePromoCards();
             var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
             if (settings != null && Compatible && CanSelect(settings)) Select(settings, true, true);
             window.ContentRendered += async (s,e) => await CheckForUpdates(true);
@@ -200,6 +203,7 @@ namespace Pack
                 newsTimer.Stop();
                 disposed = true;
                 lifetime.Cancel();
+                LockPromo();
             };
             tabs[News].IsChecked = true;
         }
@@ -226,7 +230,8 @@ namespace Pack
             var next = Installer.DetectTarget(root, game);
             if (!string.Equals(target, next, StringComparison.OrdinalIgnoreCase)) deleteOldVersions.IsChecked = false;
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values, repeated)
+            if (promoGame != null && promoGame != game) LockPromo();
+            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values.Concat(restricted), repeated)
                 : new Dictionary<string, string>();
 #if DEMO || ISOLATED_TESTS
             // An optional read-only inventory snapshot lets Preview show the user's
@@ -311,13 +316,13 @@ namespace Pack
                     if (!demo)
                     {
                         string prompt = "Обновлять установленные моды, камуфляжи и 3D-объекты в\n" + clientRoot +
-                            "?\n\nПланировщик Windows будет проверять GitHub каждые 15 минут, даже если окно закрыто." +
+                            "?\n\nПланировщик Windows будет проверять обновления каждые 15 минут, даже если окно закрыто." +
                             " После патча пакеты установятся, когда появится совместимый выпуск и игра будет закрыта.";
                         if (autoRoot != null && !Watching) prompt += "\n\nПроверки прежней папки прекратятся.";
                         if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
                             MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                     }
-                    updater.Enable(clientRoot, available.Values);
+                    updater.Enable(clientRoot, available.Values.Concat(restricted));
                     autoRoot = clientRoot;
                     nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
                 }
@@ -350,6 +355,13 @@ namespace Pack
         {
             if (!Compatible) yield break;
             string q = search.Text.Trim();
+            if (page == Danger)
+            {
+                foreach (var item in restricted.OrderByDescending(HasUpdate).ThenBy(i => i.title))
+                    if ((item.title + " " + item.key).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                        yield return item;
+                yield break;
+            }
             foreach (var i in available.Values
                 .OrderBy(x => x.camo)
                 .ThenByDescending(x => recent.Contains(x.id) ? history.FirstSeen(x.id) : null)
@@ -399,12 +411,14 @@ namespace Pack
                          new Version(row.version) < new Version(prior.version) ||
                          (row.version == prior.version && row.sha256 != prior.sha256)))
                         throw new InvalidDataException("Проверьте версию пакета «" + row.title + "».");
+                if (promoGame != null && promoGame != game) LockPromo();
                 feedGame = game;
                 checkedFeed = true;
                 redraw = true;
                 int changed = 0;
                 foreach (var job in selected.Values.ToArray())
                 {
+                    if (job.item.Restricted) continue;
                     if (resolved.TryGetValue(job.item.id, out var row) && (row.sha256 == job.item.sha256 || job.preset)) {
                         job.item = row;
                         continue;
@@ -435,6 +449,13 @@ namespace Pack
                     if (background && position > 0) Find<ScrollViewer>("Scroll").ScrollToVerticalOffset(position);
                 }
             }
+            if (!disposed && number == checkNumber && Compatible && !applying && !waiting && !confirming)
+            {
+                try { await UnlockPromoAsync(null, restore: true); }
+                catch (Exception ex) {
+                    if (!disposed && !background) { notice = PromoError(ex); Render(); }
+                }
+            }
         }
 
         void Select(Item item, bool on, bool preset = false)
@@ -442,7 +463,7 @@ namespace Pack
             if (!on) { selected.Remove(item.id); return; }
             if (!CanSelect(item) || selected.ContainsKey(item.id)) return;
             selected[item.id] = new Choice { item = item, preset = preset };
-            if (!preset && !item.camo && !item.IsObject) _ = LoadPoster(item);
+            if (!preset && !item.Restricted && !item.camo && !item.IsObject) _ = LoadPoster(item);
         }
 
         async Task<string> Download(Choice job, CancellationToken token)
@@ -452,14 +473,17 @@ namespace Pack
             job.path = null;
             try
             {
-                job.path = await Task.Run(() => feed.Fetch(job.item, token, bytes => {
+                Action<long> report = bytes => {
                     if (token.IsCancellationRequested) return;
                     window.Dispatcher.BeginInvoke(new Action(() => {
                         if (disposed || token.IsCancellationRequested || job.path != null || !Downloading) return;
                         job.received = bytes;
                         Update();
                     }), DispatcherPriority.Background);
-                }), token);
+                };
+                job.path = await Task.Run(() => job.item.Restricted
+                    ? sessions.Single(s => s.Item == job.item).Download(job.item, token, report)
+                    : feed.Fetch(job.item, token, report), token);
                 job.received = job.item.size;
                 return job.path;
             }
@@ -469,6 +493,7 @@ namespace Pack
                 if (!token.IsCancellationRequested)
                 {
                     job.error = ex.Message;
+                    if (job.item.Restricted && ex is PromoDeniedException) job.failure = "Доступ закрыт";
                     if (response?.StatusCode == HttpStatusCode.NotFound || response?.StatusCode == HttpStatusCode.Gone)
                     {
                         job.failure = "Файл недоступен";
@@ -563,6 +588,9 @@ namespace Pack
             if (!confirmed) deleteOld = deleteOldVersions.IsChecked == true && files.Keys.Any(HasUpdate);
             bool immediate = false, committed = false, closeAfterSuccess = false;
             string warnings = "";
+            if (files.Keys.Any(i => i.Restricted))
+                warnings += "\n\nИспользование выбранных модов может привести к блокировке аккаунта.\n" +
+                    string.Join(", ", files.Keys.Where(i => i.Restricted).Select(i => i.title));
             if (files.Keys.Any(i => i.key == "Enchantress_Loot"))
                 warnings += "\n\nВы выбрали автоматический сбор наград с использованием ваучеров.";
             if (files.Keys.Any(i => i.key == "EnchantressII_WotGuesser"))
@@ -670,7 +698,14 @@ namespace Pack
             }
             catch (Exception) when (jobs.Any(j => j.error != null))
             {
-                notice = "Установка не выполнена. Повторите загрузку.";
+                var denied = jobs.FirstOrDefault(j => j.item.Restricted && j.failure == "Доступ закрыт");
+                if (denied != null)
+                {
+                    foreach (var job in jobs.Where(j => j.item.Restricted && j.failure == "Доступ закрыт"))
+                        RevokePromo(job.item);
+                    notice = "Установка отменена. Доступ к моду «" + denied.item.title + "» отозван.";
+                }
+                else notice = "Установка не выполнена. Повторите загрузку.";
             }
             catch (Installer.ClientRunningException)
             {
@@ -693,6 +728,12 @@ namespace Pack
                 }
             }
             finally {
+                foreach (var job in jobs.Where(j => j.item.Restricted))
+                {
+                    PromoSession.Discard(job.path);
+                    job.path = null;
+                    job.received = 0;
+                }
                 applying = false;
                 if (!waiting) { deleteAfterExit = false; deleteOldVersions.IsChecked = false; }
                 window.IsEnabled = true;
@@ -716,6 +757,7 @@ namespace Pack
 
         void Update()
         {
+            UpdatePromo();
             var active = selected.Values;
             bool replacing = active.Any(j => HasUpdate(j.item));
             deleteOldVersions.Visibility = Show(replacing);
@@ -773,6 +815,14 @@ namespace Pack
             refresh.Clear();
             posterSlots.Clear();
             RenderNews();
+            if (page == Danger)
+            {
+                Find<Grid>("Panel").Background = redPanel;
+                apply.Background = Paint("#AC304A");
+                apply.BorderBrush = redEdge;
+                Text("Total").Foreground = Find<System.Windows.Shapes.Path>("BoxIcon").Stroke = red;
+                Find<Border>("Progress").Background = red;
+            }
             var items = Current().ToList();
             Text("Hint").Visibility = Show(search.Text == "");
             Text("ModCount").Text = available.Values.Count(i => !i.camo && !i.IsObject).ToString();
@@ -786,7 +836,7 @@ namespace Pack
                 target == null ? "Укажите папку игры" :
                 !checkedFeed ? "Проверьте обновления" : "Все моды обновлены";
             Find<ScrollViewer>("Scroll").ScrollToHome();
-            int columns = page == Updates || page == Objects || page == News ? 1 : 2;
+            int columns = page == Updates || page == Objects || page == News || page == Danger ? 1 : 2;
             for (int i = 0; i < items.Count; i++)
             {
                 if (i % columns == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -871,7 +921,7 @@ namespace Pack
             AutomationProperties.SetName(box, item.Label);
             DockPanel.SetDock(box,Dock.Left);
             body.Children.Add(box);
-            var illustration = Preview(item, art);
+            var illustration = item.Restricted && item.BonusPreview == null ? new Button { Visibility = Visibility.Collapsed } : Preview(item, art);
             DockPanel.SetDock(illustration,Dock.Right);
             body.Children.Add(illustration);
             var detail = Label("", 13, cyan, true);
@@ -928,6 +978,12 @@ namespace Pack
             border.Child = body;
             string label = !allowed ? "Установлено" : Size(item.size);
             if (HasUpdate(item) && !updateRow) label = "Обновление  ·  " + label;
+            if (item.Restricted)
+            {
+                var version = installed.TryGetValue(item.id, out var current)
+                    ? HasUpdate(item) ? current + " → " + item.version : current : item.version;
+                label = version + "  ·  " + label;
+            }
             bool isNew = recent.Contains(item.id);
             if (!news && isNew && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
             if (duplicates.Contains(item.id)) label = allowed ? "Заменить дубликаты" : "Есть дубликаты";
@@ -938,7 +994,13 @@ namespace Pack
                 border.Background = on ? marked : border.IsMouseOver && allowed ? hover : normal;
                 border.BorderBrush = on ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
                 detail.Foreground = choice?.error != null ? warning : !allowed ? sub : on ? mint : cyan;
-                if (news)
+                if (item.Restricted)
+                {
+                    border.Background = on ? redMarked : border.IsMouseOver && allowed ? redHover : normal;
+                    border.BorderBrush = on ? redEdge : border.IsMouseOver && allowed ? red : edge;
+                    detail.Foreground = !allowed ? sub : red;
+                }
+                else if (news)
                 {
                     border.Background = on ? newsMarked : border.IsMouseOver && allowed ? newsHover : newsSurface;
                     border.BorderBrush = on ? tangerine : border.IsMouseOver && allowed ? newsFocus : newsEdge;

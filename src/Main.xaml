@@ -199,13 +199,79 @@
           </Style></Hyperlink.Style>EnchantressII</Hyperlink></TextBlock>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button x:Name="PromoOpen" Height="36" Padding="8,0,12,0" Margin="0,0,10,0"
+                  Foreground="#F6EBFF" ToolTip="Введите промокод, чтобы получить бонус."
+                  AutomationProperties.Name="Промокод">
+            <Button.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#3E295D" Offset="0"/>
+                <GradientStop Color="#291F40" Offset=".55"/>
+                <GradientStop Color="#352434" Offset="1"/>
+              </LinearGradientBrush>
+            </Button.Background>
+            <Button.BorderBrush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#BD8BFF" Offset="0"/>
+                <GradientStop Color="#74529D" Offset=".58"/>
+                <GradientStop Color="#CC784A" Offset="1"/>
+              </LinearGradientBrush>
+            </Button.BorderBrush>
+            <StackPanel Orientation="Horizontal">
+              <Viewbox Width="24" Height="24" Margin="0,0,5,0" VerticalAlignment="Center">
+                <Canvas Width="48" Height="48" UseLayoutRounding="False">
+                  <Canvas.Resources>
+                    <LinearGradientBrush x:Key="Ribbon" StartPoint="0,0" EndPoint="1,0">
+                      <GradientStop Color="#FF9938" Offset="0"/>
+                      <GradientStop Color="#FFE49A" Offset=".26"/>
+                      <GradientStop Color="#FFAA3E" Offset=".62"/>
+                      <GradientStop Color="#F46127" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Canvas.Resources>
+                  <Rectangle Canvas.Left="8" Canvas.Top="21" Width="32" Height="23" RadiusX="3" RadiusY="3">
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#E1AEFF" Offset="0"/>
+                        <GradientStop Color="#AD66FF" Offset=".4"/>
+                        <GradientStop Color="#6930E9" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
+                  <Path Fill="{StaticResource Ribbon}" Data="M20,23 H28 V44 H20 Z"/>
+                  <Path Fill="#63381982" Data="M8,22 H40 V27 H8 Z"/>
+                  <Path Data="M24,16 C21,2 9,2 11,10 Q12,16 24,16 C27,2 39,2 37,10 Q36,16 24,16"
+                        StrokeThickness="4" StrokeLineJoin="Round">
+                    <Path.Stroke>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#FFE99D" Offset="0"/>
+                        <GradientStop Color="#FFAD3F" Offset=".46"/>
+                        <GradientStop Color="#FF6127" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Path.Stroke>
+                  </Path>
+                  <Rectangle Canvas.Left="5" Canvas.Top="15" Width="38" Height="9" RadiusX="2" RadiusY="2">
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,.3">
+                        <GradientStop Color="#F3D0FF" Offset="0"/>
+                        <GradientStop Color="#C88AFF" Offset=".36"/>
+                        <GradientStop Color="#9351FF" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
+                  <Path Fill="{StaticResource Ribbon}" Data="M19,24 V16 Q19,12 24,12 Q29,12 29,16 V24 Z"/>
+                  <Path Fill="#FFF1BF" Data="M43,0 Q44,5 48,6 Q44,7 43,12 Q42,7 38,6 Q42,5 43,0 Z"/>
+                  <Path Fill="#ECBEFF" Data="M4,4 L5,7 8,8 5,9 4,12 3,9 0,8 3,7 Z M44,29 L45,32 48,33 45,34 44,37 43,34 40,33 43,32 Z"/>
+                </Canvas>
+              </Viewbox>
+              <TextBlock Text="Промокод" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
           <Button x:Name="Choose" Height="36" Padding="13,0" Margin="0,0,12,0">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource LineIcon}" Data="M1 4 L8 4 11 7 21 7 21 19 1 19 Z M1 9 H21"/>
               <TextBlock Text="Папка игры" x:Name="Location" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Border Width="251" Height="36" CornerRadius="6" Background="#1A1C25" BorderThickness="1">
+          <Border Width="218" Height="36" CornerRadius="6" Background="#1A1C25" BorderThickness="1">
             <Border.Style>
               <Style TargetType="Border">
                 <Setter Property="BorderBrush" Value="#30323D"/>
@@ -222,7 +288,9 @@
       </DockPanel>
     </Border>
     <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="#30323D" Background="#191B25">
-      <DockPanel Margin="4,0,26,0">
+      <Grid Margin="4,0,26,0">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
         <StackPanel Orientation="Horizontal">
           <RadioButton x:Name="News" AutomationProperties.Name="Новинки" ToolTip="Новые пакеты за последние 24 часа">
             <RadioButton.Template>
@@ -283,9 +351,32 @@
               </Border>
             </StackPanel>
           </RadioButton>
+          <RadioButton x:Name="Danger" Visibility="Collapsed" Foreground="#FF8796">
+            <RadioButton.Template>
+              <ControlTemplate TargetType="RadioButton">
+                <Border x:Name="DangerBand" Padding="14,2,14,0" BorderThickness="0,0,0,2" BorderBrush="#80303F" Background="#32202B">
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DangerBand" Property="Background" Value="#512431"/></Trigger>
+                  <Trigger Property="IsChecked" Value="True">
+                    <Setter TargetName="DangerBand" Property="Background" Value="#872639"/>
+                    <Setter TargetName="DangerBand" Property="BorderBrush" Value="#FF637A"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="DangerBand" Property="BorderBrush" Value="#FFD0D8"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </RadioButton.Template>
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M10,4 Q12,0 14,4 L23,20 Q24,22 21,22 H3 Q0,22 1,20 Z M12,9 V14 M12,17 V18"/>
+              <TextBlock x:Name="PromoTitle"/>
+              <TextBlock x:Name="DangerCount" Margin="8,1,0,0" FontSize="13" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
         </StackPanel>
-        <CheckBox x:Name="All" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="9,0,0,0"/>
-      </DockPanel>
+        </Viewbox>
+        <CheckBox x:Name="All" Grid.Column="1" Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="9,0,0,0"/>
+      </Grid>
     </Border>
     <Grid x:Name="Panel" Grid.Row="2" ClipToBounds="True">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -298,6 +389,21 @@
       </Grid.Background>
       <Image x:Name="Crest" Grid.RowSpan="2" IsHitTestVisible="False" Opacity=".14" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       <StackPanel>
+      <Border x:Name="PromoPanel" Visibility="Collapsed" Margin="21,14,22,0" Padding="15,11" CornerRadius="7"
+              BorderBrush="#763344" BorderThickness="1" Background="#321D27">
+        <DockPanel>
+          <Button x:Name="PromoLogout" DockPanel.Dock="Right" Content="Выйти и забыть коды" Foreground="#FFADB7"
+                  ToolTip="Установленные моды останутся. Для повторного входа понадобятся промокоды."
+                  Background="#281920" BorderBrush="#754453" Padding="13,7" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          <Button x:Name="PromoRefresh" DockPanel.Dock="Right" Content="Проверить" Padding="13,7" Margin="12,0,0,0" VerticalAlignment="Center"/>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Использование этих модов может привести к блокировке аккаунта." FontWeight="SemiBold"
+                       TextWrapping="Wrap" Foreground="#FF9EAD"/>
+            <TextBlock Text="Если включено автообновление, эти моды обновляются вместе с остальными." Margin="0,3,0,0"
+                       TextWrapping="Wrap" FontSize="13" Foreground="#D6B6C2"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
       <DockPanel x:Name="UpdateOptions" Margin="24,12,23,0" LastChildFill="False">
         <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="10,0,0,0"/>
         <Button x:Name="Check" DockPanel.Dock="Right" Padding="13,6" Foreground="#C3B0FF">

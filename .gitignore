@@ -1,4 +1,8 @@
 /out/
+access.json
+codes-*.txt
+promo.dat
+*.sqlite3
 *.wotmod
 *.pkg
 *.part

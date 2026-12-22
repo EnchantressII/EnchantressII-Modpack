@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -55,6 +56,7 @@ namespace Pack
             movie?.Dispose();
             movie = null;
             previewImage.Source = null;
+            Text("PreviewTitle").Text = Text("PreviewCaption").Text = "";
             overlay.Visibility = Visibility.Collapsed;
             if (previousFocus != null) Keyboard.Focus(previousFocus);
             previousFocus = null;
@@ -68,21 +70,27 @@ namespace Pack
             play.Visibility = restart.Visibility = Visibility.Collapsed;
         }
 
-        async void OpenPreview(Item item)
+        async void OpenPreview(Item item, string notification = null)
         {
             if (disposed || applying || overlay.Visibility == Visibility.Visible) return;
             var request = previewRequest = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             var key = item.Release + "/" + item.key;
             previousFocus = Keyboard.FocusedElement;
-            Text("PreviewTitle").Text = item.title;
-            Text("PreviewCaption").Text = (item.camo || item.IsObject ? "" : "Пример работы   ·   ") + item.description;
+            Text("PreviewTitle").Text = notification == null ? item.title : notification + " «" + item.title + "»";
+            Text("PreviewCaption").Text = (item.camo || item.IsObject || notification != null ? "" : "Пример работы   ·   ") + item.description;
             Text("PreviewStatus").Text = "Загружаю предпросмотр…";
             play.Visibility = restart.Visibility = Visibility.Collapsed;
             overlay.Visibility = Visibility.Visible;
             Find<Button>("PreviewClose").Focus();
             try
             {
-                if (!media.TryGetValue(key, out var bytes))
+                byte[] bytes;
+                if (item.Restricted)
+                {
+                    bytes = item.BonusPreview;
+                    if (!Gif.Valid(bytes)) { MediaError(); return; }
+                }
+                else if (!media.TryGetValue(key, out bytes))
                 {
                     bytes = await Thumbnails.Movie(catalog, item, demo, request.Token);
                     if (disposed || previewRequest != request) return;
@@ -121,9 +129,24 @@ namespace Pack
         {
             var tile = new Border {
                 CornerRadius = new CornerRadius(6), Background = Paint("#24283B"),
-                Width = art ? 158 : 86, Height = art ? 99 : 50, VerticalAlignment = VerticalAlignment.Center
+                Width = item.Restricted ? 125 : art ? 158 : 86, Height = item.Restricted ? 70 : art ? 99 : 50, VerticalAlignment = VerticalAlignment.Center
             };
-            if (art) PaintPreview(tile, item);
+            if (item.Restricted)
+            {
+                if (Gif.Valid(item.BonusPreview))
+                {
+                    try
+                    {
+                        using (var stream = new MemoryStream(item.BonusPreview, false))
+                        {
+                            var photo = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                            tile.Background = new ImageBrush(photo) { Stretch = Stretch.UniformToFill };
+                        }
+                    }
+                    catch (Exception) { /* Keep the play icon if the poster cannot be decoded. */ }
+                }
+            }
+            else if (art) PaintPreview(tile, item);
             else if (!item.camo && !item.IsObject)
             {
                 string key = item.Release + "/" + item.key;

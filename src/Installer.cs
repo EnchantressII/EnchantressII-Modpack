@@ -148,16 +148,25 @@ namespace Pack
                     yield return entry;
         }
 
+        // Some archives append the version to the id. Resolve only authenticated families.
+        static bool Versioned(Item item) => item.Restricted && item.id == "_" + item.key + "_" + item.version;
+        static bool SameFamily(Item item, Package package) =>
+            package.Id == "_" + item.key + "_" + package.Version &&
+            Regex.IsMatch(package.Version, @"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z");
+
         public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null)
         {
-            var ids = new HashSet<string>(known.Select(i => i.id), Names);
+            var items = known.ToArray();
+            var ids = new HashSet<string>(items.Select(i => i.id), Names);
+            var families = items.Where(Versioned).ToArray();
             var result = new Dictionary<string, string>(Names);
             foreach (var p in Inventory(Path.GetFullPath(target)))
             {
-                if (!ids.Contains(p.Id) || !Version.TryParse(p.Version, out var version)) continue;
-                if (result.ContainsKey(p.Id)) duplicates?.Add(p.Id);
-                if (!result.TryGetValue(p.Id, out var prev) || version > new Version(prev))
-                    result[p.Id] = p.Version;
+                var id = families.FirstOrDefault(i => SameFamily(i, p))?.id ?? p.Id;
+                if (!ids.Contains(id) || !Version.TryParse(p.Version, out var version)) continue;
+                if (result.ContainsKey(id)) duplicates?.Add(id);
+                if (!result.TryGetValue(id, out var prev) || version > new Version(prev))
+                    result[id] = p.Version;
             }
             return result;
         }
@@ -311,7 +320,7 @@ namespace Pack
                         Regex.IsMatch(item.file, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\z"),
                         "Некорректное имя или дубликат пакета " + item.file);
                 var next = new Version(item.version);
-                var old = installed.Where(p => Names.Equals(p.Id, item.id)).ToList();
+                var old = installed.Where(p => Names.Equals(p.Id, item.id) || (Versioned(item) && SameFamily(item, p))).ToList();
                 foreach (var p in old)
                 {
                     Require(Version.TryParse(p.Version, out var previous),

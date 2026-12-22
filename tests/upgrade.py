@@ -1,4 +1,4 @@
-"""Exercise legacy migrations and a direct installer upgrade from 1.1.1 to 1.1.3."""
+"""Exercise legacy migrations and a direct installer upgrade from 1.1.3 to 1.2.0."""
 import hashlib
 import json
 import shutil
@@ -17,8 +17,8 @@ PREVIEW = "enchantressii.local_camouflage"
 RETIRED = {MANEUVERS, PREVIEW, CHAT}
 CAMERA = "enchantressii.update.camera"
 BASELINE = "v1.1.0"
-PREVIOUS = "v1.1.1"
-RELEASE = "v1.1.3"
+PREVIOUS = "v1.1.3"
+RELEASE = "v1.2.0"
 UPDATED = {"EnchantressII_Statistics": "2.5.16", "Enchantress_Settings": "2.0.2"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
@@ -49,7 +49,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
     latest = {i["id"]: i for i in current["items"]}
-    legacy = tag not in (BASELINE, PREVIOUS)
+    legacy = tag not in (BASELINE, "v1.1.1", PREVIOUS)
     retired = RETIRED if legacy else set()
     check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
@@ -58,9 +58,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
           "Every unchanged package must still be downloaded from v1.1.0")
     if tag == BASELINE:
         check(prior["newIds"] == [CAMERA], "Unexpected news in the baseline release")
-    if tag == PREVIOUS:
+    if tag in ("v1.1.1", PREVIOUS):
         check(prior["newIds"] == [] and all(i.get("packageTag") == BASELINE for i in old.values()),
-              "Unexpected news or package sources in v1.1.1")
+              f"Unexpected news or package sources in {tag}")
     check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
           and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
     check(latest[CAMERA]["group"] == "3D-объекты" and not latest[CAMERA]["camo"], "Camera must be a separate object")
@@ -238,7 +238,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False):
 
 
 if __name__ == "__main__":
-    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, PREVIOUS):
+    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, "v1.1.1", PREVIOUS):
         for direct in (False, True):
             with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
                 exercise(Path(directory), source, direct=direct)

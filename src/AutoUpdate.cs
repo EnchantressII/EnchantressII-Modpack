@@ -9,8 +9,8 @@ using System.Web.Script.Serialization;
 namespace Pack
 {
     // The profile is a receipt for one EU installation. It contains no executable paths,
-    // URLs, or package filenames. Only Feed.Sync supplies installable packages.
-    internal sealed class AutoUpdate
+    // URLs, credentials or private package IDs. Protected subscriptions live in PromoVault.
+    internal sealed partial class AutoUpdate
     {
         sealed class Profile
         {
@@ -120,7 +120,7 @@ namespace Pack
                 : new Dictionary<string, string>();
             var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
             foreach (var item in candidates)
-                if (installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
+                if (!item.Restricted && installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
             using (Lock())
             {
                 bool first = !File.Exists(profile);
@@ -131,6 +131,7 @@ namespace Pack
                     if (first && !sandbox) UpdateTask.Remove();
                     throw;
                 }
+                TrackPromo(root, game, candidates, installed, reset: true);
             }
         }
 
@@ -140,6 +141,7 @@ namespace Pack
             {
                 File.Delete(profile);
                 if (!sandbox) UpdateTask.Remove();
+                new PromoVault(folder).ClearTracking();
             }
         }
 
@@ -149,7 +151,8 @@ namespace Pack
             root = Client(root);
             var items = added.Where(i => !Catalog.Retired(i.id)).ToArray();
             if (items.Length == 0) return;
-            var path = Installer.DetectTarget(root, Installer.GameVersion(root));
+            var game = Installer.GameVersion(root);
+            var path = Installer.DetectTarget(root, game);
             if (!Directory.Exists(path)) return;
             var installed = Installer.Scan(path, items);
             var confirmed = items.Where(i => installed.TryGetValue(i.id, out var version) && version == i.version).ToArray();
@@ -157,9 +160,10 @@ namespace Pack
             using (Lock())
             {
                 var p = Load();
-                if (p == null || !Same(p.root, root)) return;
-                foreach (var item in confirmed) p.Remember(item);
+                if (p == null || !Same(p.root, root) || Installer.GameVersion(root) != game) return;
+                foreach (var item in confirmed.Where(i => !i.Restricted)) p.Remember(item);
                 Save(p);
+                TrackPromo(root, game, confirmed, installed, reset: false);
             }
         }
 
@@ -186,7 +190,15 @@ namespace Pack
         public int Run(CancellationToken token)
         {
             var p = Load(out bool retired);
-            if (p == null || (!retired && p.versions.Count == 0)) return 0;
+            if (p == null) return 0;
+            // Protected updates must also work with an empty public selection or an unavailable public feed.
+            int updated = RunPromo(p, token);
+            if ((!retired && p.versions.Count == 0) || Load()?.revision != p.revision) return updated;
+            return updated + RunPublic(p, retired, token);
+        }
+
+        int RunPublic(Profile p, bool retired, CancellationToken token)
+        {
             var game = Installer.GameVersion(p.root);
             if (new Version(game) < new Version(p.game))
                 throw new InvalidOperationException("Версия игры стала ниже. Проверьте папку клиента.");
