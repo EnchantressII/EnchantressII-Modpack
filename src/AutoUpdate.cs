@@ -139,8 +139,8 @@ namespace Pack
         {
             using (Lock())
             {
-                File.Delete(profile);
                 if (!sandbox) UpdateTask.Remove();
+                File.Delete(profile);
                 new PromoVault(folder).ClearTracking();
             }
         }
@@ -187,17 +187,20 @@ namespace Pack
             return changed;
         }
 
-        public int Run(CancellationToken token)
+        public int Run(CancellationToken token) => Run(token, game => feed.Sync(game, token), null);
+
+        internal int Run(CancellationToken token, Func<string, List<Item>> resolve, Action<int> progress)
         {
             var p = Load(out bool retired);
             if (p == null) return 0;
             // Protected updates must also work with an empty public selection or an unavailable public feed.
             int updated = RunPromo(p, token);
+            if (updated > 0) progress?.Invoke(updated);
             if ((!retired && p.versions.Count == 0) || Load()?.revision != p.revision) return updated;
-            return updated + RunPublic(p, retired, token);
+            return updated + RunPublic(p, retired, token, resolve);
         }
 
-        int RunPublic(Profile p, bool retired, CancellationToken token)
+        int RunPublic(Profile p, bool retired, CancellationToken token, Func<string, List<Item>> resolve)
         {
             var game = Installer.GameVersion(p.root);
             if (new Version(game) < new Version(p.game))
@@ -223,7 +226,7 @@ namespace Pack
                 }
             }
             if (p.versions.Count == 0) return 0;
-            var release = feed.Sync(game, token).ToDictionary(i => i.id);
+            var release = resolve(game).ToDictionary(i => i.id);
             try { new DiscoveryHistory(folder, catalog).Observe(release.Values, DateTime.UtcNow); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)

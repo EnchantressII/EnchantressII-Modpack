@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Net.Cache;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -46,18 +47,22 @@ namespace Pack
             Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
             ?? throw new InvalidDataException("Нет ресурса " + name);
 
-        public static Catalog Read(Stream stream)
+        internal const int MaxBytes = 512 * 1024;
+        public static Catalog Read(Stream stream) => Read(stream, out _);
+
+        internal static Catalog Read(Stream stream, out byte[] body)
         {
             using (var buffer = new MemoryStream())
             {
                 var chunk = new byte[16384];
                 int n;
                 while ((n = stream.Read(chunk, 0, chunk.Length)) > 0) {
-                    if (buffer.Length + n > 512 * 1024) throw new InvalidDataException("Каталог слишком большой.");
+                    if (buffer.Length + n > MaxBytes) throw new InvalidDataException("Каталог слишком большой.");
                     buffer.Write(chunk, 0, n);
                 }
                 var json = new JavaScriptSerializer { RecursionLimit = 12 };
-                var result = json.Deserialize<Catalog>(Encoding.UTF8.GetString(buffer.ToArray()));
+                body = buffer.ToArray();
+                var result = json.Deserialize<Catalog>(Encoding.UTF8.GetString(body));
                 if (result?.items == null || result.schema != 1 || result.items.Length == 0 ||
                     !Regex.IsMatch(result.tag ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") ||
                     !Version.TryParse(result.tag.Substring(1), out var releaseVersion) ||
@@ -190,7 +195,22 @@ namespace Pack
             releaseBase = new Uri(origin, catalog.repo + "/releases/").AbsoluteUri;
         }
 
-        void Request(string path, CancellationToken token, Action<Stream> receive)
+        static HttpWebResponse Response(HttpWebRequest request)
+        {
+            try { return (HttpWebResponse)request.GetResponse(); }
+            // .NET Framework can expose 304 as a protocol error with a usable response.
+            catch (WebException ex) when (ex.Response is HttpWebResponse reply &&
+                                          reply.StatusCode == HttpStatusCode.NotModified)
+            {
+                return reply;
+            }
+        }
+
+        void Request(string path, CancellationToken token, Action<Stream> receive) =>
+            Request(path, token, receive, null, out _);
+
+        // False means the server explicitly confirmed the supplied validator.
+        bool Request(string path, CancellationToken token, Action<Stream> receive, string validator, out string etag)
         {
             var uri = new Uri(releaseBase + path);
             for (int step = 0; step < 6; step++)
@@ -203,13 +223,31 @@ namespace Pack
                 if (!permitted || uri.UserInfo != "") throw new InvalidDataException("Неизвестный адрес загрузки.");
                 var request = (HttpWebRequest)WebRequest.Create(uri);
                 request.UserAgent = "EnchantressII-Modpack/" + catalog.InstallerTag;
+                if (path == LatestPath)
+                {
+                    request.CachePolicy = new HttpRequestCachePolicy(HttpRequestCacheLevel.BypassCache);
+                    if (validator != null) request.Headers[HttpRequestHeader.IfNoneMatch] = validator;
+                }
                 if (origin.IsLoopback) request.Proxy = null;
                 request.AllowAutoRedirect = false;
                 request.Timeout = 20000;
                 request.ReadWriteTimeout = 45000;
                 using (token.Register(request.Abort))
-                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var response = Response(request))
                 {
+                    token.ThrowIfCancellationRequested();
+                    etag = response.Headers[HttpResponseHeader.ETag];
+                    if (response.StatusCode == HttpStatusCode.NotModified)
+                    {
+                        if (validator == null) throw new InvalidDataException("Нет проверенной копии каталога.");
+                        if (etag == null || CatalogCache.SameTag(validator, etag))
+                            return false;
+                        // A conflicting 304 cannot validate this copy. Retry once without conditions.
+                        validator = null;
+                        uri = new Uri(releaseBase + path);
+                        step = -1;
+                        continue;
+                    }
                     if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400 &&
                         response.Headers["Location"] != null)
                     {
@@ -218,20 +256,116 @@ namespace Pack
                     }
                     if (response.StatusCode != HttpStatusCode.OK) throw new IOException("Сервер не отдал файл.");
                     using (var stream = response.GetResponseStream()) receive(stream);
-                    return;
+                    return true;
                 }
             }
             throw new IOException("Слишком много перенаправлений.");
         }
 
+        const string LatestPath = "latest/download/catalog.json";
+
+        // Store one protected record, never separate validators and bodies. The stable
+        // origin (including a loopback mirror's port and prefix) binds the record to
+        // its feed. Redirect URLs and their short-lived credentials are never saved.
+        sealed class CatalogCache
+        {
+            const DataProtectionScope Scope = DataProtectionScope.CurrentUser;
+            readonly string file;
+            readonly byte[] entropy;
+
+            public CatalogCache(string folder, string source)
+            {
+                using (var sha = SHA256.Create()) entropy = sha.ComputeHash(Encoding.UTF8.GetBytes(source));
+                file = Path.Combine(folder, "catalog", Hash(entropy) + ".dat");
+            }
+
+            static bool Valid(string tag) => tag != null && tag.Length <= 256 &&
+                Regex.IsMatch(tag, @"\A(?:W/)?""[\x21\x23-\x7e]*""\z");
+
+            // If-None-Match uses weak comparison, but the opaque values remain case-sensitive.
+            public static bool SameTag(string sent, string received)
+            {
+                string Opaque(string tag) => tag.StartsWith("W/", StringComparison.Ordinal) ? tag.Substring(2) : tag;
+                return Valid(received) && Opaque(received) == Opaque(sent);
+            }
+
+            static bool Unavailable(Exception ex) => ex is IOException || ex is UnauthorizedAccessException ||
+                ex is CryptographicException || ex is InvalidDataException || ex is ArgumentException ||
+                ex is InvalidOperationException || ex is System.Security.SecurityException;
+
+            public Catalog Read(Catalog baseline, out string tag)
+            {
+                tag = null;
+                try
+                {
+                    if (!File.Exists(file) || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) return null;
+                    byte[] encrypted;
+                    using (var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                    using (var reader = new BinaryReader(stream))
+                    {
+                        if (stream.Length == 0 || stream.Length > Catalog.MaxBytes + 16384) return null;
+                        encrypted = reader.ReadBytes((int)stream.Length);
+                    }
+                    var record = ProtectedData.Unprotect(encrypted, entropy, Scope);
+                    int split = Array.IndexOf(record, (byte)'\n');
+                    if (split < 2 || split > 256) return null;
+                    var etag = Encoding.ASCII.GetString(record, 0, split);
+                    if (!Valid(etag)) return null;
+                    using (var stream = new MemoryStream(record, split + 1, record.Length - split - 1, false))
+                    {
+                        var result = Catalog.Read(stream);
+                        if (result.repo != baseline.repo || new Version(result.tag.Substring(1)) <
+                            new Version(baseline.tag.Substring(1))) return null;
+                        tag = etag;
+                        return result;
+                    }
+                }
+                catch (Exception ex) when (Unavailable(ex)) { return null; }
+            }
+
+            public void Write(string tag, byte[] body)
+            {
+                try
+                {
+                    if (!Valid(tag))
+                    {
+                        if (File.Exists(file)) File.Delete(file);
+                        return;
+                    }
+                    var prefix = Encoding.ASCII.GetBytes(tag + "\n");
+                    var record = new byte[prefix.Length + body.Length];
+                    Buffer.BlockCopy(prefix, 0, record, 0, prefix.Length);
+                    Buffer.BlockCopy(body, 0, record, prefix.Length, body.Length);
+                    var bytes = ProtectedData.Protect(record, entropy, Scope);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    var tmp = file + "." + Guid.NewGuid().ToString("N") + ".part";
+                    try
+                    {
+                        using (var stream = File.Open(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            stream.Write(bytes, 0, bytes.Length);
+                        if (File.Exists(file)) File.Replace(tmp, file, null);
+                        else File.Move(tmp, file);
+                    }
+                    finally { if (File.Exists(tmp)) File.Delete(tmp); }
+                }
+                catch (Exception ex) when (Unavailable(ex)) { /* Caching is optional. */ }
+            }
+        }
+
         internal Catalog Latest(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            Catalog result = null;
             if (local != null) {
                 using (var stream = File.OpenRead(Path.Combine(local, catalog.tag, "catalog.json")))
-                    result = Catalog.Read(stream);
-            } else Request("latest/download/catalog.json", token, s => result = Catalog.Read(s));
+                    return Catalog.Read(stream);
+            }
+            var store = new CatalogCache(cache, releaseBase + LatestPath);
+            var result = store.Read(catalog, out var validator);
+            byte[] body = null;
+            bool received = Request(LatestPath, token, s => result = Catalog.Read(s, out body),
+                                    validator, out var etag);
+            token.ThrowIfCancellationRequested();
+            if (received && result.repo == catalog.repo) store.Write(etag, body);
             return result;
         }
 

@@ -17,13 +17,19 @@ namespace Pack
             var ns = new XmlNamespaceManager(xml.NameTable);
             ns.AddNamespace("s", xml.DocumentElement.NamespaceURI);
             string Value(string query) => xml.SelectSingleNode("/s:Task/" + query, ns)?.InnerText;
-            if (Value("s:Triggers/s:TimeTrigger/s:Repetition/s:Interval") != "PT15M" ||
+            if (Value("s:Triggers/s:TimeTrigger/s:Repetition/s:Interval") != "PT2H" ||
+                Value("s:Triggers/s:LogonTrigger/s:Delay") != "PT2M" ||
+                Value("s:Triggers/s:LogonTrigger/s:UserId") != System.Security.Principal.WindowsIdentity.GetCurrent().User.Value ||
                 Value("s:Principals/s:Principal/s:LogonType") != "InteractiveToken" ||
                 Value("s:Settings/s:MultipleInstancesPolicy") != "IgnoreNew" ||
                 Value("s:Actions/s:Exec/s:Command") != typeof(Patch).Assembly.Location ||
                 Value("s:Actions/s:Exec/s:Arguments") != "--auto-update")
                 throw new Exception("Invalid task definition");
-            Console.WriteLine("OK  In-memory Windows task definition, no registration");
+            xml.LoadXml(UpdateTask.DefinitionXml(true));
+            if (Value("s:Triggers/s:LogonTrigger/s:UserId") != System.Security.Principal.WindowsIdentity.GetCurrent().User.Value ||
+                Value("s:Triggers/s:TimeTrigger") != null || Value("s:Actions/s:Exec/s:Arguments") != "--tray")
+                throw new Exception("Invalid tray definition");
+            Console.WriteLine("OK  Per-user logon, delayed check, two-hour timer, separate tray trigger");
         }
 
         public static int Main(string[] args)

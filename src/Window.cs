@@ -120,8 +120,6 @@ namespace Pack
             InitPreview();
             choose.Visibility = Show(!demo);
             choose.ToolTip = "Выбрать папку World of Tanks EU";
-            automatic.ToolTip = demo ? "Только в тестовой папке. Задачи Windows не создаются." :
-                "Раз в 15 минут Windows проверяет доступные обновления. Обновляются только установленные пакеты, когда игра закрыта.";
             try { autoRoot = updater.Root; profileTime = updater.Modified; }
             catch (Exception ex) { notice = ex.Message; }
             if (demo) {
@@ -140,7 +138,7 @@ namespace Pack
                 SetTarget(Path.Combine(here, "sandbox", "Client"));
             } else {
                 try {
-                    var root = autoRoot ?? FindClient(home);
+                    var root = autoRoot ?? DesktopOptions.FindClient(home);
                     if (root != null) SetTarget(root);
                 }
                 catch (Exception ex) { notice = ex.Message; }
@@ -148,7 +146,14 @@ namespace Pack
             RestorePromoCards();
             var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
             if (settings != null && Compatible && CanSelect(settings)) Select(settings, true, true);
-            window.ContentRendered += async (s,e) => await CheckForUpdates(true);
+            InitDesktop(home);
+            bool initialSync = false;
+            window.ContentRendered += async (s,e) => {
+                if (initialSync) return;
+                initialSync = true;
+                if (desktop.promptLater) OfferNotifications(false);
+                if (page != Updates) await CheckForUpdates(true);
+            };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int index = i;
@@ -190,7 +195,7 @@ namespace Pack
             automatic.Click += (s, e) => ChangeAutomatic();
             var monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
-            nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
+            nextCatalogCheck = DateTime.UtcNow.AddHours(2);
             monitor.Tick += (s,e) => RefreshClient();
             monitor.Start();
             window.Closing += (s, e) => {
@@ -206,22 +211,6 @@ namespace Pack
                 LockPromo();
             };
             tabs[News].IsChecked = true;
-        }
-
-        static string FindClient(string home)
-        {
-            var saved = Path.Combine(home, "client.txt");
-            if (File.Exists(saved))
-            {
-                if (new FileInfo(saved).Length > 4096) return null;
-                var root = File.ReadAllText(saved).Trim();
-                if (root.Length >= 3 && root[1] == ':' && root[2] == '\\' && char.IsLetter(root[0]) &&
-                    Directory.Exists(root)) return root;
-                return null;
-            }
-            var standard = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory), "Games", "World_of_Tanks_EU");
-            return File.Exists(Path.Combine(standard, "win64", "WorldOfTanks.exe")) &&
-                   File.Exists(Path.Combine(standard, "version.xml")) ? standard : null;
         }
 
         void SetTarget(string root)
@@ -264,6 +253,7 @@ namespace Pack
                     notice = "";
                     try { File.WriteAllText(Path.Combine(AutoUpdate.Home, "client.txt"), clientRoot); }
                     catch (Exception) { notice = "Папка выбрана на этот сеанс."; }
+                    if (desktop.tray) DesktopOptions.Watch(desktopHome, autoRoot ?? clientRoot, true);
                     Render();
                     if (!Compatible || !checkedFeed) _ = CheckForUpdates();
                     return true;
@@ -287,7 +277,7 @@ namespace Pack
                 if (disposed || applying || waiting || confirming || clientRoot == null || ExplicitSelection) return;
                 if (demo && Watching && DateTime.UtcNow >= nextPreviewCheck)
                 {
-                    nextPreviewCheck = DateTime.UtcNow.AddMinutes(15);
+                    nextPreviewCheck = DateTime.UtcNow.AddHours(2);
                     applying = true;
                     window.IsEnabled = false;
                     try { await Task.Run(() => updater.Run(lifetime.Token)); }
@@ -316,9 +306,8 @@ namespace Pack
                     if (!demo)
                     {
                         string prompt = "Обновлять установленные моды, камуфляжи и 3D-объекты в\n" + clientRoot +
-                            "?\n\nПланировщик Windows будет проверять обновления каждые 15 минут, даже если окно закрыто." +
+                            "?\n\nПланировщик Windows будет проверять обновления каждые 2 часа, даже если окно закрыто." +
                             " После патча пакеты установятся, когда появится совместимый выпуск и игра будет закрыта.";
-                        if (autoRoot != null && !Watching) prompt += "\n\nПроверки прежней папки прекратятся.";
                         if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
                             MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                     }
@@ -332,7 +321,8 @@ namespace Pack
                     autoRoot = null;
                 }
                 profileTime = updater.Modified;
-                notice = enable ? (demo ? "Автообновление включено на стенде." : "Проверка каждые 15 минут.") :
+                if (desktop.tray) DesktopOptions.Watch(desktopHome, autoRoot ?? clientRoot, true);
+                notice = enable ? (demo ? "Автообновление включено на стенде." : "Проверка каждые 2 часа.") :
                     "Автообновление выключено.";
             }
             catch (Exception ex)
@@ -378,7 +368,7 @@ namespace Pack
         {
             if (disposed || checking || applying || waiting || confirming || (background && ExplicitSelection)) return;
             int number = ++checkNumber;
-            nextCatalogCheck = DateTime.UtcNow.AddMinutes(15);
+            nextCatalogCheck = DateTime.UtcNow.AddHours(2);
             if (!background)
             {
                 checking = true;
@@ -431,6 +421,7 @@ namespace Pack
                 if (clientRoot != null) SetTarget(clientRoot);
                 if (!background) notice = "";
                 ObserveNews(next);
+                RefreshTray();
                 if (changed > 0) notice = "Версии изменились. Выберите обновления заново.";
             }
             catch (Exception ex) {
@@ -439,6 +430,11 @@ namespace Pack
                 if (!background || !Compatible)
                     notice = ex is InvalidDataException || ex is InvalidOperationException ? ex.Message :
                         "GitHub недоступен. Повторите проверку позже.";
+                if (desktop.tray && !demo)
+                {
+                    try { BackgroundCheck.SetTray(desktopHome, "error", "Проверка не завершена"); }
+                    catch (Exception) { }
+                }
                 if (!Compatible) redraw = true;
             }
             finally {
@@ -737,6 +733,11 @@ namespace Pack
                 applying = false;
                 if (!waiting) { deleteAfterExit = false; deleteOldVersions.IsChecked = false; }
                 window.IsEnabled = true;
+                if (committed)
+                {
+                    RefreshTray(files.Count);
+                    OfferNotifications(closeAfterSuccess);
+                }
                 if (closeAfterSuccess) window.Close();
                 else {
                     if (!waiting) RestoreFromTray();
@@ -781,8 +782,20 @@ namespace Pack
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
             check.IsEnabled = !checking && !busy && !waiting;
             choose.IsEnabled = !checking && !waiting && !applying;
+            alerts.IsEnabled = startTray.IsEnabled = !applying && !waiting && !checking;
             automatic.IsEnabled = !applying && !waiting && (!checking || Watching);
-            automatic.IsChecked = Watching;
+            automatic.IsChecked = autoRoot != null;
+            if (autoRoot != null && !Watching)
+            {
+                automatic.Content = "Автообновление включено для другой папки";
+                automatic.ToolTip = autoRoot + "\nСнимите галочку, чтобы остановить обновление этой папки.";
+            }
+            else
+            {
+                automatic.Content = "Обновлять моды автоматически и переносить после патча";
+                automatic.ToolTip = demo ? "Только в тестовой папке. Задачи Windows не создаются." :
+                    "Каждые 2 часа Windows проверяет обновления. Установка начнётся после выхода из игры.";
+            }
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
             list.IsEnabled = !checking && !waiting && !applying;
             apply.IsEnabled = !checking && (!applying || busy) && selected.Count > 0;
@@ -1086,13 +1099,36 @@ namespace Pack
         [STAThread]
         public static void Main(string[] args)
         {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            if (args.Contains("--auto-update")) {
+            string mode = args.Length == 1 ? args[0] : "";
+            if (mode == "--tray" || mode == "--remind-later" || mode == "--auto-update" ||
+                mode == "--check-now" || mode == "--patch-check")
+            {
 #if !DEMO
-                Environment.ExitCode = UpdateTask.Run();
+                try
+                {
+                    if (mode == "--tray")
+                    {
+                        Environment.ExitCode = ResidentTray.Run(AutoUpdate.Home,
+                            () => DesktopOptions.Read(AutoUpdate.Home).tray);
+                    }
+                    else if (mode == "--remind-later") BackgroundCheck.RemindLater(AutoUpdate.Home);
+                    else
+                    {
+                        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                        Environment.ExitCode = UpdateTask.Run(mode);
+                    }
+                }
+                catch (Exception) { Environment.ExitCode = 1; }
 #endif
                 return;
             }
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            ShowWindow(mode == "--updates");
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void ShowWindow(bool updates)
+        {
             try
             {
                 var app = new Application();
@@ -1101,6 +1137,7 @@ namespace Pack
 #else
                 var main = new MainWindow(false);
 #endif
+                if (updates) main.OpenUpdates();
                 app.Run(main.window);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Enchantress II", MessageBoxButton.OK, MessageBoxImage.Error); }

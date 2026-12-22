@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -7,12 +8,12 @@ using System.Threading;
 
 namespace Pack
 {
-    // Per-user Windows Task Scheduler registration. Only an explicit opt-in in the release UI
-    // calls Install. Preview uses the same profile/installer with no OS integration.
+    // One short-lived check and, only if requested, a separate per-session tray icon.
     internal static class UpdateTask
     {
         static string User => WindowsIdentity.GetCurrent().User.Value;
         static string Name => "EnchantressII Modpack " + User;
+        static string TrayName => "EnchantressII Modpack Tray " + User;
         const int InteractiveToken = 3;
 
         static dynamic Scheduler()
@@ -22,76 +23,129 @@ namespace Pack
             return scheduler;
         }
 
-        static dynamic Definition(dynamic service, string executable)
+        static dynamic Definition(dynamic service, string executable, bool tray)
         {
             dynamic task = service.NewTask(0);
-            task.RegistrationInfo.Description = "Обновление модпака EnchantressII и перенос после патчей WoT EU.";
+            task.RegistrationInfo.Description = tray ? "Значок модпака EnchantressII в области уведомлений." :
+                "Проверка обновлений EnchantressII через две минуты после входа и каждые два часа.";
             task.Principal.UserId = User;
             task.Principal.LogonType = InteractiveToken;
             task.Principal.RunLevel = 0;
             task.Settings.MultipleInstances = 2; // IgnoreNew
             task.Settings.DisallowStartIfOnBatteries = false;
             task.Settings.StopIfGoingOnBatteries = false;
-            task.Settings.StartWhenAvailable = true;
+            task.Settings.StartWhenAvailable = !tray;
             task.Settings.ExecutionTimeLimit = "PT0S";
-            dynamic timer = task.Triggers.Create(1); // TASK_TRIGGER_TIME, indefinite repetition
-            timer.StartBoundary = DateTime.Now.AddMinutes(1).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
-            timer.Repetition.Interval = "PT15M";
+            dynamic login = task.Triggers.Create(9); // TASK_TRIGGER_LOGON
+            login.UserId = User;
+            if (!tray)
+            {
+                login.Delay = "PT2M";
+                dynamic timer = task.Triggers.Create(1);
+                timer.StartBoundary = DateTime.Now.AddMinutes(2).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+                timer.Repetition.Interval = "PT2H";
+            }
             dynamic run = task.Actions.Create(0);
             run.Path = executable;
-            run.Arguments = "--auto-update";
+            run.Arguments = tray ? "--tray" : "--auto-update";
             return task;
         }
 
-        // Build an in-memory definition for inspection. This does not register or start a task.
-        internal static string DefinitionXml() => Definition(Scheduler(), Assembly.GetExecutingAssembly().Location).XmlText;
+        internal static string DefinitionXml(bool tray = false) =>
+            Definition(Scheduler(), Assembly.GetExecutingAssembly().Location, tray).XmlText;
 
-        public static void Install(string folder, string tag)
+        static void Delete(dynamic root, string name)
+        {
+            try { root.DeleteTask(name, 0); }
+            catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { }
+        }
+
+        static string CopyWorker(string folder, string tag)
         {
             var source = Assembly.GetExecutingAssembly().Location;
             string directory = Directory.CreateDirectory(Path.Combine(folder, "worker", tag)).FullName;
             string worker = Path.Combine(directory, Feed.InstallerName(tag));
-            if (!string.Equals(source, worker, StringComparison.OrdinalIgnoreCase))
+            // An active icon can be using this exact file. Tags identify immutable releases.
+            if (string.Equals(source, worker, StringComparison.OrdinalIgnoreCase) ||
+                (File.Exists(worker) && SameFile(source, worker))) return worker;
+            string tmp = worker + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
             {
-                string tmp = worker + "." + Guid.NewGuid().ToString("N") + ".part";
-                try
-                {
-                    File.Copy(source, tmp);
-                    if (File.Exists(worker)) File.Replace(tmp, worker, null);
-                    else File.Move(tmp, worker);
-                }
-                finally { if (File.Exists(tmp)) File.Delete(tmp); }
+                File.Copy(source, tmp);
+                if (File.Exists(worker)) File.Replace(tmp, worker, null);
+                else File.Move(tmp, worker);
             }
-            dynamic service = Scheduler();
-            dynamic task = Definition(service, worker);
-            service.GetFolder(@"\").RegisterTaskDefinition(Name, task, 6, User, null, InteractiveToken, null);
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
+            return worker;
         }
 
-        public static void Remove()
+        static bool SameFile(string first, string second)
         {
-            try { Scheduler().GetFolder(@"\").DeleteTask(Name, 0); }
-            catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { } // Already removed
+            using (var a = File.OpenRead(first))
+            using (var b = File.OpenRead(second))
+            using (var h = System.Security.Cryptography.SHA256.Create())
+                return a.Length == b.Length && Convert.ToBase64String(h.ComputeHash(a)) == Convert.ToBase64String(h.ComputeHash(b));
         }
 
-        public static int Run()
+        public static void Install(string folder, string tag) =>
+            Configure(folder, tag, DesktopOptions.Read(folder), true);
+
+        public static void Remove() =>
+            Configure(AutoUpdate.Home, Catalog.BuiltIn().InstallerTag, DesktopOptions.Read(AutoUpdate.Home), false);
+
+        // Only called on explicit changes or when migrating already enabled features to a newer worker.
+        internal static void Configure(string home, string tag, DesktopOptions options, bool automatic)
+        {
+            string saved = Path.Combine(home, "worker-version.txt");
+            var previous = File.Exists(saved) ? File.ReadAllText(saved).Trim() : "";
+            if (previous != "" && previous != tag &&
+                Version.TryParse(previous.TrimStart('v'), out var newer) && newer > new Version(tag.Substring(1)))
+                throw new InvalidOperationException("Откройте более новую версию установщика.");
+            bool active = automatic || options.Enabled;
+            var worker = active ? CopyWorker(home, tag) : null;
+            dynamic service = Scheduler();
+            dynamic root = service.GetFolder(@"\");
+            if (options.notify) UpdateNotice.Install(home, worker);
+            else UpdateNotice.Remove(home);
+            if (active) root.RegisterTaskDefinition(Name, Definition(service, worker, false), 6, User, null, InteractiveToken, null);
+            else Delete(root, Name);
+            if (!options.tray || previous != tag) ResidentTray.Stop(home);
+            if (options.tray)
+            {
+                dynamic task = root.RegisterTaskDefinition(TrayName, Definition(service, worker, true), 6,
+                                                            User, null, InteractiveToken, null);
+                if (previous != tag)
+                {
+                    // Task Scheduler may still be reporting the old process after it released its icon.
+                    for (int i = 0; i < 30 && (int)task.State == 4; i++) Thread.Sleep(50);
+                }
+                if ((int)task.State != 4) task.Run(null);
+            }
+            else Delete(root, TrayName);
+            if (active) DesktopOptions.Write(saved, tag);
+            else File.Delete(saved);
+        }
+
+        internal static void Migrate(string home, string tag, DesktopOptions options, bool automatic)
+        {
+            if (!automatic && !options.Enabled) return;
+            var path = Path.Combine(home, "worker-version.txt");
+            if (File.Exists(path) && File.ReadAllText(path).Trim() == tag &&
+                File.Exists(Path.Combine(home, "worker", tag, Feed.InstallerName(tag)))) return;
+            Configure(home, tag, options, automatic);
+        }
+
+        public static int Run(string mode)
         {
             var home = AutoUpdate.Home;
-            string log = Path.Combine(home, "last-check.txt");
             try
             {
                 var catalog = Catalog.BuiltIn();
-                var job = new AutoUpdate(home, catalog, new Feed(catalog, Path.Combine(home, "cache")), false);
-                if (job.Root == null) return 0;
-                int count = job.Run(CancellationToken.None);
-                File.WriteAllText(log, DateTime.Now + "  Обновлено пакетов — " + count);
-                return 0;
+                var feed = new Feed(catalog, Path.Combine(home, "cache"));
+                var job = new AutoUpdate(home, catalog, feed, false);
+                return new BackgroundCheck(home, catalog, feed, job).Run(mode);
             }
-            catch (Exception ex)
-            {
-                try { File.WriteAllText(log, DateTime.Now + "  " + ex.Message); }
-                catch (Exception) { /* A background check must never display a dialog. */ }
-                return 1;
-            }
+            catch (Exception) { return 1; } // Never display modal UI from the scheduler.
         }
     }
 }

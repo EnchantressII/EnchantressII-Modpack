@@ -31,13 +31,19 @@ try {
     $libs = 'mscorlib','System','System.Core','System.Security','Microsoft.CSharp','System.Xml','System.Web.Extensions','System.IO.Compression','System.Drawing','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Windows.Forms'
     $common = @('/nologo','/nostdlib+','/langversion:latest','/deterministic+','/optimize+','/platform:x64','/codepage:65001','/nowarn:0649','/resource:catalog/catalog.json,catalog.json')
     foreach ($lib in $libs) { $common += "/r:$refs\$lib.dll" }
+    $winmd = Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata" -Directory |
+        Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path -LiteralPath "$($_.FullName)\Windows.winmd") } |
+        Sort-Object { [version]$_.Name } | Select-Object -Last 1
+    if (!$winmd) { throw 'Install the Windows 10 or 11 SDK for desktop notifications.' }
+    $common += "/r:$refs\Facades\System.Runtime.dll", "/r:$($winmd.FullName)\Windows.winmd"
     if ($catalog.items | Where-Object bundled) { throw 'All packages must be downloadable.' }
     $ui = @('/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
     $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
-    $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs')
+    $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs',
+        'src/BackgroundCheck.cs','src/DesktopOptions.cs','src/ResidentTray.cs','src/UpdateNotice.cs')
     $info = 'out/ReleaseInfo.g.cs'
     @(
         'using System.Reflection;'
@@ -48,7 +54,7 @@ try {
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
         "[assembly: AssemblyMetadata(`"PromoServer`", `"$PromoServer`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
@@ -83,8 +89,14 @@ try {
     }
     $hashes | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding Ascii
     if ($Tests) {
+        Build-Executable 'out/DesktopUsage.exe' @('tests/DesktopUsage.cs','/target:exe','/main:Pack.DesktopUsage')
+        Build-Executable 'out/Scheduler.exe' @('tests/Scheduler.cs','/target:exe','/main:Pack.SchedulerTests')
+        Build-Executable 'out/ResidentTray.exe' @('src/ResidentTray.cs','tests/ResidentTray.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.ResidentTrayTests')
         Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
         $common += '/define:ISOLATED_TESTS'
+        Build-Executable 'out/Background.exe' ($app + $ui + 'tests/Background.cs' + '/target:exe' + '/main:Pack.BackgroundTests')
+        Build-Executable 'out/UpdateNotice.exe' @('src/UpdateNotice.cs','tests/UpdateNotice.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.UpdateNoticeTests')
+        Build-Executable 'out/CatalogCache.exe' ($core + @('tests/CatalogCache.cs','/target:exe','/main:Pack.CatalogCacheTests'))
         if (Test-Path -LiteralPath 'tests/Promo.cs') {
             Build-Executable 'out/Promo.exe' ($app + $ui + 'tests/Promo.cs' + '/target:exe' + '/main:Pack.PromoTests')
         }

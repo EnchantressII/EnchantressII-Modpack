@@ -130,12 +130,38 @@ namespace Pack
             }
         }
 
-        static IEnumerable<Package> Inventory(string folder)
+        static IEnumerable<string> PackageFiles(string folder)
         {
             PlainPath(folder);
             foreach (var path in Directory.EnumerateFiles(folder, "*.wotmod"))
+                if (Names.Equals(Path.GetExtension(path), ".wotmod")) yield return path;
+            foreach (var subfolder in Directory.EnumerateDirectories(folder))
+                foreach (var path in PackageFiles(subfolder)) yield return path;
+        }
+
+        // A cheap change detector for notifications only. Never authorize installation from this stamp.
+        internal static string NotificationStamp(string folder)
+        {
+            using var buffer = new MemoryStream();
+            using var writer = new BinaryWriter(buffer);
+            foreach (var path in PackageFiles(folder).OrderBy(p => p, Names))
             {
-                if (!Names.Equals(Path.GetExtension(path), ".wotmod")) continue;
+                PlainPath(path);
+                var file = new FileInfo(path);
+                writer.Write(path);
+                writer.Write(file.Length);
+                writer.Write(file.CreationTimeUtc.Ticks);
+                writer.Write(file.LastWriteTimeUtc.Ticks);
+            }
+            writer.Flush();
+            using var hash = SHA256.Create();
+            return Convert.ToBase64String(hash.ComputeHash(buffer.ToArray()));
+        }
+
+        static IEnumerable<Package> Inventory(string folder)
+        {
+            foreach (var path in PackageFiles(folder))
+            {
                 Package entry;
                 // Unrecognised packages are never moved. A matching filename still blocks installation.
                 try { entry = Inspect(path); }
@@ -143,9 +169,6 @@ namespace Pack
                 catch (XmlException) { continue; }
                 if (entry != null) yield return entry;
             }
-            foreach (var subfolder in Directory.EnumerateDirectories(folder))
-                foreach (var entry in Inventory(subfolder))
-                    yield return entry;
         }
 
         // Some archives append the version to the id. Resolve only authenticated families.
@@ -178,12 +201,20 @@ namespace Pack
 
 #if ISOLATED_TESTS
         internal static Func<string, bool> TestClientRunning;
+        internal static Func<int> TestClientId;
 #endif
 
-        internal static bool ClientRunning(string root)
+        internal static bool ClientRunning(string root) => ClientRunning(root, out _);
+
+        internal static bool ClientRunning(string root, out int processId)
         {
+            processId = 0;
 #if ISOLATED_TESTS
-            if (TestClientRunning != null) return TestClientRunning(root);
+            if (TestClientRunning != null)
+            {
+                processId = TestClientId?.Invoke() ?? 0;
+                return TestClientRunning(root);
+            }
 #endif
             var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             foreach (var name in new[] { "WorldOfTanks", "WorldOfTanks64", "WorldOfTanks32" })
@@ -193,6 +224,7 @@ namespace Pack
                 {
                     foreach (var process in processes)
                     {
+                        processId = process.Id;
                         string path;
                         try { path = process.MainModule?.FileName; }
                         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception ||

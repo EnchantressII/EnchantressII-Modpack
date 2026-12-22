@@ -404,8 +404,7 @@
           </StackPanel>
         </DockPanel>
       </Border>
-      <DockPanel x:Name="UpdateOptions" Margin="24,12,23,0" LastChildFill="False">
-        <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="10,0,0,0"/>
+      <DockPanel x:Name="UpdateOptions" Margin="24,12,23,0">
         <Button x:Name="Check" DockPanel.Dock="Right" Padding="13,6" Foreground="#C3B0FF">
           <StackPanel Orientation="Horizontal">
             <Path Style="{StaticResource LineIcon}" Width="16" Height="16" Data="M2,9 A9,9 0 0 1 18,5 L20,8 M20,2 V8 H14 M20,13 A9,9 0 0 1 4,17 L2,14 M2,20 V14 H8"/>
@@ -413,6 +412,15 @@
           </StackPanel>
         </Button>
         <TextBlock x:Name="ClientVersion" DockPanel.Dock="Right" Foreground="{StaticResource Sub}" Margin="16,0" VerticalAlignment="Center"/>
+        <StackPanel>
+          <WrapPanel>
+            <CheckBox x:Name="UpdateAlerts" Content="Уведомлять об обновлениях" Padding="9,0,0,0" Margin="0,0,22,6"
+                      ToolTip="Через 2 минуты после входа в Windows и каждые 2 часа. Во время игры уведомления отложены."/>
+            <CheckBox x:Name="StartTray" Content="Значок в трее при входе в Windows" Padding="9,0,0,0" Margin="0,0,0,6"
+                      ToolTip="Двойной щелчок открывает обновления. Правый щелчок открывает меню."/>
+          </WrapPanel>
+          <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="9,0,0,0"/>
+        </StackPanel>
       </DockPanel>
       <Border x:Name="InstallerBanner" Margin="20,12,20,0" BorderBrush="#484366" BorderThickness="1" Padding="16,12" CornerRadius="8" Visibility="Collapsed">
         <Border.Background>
