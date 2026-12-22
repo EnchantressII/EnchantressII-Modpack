@@ -1,5 +1,11 @@
 # История изменений
 
+## [1.2.4](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.2.4) • Прицел при залповой стрельбе
+
+- [Отзывчивый прицел 1.2.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.2.4/EnchantressII_Reticle_1.2.3.wotmod) сохраняет частое обновление маркера при подготовке залпа и в режиме двух активных стволов у британских двустволок.
+- При переключении режима клиент сразу проверяет траектории обоих стволов. Частота отправки данных на сервер остаётся прежней.
+- При переходе с модпака 1.2.3 достаточно обновить «Отзывчивый прицел». Остальные 45 пакетов не изменились.
+
 ## [1.2.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.2.3) • Предупреждение о неполном магазине
 
 - [Неполный магазин 1.0.3](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.2.3/EnchantressII_LoadInfo_1.0.3.wotmod) теперь выводит над прицелом **«Нехватка боеприпасов!!!»**. Условия срабатывания, звук и анимация сохранились. Обновлены [предпросмотр](previews/EnchantressII_LoadInfo.gif) и миниатюра.

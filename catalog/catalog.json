@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.3",
+  "tag": "v1.2.4",
   "game": "2.4.2.2",
   "newIds": [],
   "items": [
@@ -615,16 +615,16 @@
       "id": "enchantressii.reticle",
       "key": "EnchantressII_Reticle",
       "title": "Отзывчивый прицел",
-      "description": "Чаще обновляет положение прицела на экране.",
+      "description": "Чаще обновляет положение прицела, в том числе при подготовке залпа.",
       "group": "Прицел",
       "camo": false,
-      "file": "EnchantressII_Reticle_1.2.2.wotmod",
-      "version": "1.2.2",
-      "size": 15398,
-      "sha256": "42562b867007c1ff40ae1900678787993a6c3b1277daa6c4c6f43355e0cd67e2",
+      "file": "EnchantressII_Reticle_1.2.3.wotmod",
+      "version": "1.2.3",
+      "size": 15602,
+      "sha256": "60e253a7fd29cbb282cdb260792e3ce9fa66bccccb71844e524466eaf9b81bf4",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.2.4"
     },
     {
       "id": "enchantressii.dispersion",

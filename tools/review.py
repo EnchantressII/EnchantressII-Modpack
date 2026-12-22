@@ -44,7 +44,7 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-previous='v1.2.2'
+previous='v1.2.3'
 baseline=subprocess.check_output(['git', 'show', f'{previous}:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
@@ -73,7 +73,7 @@ def tile(i):
     update=updates[i['id']]+' → '+version if i['id'] in updates else ''
     return f"""<button class="card" data-group="{cat}" data-gif="../previews/{key}.gif" data-change="{int(change)}" data-new="{int(i['id'] in c['newIds'])}" data-update="{update}">
     <div class="art">{artwork}<i aria-hidden="true"><svg width="12" height="14" viewBox="0 0 12 14"><path fill="currentColor" d="M0 0L12 7L0 14Z"/></svg></i></div><div class="copy"><small>{cat}　 <b>{label}</b></small><strong>{title}</strong><p>{description}</p>{sizes}</div></button>"""
-keys=['EnchantressII_LoadInfo','Enchantress_Settings','EnchantressII_Statistics','__EnchantressII_Update_Camera']
+keys=['EnchantressII_Reticle','EnchantressII_LoadInfo','Enchantress_Settings','EnchantressII_Statistics','__EnchantressII_Update_Camera']
 items=sorted(c['items'],key=lambda x: (x['camo'], keys.index(x['key']) if x['key'] in keys else 9, x['title'].casefold().replace('ё','е')))
 cards='\n'.join(map(tile,items))
 html="""<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -108,8 +108,7 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 <div class="hero"><h1>EnchantressII<em>_v__VERSION__</em></h1>
 <p>WoT EU 2.4.2.2 · Изменения по сравнению с версией __PREVIOUS__</p>
 <ul>
-<li>«Неполный магазин» 1.0.3 показывает «Нехватка боеприпасов!!!», если в начале перезарядки в магазине ещё есть снаряды.</li>
-<li>«Настройки Enchantress» 2.0.3 показывают ту же надпись в редакторе Alt+K.</li>
+<li>«Отзывчивый прицел» 1.2.3 чаще обновляет маркер при подготовке залпа и в режиме двух активных стволов у британских танков.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>

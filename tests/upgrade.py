@@ -20,17 +20,21 @@ BASELINE = "v1.1.0"
 LOOT_RELEASE = "v1.2.1"
 # The live v1.2.1 catalog received Loot 1.3.0 after the original Git tag.
 LOOT_REFRESH = "ee007ec9a9f56748661db6dea35a470ce2fb0649"
-PREVIOUS = "v1.2.2"
-RELEASE = "v1.2.3"
-SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, PREVIOUS)
+MARKS_RELEASE = "v1.2.2"
+PREVIOUS = "v1.2.3"
+RELEASE = "v1.2.4"
+SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, PREVIOUS)
 LOOT = "Enchantress_Loot"
 MARKS = "EnchantressII_Marks"
 LOAD_INFO = "EnchantressII_LoadInfo"
 SETTINGS = "Enchantress_Settings"
-PRIOR_TAGS = {LOOT_REFRESH: {LOOT: LOOT_RELEASE}, PREVIOUS: {LOOT: LOOT_RELEASE, MARKS: PREVIOUS}}
-PACKAGE_TAGS = {**PRIOR_TAGS[PREVIOUS], LOAD_INFO: RELEASE, SETTINGS: RELEASE}
+RETICLE = "EnchantressII_Reticle"
+PRIOR_TAGS = {LOOT_REFRESH: {LOOT: LOOT_RELEASE}}
+PRIOR_TAGS[MARKS_RELEASE] = {**PRIOR_TAGS[LOOT_REFRESH], MARKS: MARKS_RELEASE}
+PRIOR_TAGS[PREVIOUS] = {**PRIOR_TAGS[MARKS_RELEASE], LOAD_INFO: PREVIOUS, SETTINGS: PREVIOUS}
+PACKAGE_TAGS = {**PRIOR_TAGS[PREVIOUS], RETICLE: RELEASE}
 UPDATED = {LOOT: "1.3.0", MARKS: "1.0.2", "EnchantressII_Statistics": "2.5.16",
-           LOAD_INFO: "1.0.3", SETTINGS: "2.0.3"}
+           LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
 
@@ -88,9 +92,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         expected_changes = {key for key, source in PACKAGE_TAGS.items() if prior_tags.get(key) != source}
         check(changed_keys == expected_changes, f"Unexpected updates since {revision}: {changed_keys}")
-    if tag == PREVIOUS:
+    if tag in (MARKS_RELEASE, PREVIOUS):
         check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items()),
-              "ZIP downloads must remain unchanged since " + PREVIOUS)
+              "ZIP downloads must remain unchanged since " + tag)
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
           "Unexpected package versions for " + RELEASE)
     for uid, item in latest.items():
@@ -126,7 +130,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     target.mkdir(parents=True)
     cache = home / "cache"
     cache.mkdir()
-    empty_cache = tag in (LOOT_RELEASE, PREVIOUS) and not direct
+    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, PREVIOUS) and not direct
     for row in selected:
         # Reuse a byte-identical local release if an earlier build directory was pruned.
         source = next((p for p in (ROOT / "out" / version / row["file"]
