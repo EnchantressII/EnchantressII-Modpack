@@ -334,6 +334,10 @@ def stage(args):
     assign_package_tags(rows, args.tag, previous)
     manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game,
                     newIds=new_ids(args.tag, rows, previous), items=rows)
+    if getattr(args, 'keep_news', False):
+        if not previous or previous['items'] != rows or previous['game'] != game:
+            raise ValueError('--keep-news requires an installer-only release')
+        manifest['newIds'] = previous.get('newIds', [])
     validate_package_tags(manifest, pending=True)
     if previous:
         for old in previous['items']:
@@ -409,5 +413,6 @@ if __name__ == "__main__":
     cli.add_argument('--source', type=Path, action='append', required=True)
     cli.add_argument('--hardlink', action='store_true', help='Reuse unchanged .wotmod files from the previous local release')
     cli.add_argument('--camo-only', action='store_true')
+    cli.add_argument('--keep-news', action='store_true', help='Carry the last announcements into an installer-only patch')
     cli.add_argument('--refresh', action='store_true', help="Update the reviewed catalog after adding a new release")
     stage(cli.parse_args())

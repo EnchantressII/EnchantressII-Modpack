@@ -188,6 +188,7 @@ namespace Pack
                 foreach (var item in picks) Choose(item, enable);
                 Update();
             };
+            Find<Button>("CleanOld").Click += (s, e) => CleanOldPackages();
             reset.Click += (s, e) => {
                 StopWaiting();
                 selected.Clear();
@@ -1070,6 +1071,9 @@ namespace Pack
             Text("ApplyLabel").Text = waiting || busy ? "Отменить" : broken != null ? "Повторить" : target == null ? "Папка игры" :
                 removing ? "Применить" : onlyUpdates ? "Обновить" : "Установить";
             reset.Visibility = Show(ChangeCount > 0 && !applying);
+            var cleanup = Find<Button>("CleanOld");
+            cleanup.Visibility = Show(page == Updates && !replacing);
+            cleanup.IsEnabled = clientRoot != null && !checking && !applying && !waiting && !confirming && !changingOptions;
             Text("Summary").Foreground = removing ? red : window.Foreground;
             Text("Summary").Text = removing ? (active.Count > 0 ? "Выбрано " + active.Count + " · " : "") +
                 "К удалению " + removals.Count : active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;

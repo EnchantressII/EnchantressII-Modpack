@@ -27,7 +27,8 @@ REFRESHES = {LOOT_RELEASE: LOOT_REFRESH, RETICLE_RELEASE: "556e90143cffa418cac53
 PREVIOUS = "v1.2.5"
 MARKS_REFRESH = "v1.2.6"
 REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
-RELEASE = "v1.2.7"
+TRANSFER_RELEASE = "v1.2.7"
+RELEASE = "v1.2.8"
 ADDED = {"enchantressii.equipment_transfer": "EnchantressII_EquipmentTransfer",
          "enchantressii.exterior_transfer": "EnchantressII_ExteriorTransfer"}
 SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH)
@@ -86,7 +87,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     check(current["newIds"] == list(ADDED), "Only the new hangar mods belong in News")
     for uid, key in ADDED.items():
         row = latest[uid]
-        check(row["key"] == key and row["version"] == "1.0.3" and row["packageTag"] == RELEASE
+        check(row["key"] == key and row["version"] == "1.0.3" and row["packageTag"] == TRANSFER_RELEASE
               and row["group"] == "Ангар" and not row["camo"], "Unexpected transfer mod: " + uid)
     if revision == REFRESHES[MARKS_REFRESH]:
         check(current["items"][:-len(ADDED)] == prior["items"], "Changed an existing package")
@@ -287,6 +288,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
 
 
 if __name__ == "__main__":
+    previous = json.loads(subprocess.check_output(["git", "show", TRANSFER_RELEASE + ":catalog/catalog.json"], cwd=ROOT))
+    check(dict(previous, tag=RELEASE) == json.loads((ROOT / "catalog/catalog.json").read_bytes()),
+          "Installer-only update must keep all previous packages and news")
     for source in REFRESHES:
         with tempfile.TemporaryDirectory(prefix="eii-upgrade-refreshed-") as directory:
             exercise(Path(directory), source, refreshed=True)

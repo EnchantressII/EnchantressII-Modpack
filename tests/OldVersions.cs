@@ -232,6 +232,47 @@ namespace Pack
             Console.WriteLine("Uninstall: duplicates, scope, stale selection, profile rollback, update and live lock OK");
         }
 
+        static void Cleanup(string work)
+        {
+            var root = Path.Combine(work, "manual-cleanup");
+            var active = Path.Combine(root, "mods", Game, Name);
+            var prior = Path.Combine(root, "mods", "2.4.1.1", "sub", OldName);
+            var backup = Path.Combine(root, "EnchantressII_Backups", "20261223-001122-123456abcdef", Name);
+            var other = Path.Combine(root, "mods", "2.4.0.0", OldName);
+            var future = Path.Combine(root, "mods", "2.4.3.0", OldName);
+            var pending = Path.Combine(root, "EnchantressII_Backups", "20261223-001122-123456abcdef.pending", Name);
+            var renamed = Path.Combine(root, "mods", "2.4.1.1", "custom.wotmod");
+            var keep = new[] { active, other, future, pending, renamed };
+            Package(active, Current, "current");
+            Package(prior, Previous, "old");
+            Package(backup, Current, "backup");
+            Package(other, Previous, "foreign", "foreign.mod");
+            Package(future, Previous, "future");
+            Package(pending, Current, "pending");
+            Package(renamed, Previous, "custom");
+            var xml = Path.Combine(root, "version.xml");
+            void SetGame(string v) => File.WriteAllText(xml,
+                $"<version.xml><version>{v}</version><meta><realm>EU</realm></meta></version.xml>");
+            SetGame(Game);
+            var items = new[] { new Item { id = Id, file = Name, version = Current } };
+            var list = Installer.FindOld(root, Game, items);
+            Check(list.Length == 2 && list[0].File == prior && list[1].Backup && list[1].File == backup, "Wrong cleanup scope");
+            SetGame("2.4.1.1");
+            Reject<InvalidOperationException>(() => Installer.DeleteOld(root, Game, items, list));
+            SetGame(Game);
+            Installer.TestClientRunning = _ => true;
+            Reject<Installer.ClientRunningException>(() => Installer.DeleteOld(root, Game, items, list));
+            Installer.TestClientRunning = _ => false;
+            File.SetLastWriteTimeUtc(prior, DateTime.UtcNow.AddMinutes(-5));
+            Reject<InvalidOperationException>(() => Installer.DeleteOld(root, Game, items, list));
+            list = Installer.FindOld(root, Game, items);
+            Check(Installer.DeleteOld(root, Game, items, list.Take(1).ToArray()) == 1 &&
+                  !File.Exists(prior) && File.Exists(backup), "Cleanup changed backups without opt-in");
+            Check(Installer.DeleteOld(root, Game, items, list.Skip(1).ToArray()) == 1 &&
+                  !File.Exists(backup) && keep.All(File.Exists), "Cleanup changed unrelated files");
+            Console.WriteLine("OK  Manual cleanup, stale list, game running, old folders and opt-in backups");
+        }
+
         static void Main()
         {
             var work = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),
@@ -239,6 +280,7 @@ namespace Pack
             try
             {
                 Installer.TestClientRunning = _ => false;
+                Cleanup(work);
                 Uninstall(work);
                 var ordinary = new Client(work, "default");
                 Package(ordinary.Old, Previous, "old");

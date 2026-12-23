@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -35,7 +36,66 @@ namespace Pack
         }
 
         readonly Uri origin;
-        string bearer, code, game;
+        string bearer, code, game, device;
+
+        // Random per-installation key, independent of the saved promo grants. Keep it across logout.
+        // Each short code gets a different proof. No Windows identifiers are sent.
+        static string DeviceProof(string code)
+        {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                       "EnchantressII", "Modpack");
+#if ISOLATED_TESTS
+            root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sandbox");
+#endif
+            string path = Path.Combine(root, "bonus-device.dat");
+            byte[] secret = null;
+            var entropy = Encoding.UTF8.GetBytes("EnchantressII/bonus-device/v1");
+            try
+            {
+                Directory.CreateDirectory(root);
+                using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_BonusDevice"))
+                {
+                    try {
+                        if (!mutex.WaitOne(5000)) throw new IOException("Ключ устройства занят. Повторите попытку.");
+                    }
+                    catch (AbandonedMutexException) { }
+                    try
+                    {
+                        if (!File.Exists(path))
+                        {
+                            secret = new byte[32];
+                            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(secret);
+                            var sealedKey = ProtectedData.Protect(secret, entropy, DataProtectionScope.LocalMachine);
+                            var bytes = ProtectedData.Protect(sealedKey, entropy, DataProtectionScope.CurrentUser);
+                            string temp = path + "." + Guid.NewGuid().ToString("N") + ".part";
+                            try
+                            {
+                                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                                {
+                                    output.Write(bytes, 0, bytes.Length);
+                                    output.Flush(true);
+                                }
+                                File.Move(temp, path);
+                            }
+                            finally { if (File.Exists(temp)) File.Delete(temp); }
+                            Array.Clear(secret, 0, secret.Length);
+                        }
+                        if (new FileInfo(path).Length > 16384) throw new CryptographicException();
+                        var local = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+                        secret = ProtectedData.Unprotect(local, entropy, DataProtectionScope.LocalMachine);
+                        if (secret.Length != 32) throw new CryptographicException();
+                    }
+                    finally { mutex.ReleaseMutex(); }
+                }
+                using (var mac = new HMACSHA256(secret))
+                    return BitConverter.ToString(mac.ComputeHash(Encoding.ASCII.GetBytes(code))).Replace("-", "").ToLowerInvariant();
+            }
+            catch (CryptographicException)
+            {
+                throw new IOException("Не удалось прочитать ключ устройства. Используйте исходный профиль Windows.");
+            }
+            finally { if (secret != null) Array.Clear(secret, 0, secret.Length); }
+        }
         internal string Snapshot { get; private set; }
         internal string Code => code;
         internal Item Item { get; private set; }
@@ -74,7 +134,7 @@ namespace Pack
         {
             var uri = origin;
             var body = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new {
-                action, code, token = bearer, sha256 = action == "file" ? Item.sha256 : null
+                action, code, device, game = device == null ? null : game, token = bearer, sha256 = action == "file" ? Item.sha256 : null
             }));
             var limit = (action == "open" || action == "catalog" ? 525312 : 65536) + (action == "file" ? (int)((Item.size + 2) / 3 * 4) : 0);
             try
@@ -116,6 +176,8 @@ namespace Pack
                                     throw new PromoDeniedException(action == "open"
                                         ? "Промокод неверен или больше не действует."
                                         : "Доступ отозван или версия изменилась.");
+                                case 409: throw new PromoDeniedException("Бонускод уже активирован на другом устройстве.");
+                                case 412: throw new IOException("Бонускод не активирован. Проверьте версию игры.");
                                 case 429: throw new IOException("Слишком много попыток. Попробуйте через минуту.");
                                 case 404: throw new IOException("Файл недоступен. Проверьте обновления позже.");
                                 default: throw new IOException("Сервер промокодов временно недоступен.");
@@ -135,8 +197,12 @@ namespace Pack
 
         internal static PromoSession Open(string code, string game, CancellationToken token)
         {
-            var session = new PromoSession { code = code.Trim(), game = game };
-            var result = session.Request("open", token, code.Trim());
+            code = (code ?? "").Trim();
+            bool single = Regex.IsMatch(code, @"\A[A-Za-z0-9]{8}\z");
+            if (single) code = code.ToUpperInvariant();
+            var session = new PromoSession { code = code, game = game };
+            if (single) session.device = DeviceProof(code);
+            var result = session.Request("open", token, code);
             if (!Regex.IsMatch(result.token ?? "", @"\A[a-f0-9]{64}\z"))
                 throw new InvalidDataException("Сервер не подтвердил доступ.");
             session.bearer = result.token;
@@ -228,6 +294,7 @@ namespace Pack
                 {
                     var renewed = Open(code, game, token);
                     bearer = renewed.bearer;
+                    device = renewed.device;
                     if (renewed.Item.key != item.key || renewed.Item.sha256 != item.sha256)
                         throw new InvalidDataException("Версия изменилась. Проверьте обновления.");
                     data = Request("file", token).data;

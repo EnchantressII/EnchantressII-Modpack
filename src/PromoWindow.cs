@@ -249,7 +249,7 @@ namespace Pack
             };
             var body = new StackPanel { Margin = new Thickness(24,21,24,22) };
             body.Children.Add(Label("Промокод", 21, Brushes.White, true));
-            var hint = Label("Введите код, чтобы получить бонусный контент. В коде 25 символов — заглавные буквы A–Z и цифры 0–9.", 14, textSoft);
+            var hint = Label("Бонускод из 8 символов привяжется к этому компьютеру и профилю Windows. Обычный промокод содержит 25 символов. Используйте латинские буквы и цифры.", 14, textSoft);
             hint.Margin = new Thickness(0,8,0,15);
             body.Children.Add(hint);
             var password = new PasswordBox {

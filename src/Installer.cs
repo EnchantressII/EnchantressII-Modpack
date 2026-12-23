@@ -11,7 +11,7 @@ using System.Xml;
 
 namespace Pack
 {
-    internal static class Installer
+    internal static partial class Installer
     {
         static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
         const int XmlLimit = 128 * 1024;

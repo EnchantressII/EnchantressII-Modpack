@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.7",
+  "tag": "v1.2.8",
   "game": "2.4.2.2",
   "newIds": [
     "enchantressii.equipment_transfer",

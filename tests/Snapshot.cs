@@ -685,6 +685,52 @@ namespace Pack
                 Check(autoUpdate.Visibility == Visibility.Visible && autoUpdate.IsChecked == false,
                       "Automatic updates not offered as opt-in on Updates");
                 Save("updates-idle");
+                var clean = Get<Button>("CleanOld");
+                Layout(960, 560);
+                Check(clean.Visibility == Visibility.Visible && clean.IsEnabled &&
+                      clean.TranslatePoint(new Point(clean.ActualWidth, 0), root).X <
+                      Get<Button>("Apply").TranslatePoint(new Point(), root).X, "Cleanup button overlaps Apply");
+                var fixture = catalog.items.First(i => i.key == "EnchantressII_EquipmentTransfer");
+                var oldFolder = Path.Combine(hereRoot, "sandbox", "Client", "mods", "2.3.0.0");
+                var saveFolder = Path.Combine(hereRoot, "sandbox", "Client", "EnchantressII_Backups", "20261223-001122-123456abcdef");
+                var paths = new[] { oldFolder, saveFolder }.Select(d => Path.Combine(d, fixture.file)).ToArray();
+                var package = Path.Combine(hereRoot, catalog.tag, fixture.file);
+                if (File.Exists(package) && paths.All(f => !File.Exists(f)))
+                {
+                    bool inspected = false;
+                    try
+                    {
+                        foreach (var f in paths) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.Copy(package, f); }
+                        MainWindow.TestCleanup = (dialog, patches, backups, remove) => {
+                            Check(patches.IsChecked == true && backups.IsChecked == false && remove.IsEnabled, "Backup opt-in");
+                            var panel = (FrameworkElement)dialog.Content;
+                            panel.Measure(new Size(680,460));
+                            panel.Arrange(new Rect(0,0,680,460));
+                            panel.UpdateLayout();
+                            var bmp = new RenderTargetBitmap(680,460,96,96,PixelFormats.Pbgra32);
+                            bmp.Render(panel);
+                            var png = new PngBitmapEncoder();
+                            png.Frames.Add(BitmapFrame.Create(bmp));
+                            using (var file = File.Create(Path.Combine(folder,"cleanup.png"))) png.Save(file);
+                            patches.IsChecked = false;
+                            patches.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            Check(!remove.IsEnabled, "Empty cleanup choice");
+                            backups.IsChecked = true;
+                            backups.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            inspected = remove.IsEnabled;
+                            return false;
+                        };
+                        Click(clean);
+                        Wait(() => w.IsEnabled && clean.IsEnabled, "Cleanup dialog still open");
+                        Check(inspected && paths.All(File.Exists), "Canceled cleanup deleted files");
+                        Console.WriteLine("OK  Cleanup UI at 960px, backup opt-in and cancel");
+                    }
+                    finally
+                    {
+                        MainWindow.TestCleanup = null;
+                        foreach (var f in paths) if (File.Exists(f)) File.Delete(f);
+                    }
+                }
                 var pending = list.Children.OfType<Border>().Where(b =>
                     additions.Any(k => ((string)b.Tag).StartsWith("EnchantressII_" + k + "_"))).ToArray();
                 foreach (var card in pending)

@@ -42,7 +42,7 @@ try {
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
-    $core = @('src/Feed.cs','src/Installer.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
+    $core = @('src/Feed.cs','src/Installer.cs','src/OldPackages.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
     $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs',
         'src/BackgroundCheck.cs','src/DesktopOptions.cs','src/ResidentTray.cs','src/UpdateNotice.cs')
     $info = 'out/ReleaseInfo.g.cs'
@@ -56,7 +56,7 @@ try {
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
         "[assembly: AssemblyMetadata(`"PromoServer`", `"$PromoServer`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/RemovalWindow.cs','src/TitleBar.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/RemovalWindow.cs','src/CleanupWindow.cs','src/TitleBar.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
