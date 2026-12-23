@@ -41,7 +41,7 @@ PACKAGE_TAGS = {**PRIOR_TAGS[RETICLE_RELEASE], LOOT: RETICLE_RELEASE}
 PRIOR_TAGS[REFRESHES[RETICLE_RELEASE]] = PACKAGE_TAGS
 PRIOR_TAGS[PREVIOUS] = PACKAGE_TAGS
 PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: RELEASE}
-UPDATED = {LOOT: "1.4.0", MARKS: "1.0.3", "EnchantressII_Statistics": "2.5.16",
+UPDATED = {LOOT: "1.4.0", MARKS: "1.0.4", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
