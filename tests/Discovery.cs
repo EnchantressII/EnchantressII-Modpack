@@ -86,7 +86,7 @@ namespace Pack
                 var window = ui.window;
                 T Get<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
                 var list = Get<Grid>("List");
-                var search = Get<TextBox>("Search");
+                Check(window.FindName("Search") == null && window.FindName("Hint") == null, "Search controls still present");
                 var apply = Get<Button>("Apply");
                 void Sync(bool background = false)
                 {
@@ -97,7 +97,6 @@ namespace Pack
                 }
                 void Tab(string name)
                 {
-                    search.Clear();
                     Get<RadioButton>(name).IsChecked = true;
                     Pump();
                 }
@@ -145,26 +144,20 @@ namespace Pack
                         .Select(f => Path.GetFileName(f)).OrderBy(n => n);
                     Check(files.SequenceEqual(expected.Select(i => i.file).OrderBy(n => n)), "Unexpected installed packages");
                 }
-                void Page(string tab, string counter, Item item, int count)
+                void Page(string tab, string counter, Item item)
                 {
                     Tab(tab);
-                    var files = list.Children.OfType<Border>().Select(b => (string)b.Tag).ToArray();
-                    Check(files.Length == count && files.Distinct().Count() == count &&
-                          Get<TextBlock>(counter).Text == count.ToString(), "Wrong count or duplicates on " + tab);
-                    Check(new[] { addon, camo, updated, obj }.Count(i => files.Contains(i.file)) == 1 && files.Contains(item.file),
-                          "New package on wrong tab: " + item.key);
-                    foreach (var query in new[] { item.title, item.key.ToLowerInvariant() })
-                    {
-                        search.Text = query;
-                        Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == item.file,
-                              "Search failed for " + query);
-                    }
+                    var expected = original.items.Where(i => i.camo == item.camo && i.IsObject == item.IsObject)
+                        .Select(i => i.file).Concat(new[] { item.file }).OrderBy(f => f).ToArray();
+                    var actual = list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(f => f);
+                    Check(actual.SequenceEqual(expected) && Get<TextBlock>(counter).Text == expected.Length.ToString(),
+                          "Missing, duplicate or misplaced package on " + tab);
                 }
                 void CheckPages(Item style)
                 {
-                    Page("Mods", "ModCount", addon, original.items.Count(i => !i.camo && !i.IsObject) + 1);
-                    Page("Camo", "CamoCount", style, original.items.Count(i => i.camo) + 1);
-                    Page("Objects", "ObjectCount", obj, original.items.Count(i => i.IsObject) + 1);
+                    Page("Mods", "ModCount", addon);
+                    Page("Camo", "CamoCount", style);
+                    Page("Objects", "ObjectCount", obj);
                 }
                 CheckBox Choice(string tab, Item item)
                 {
@@ -246,8 +239,8 @@ namespace Pack
                     Install(false);
                     Inventory(addon, camo, obj);
                     News(addon, camo, obj);
-                    window.Close();
-                    Console.WriteLine("OK  Three new IDs, localized search, remote preview and shared opt-in selection");
+                    ui.RequestExit();
+                    Console.WriteLine("OK  Three new IDs, complete tabs, remote preview and shared opt-in selection");
                     return 0;
                 }
 
@@ -283,7 +276,7 @@ namespace Pack
                 News();
                 CheckPages(updated);
                 Inventory(addon, updated, obj);
-                window.Close();
+                ui.RequestExit();
                 Console.WriteLine("OK  Restart at 23h59, upgrade without duplicates, news expired at 24h only");
                 return 0;
             }

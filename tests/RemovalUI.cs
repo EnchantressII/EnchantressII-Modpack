@@ -74,7 +74,7 @@ namespace Pack
         }
 
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
             try
             {
@@ -82,6 +82,11 @@ namespace Pack
                 Check(File.Exists("isolated-test") && StringComparer.OrdinalIgnoreCase.Equals(
                           Path.GetDirectoryName(typeof(RemovalUI).Assembly.Location), here),
                       "Run the copied test executable inside its disposable fixture");
+                if (args.SequenceEqual(new[]{"--mock-client"}))
+                {
+                    // This process stands in for the game. It never loads any client files.
+                    return SpinWait.SpinUntil(() => File.Exists("finish-mock"), 15000) ? 0 : 1;
+                }
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 var catalog = Catalog.BuiltIn();
@@ -144,23 +149,53 @@ namespace Pack
                 bool Present(Item item) => File.Exists(Path.Combine(target, item.file));
                 bool EmptyCache() => !Directory.Exists(cache) || !Directory.EnumerateFiles(cache, "*.pkg").Any();
                 bool Idle() => !ui.Downloading && ui.window.IsEnabled && Get<Grid>("List").IsEnabled;
+                bool Open() => !ui.Closed && !ui.HiddenToTray && ui.window.WindowState != WindowState.Minimized;
+                void CheckWaiting(Item item)
+                {
+                    Check(Open() && ui.Waiting && Present(item), "Deferred removal hid the window or ran early");
+                    Check(Get<Button>("Apply").IsEnabled && Get<TextBlock>("ApplyLabel").Text == "Отменить",
+                          "Cannot cancel the pending removal");
+                }
                 Tab("Mods");
                 Check(Box(settings).IsChecked == true && !ui.ReadyToInstall, "Installed preset became an operation");
-                Get<TextBox>("Search").Text = settings.key;
+                Mark(settings);
+                Click(Box(camera));
+                Tab("Objects");
+                var objects = catalog.items.Where(i => i.IsObject).ToArray();
+                Check(Box(doom).IsChecked == true && Get<CheckBox>("All").IsChecked == null,
+                      "Expected a partially installed Objects tab");
                 Click(Get<CheckBox>("All"));
-                Get<TextBox>("Search").Clear();
-                Check(Box(settings).IsChecked == false && Box(marker).IsChecked == true &&
-                      Get<TextBlock>("Summary").Text == "К удалению 1", "Filtered action escaped the search");
+                Check(Get<CheckBox>("All").IsChecked == true && objects.All(i => Box(i).IsChecked == true),
+                      "Select all missed an object");
+                Tab("Mods");
+                Check(Box(settings).IsChecked == false && Box(camera).IsChecked == true && Box(marker).IsChecked == true,
+                      "Selecting all objects changed the mod selection");
+                Tab("Objects");
+                Click(Get<CheckBox>("All"));
+                Check(Get<CheckBox>("All").IsChecked == false && objects.All(i => Box(i).IsChecked == false),
+                      "Clear all left an object selected");
+                Tab("Camo");
+                Check(Box(camo).IsChecked == true, "Clearing objects marked a camouflage for removal");
+                Tab("Mods");
+                Check(Box(settings).IsChecked == false && Box(camera).IsChecked == true && Box(marker).IsChecked == true &&
+                      Get<TextBlock>("Summary").Text == "Выбрано 1 · К удалению 2",
+                      "Clearing objects changed another tab's pending operations");
+                Click(Box(camera));
+                Tab("Objects");
+                Click(Box(doom));
+                Tab("Mods");
+                Check(Get<TextBlock>("Summary").Text == "К удалению 1", "Undo did not preserve the Settings removal");
                 Capture(ui.window, "remove-selection", 960, 560);
                 Submit(settings, "Отмена");
-                Check(Present(settings) && EmptyCache(), "Cancelling a filtered removal touched the installation");
+                Check(Present(settings) && Present(doom) && Present(camo) && !Present(camera) && EmptyCache(),
+                      "Changing selection or cancelling removal touched the installation");
                 Click(Get<Button>("Reset"));
                 var upgrade = Children<Button>(Card(marker)).Single(b => b.Content as string == "Обновить");
                 Click(upgrade);
                 Check(Box(marker).IsChecked == true && ui.ReadyToInstall, "Inline update was not selected");
                 Click(upgrade);
                 Check(Box(marker).IsChecked == true && !ui.ReadyToInstall, "Inline cancellation removed the package");
-                Console.WriteLine("OK  Scope of filtered selection, separate inline update and cancellation");
+                Console.WriteLine("OK  Tab-scoped select and clear all, separate inline update and cancellation");
                 Tab("Updates");
                 Click(Get<CheckBox>("AutoUpdate"));
                 Profile(settings, marker, doom, camo);
@@ -218,27 +253,48 @@ namespace Pack
 
                 Mark(camera);
                 Submit(camera, "После закрытия игры");
-                Check(ui.HiddenToTray && ui.Tray.Visible && Present(camera), "Removal ran before the game closed");
+                CheckWaiting(camera);
                 string path = Path.Combine(target, camera.file);
                 File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(-1));
                 running = false;
                 ui.ResumeAfterExit();
-                Wait(() => ui.Closed || (!ui.HiddenToTray && Idle()), "Stale removal did not stop");
+                Wait(() => ui.Closed || (!ui.Waiting && Idle()), "Stale removal did not stop");
+                Check(Open(), "Changed file caused the installer to close or minimize");
                 Check(Present(camera), "A file changed after confirmation was removed");
                 Profile(settings, marker, camera);
-                if (!ui.Closed) ui.window.Close();
+                ui.RequestExit();
+                Check(ui.Closed, "Explicit close failed after rejected removal");
                 ui = new MainWindow(true);
                 Tab("Mods");
                 Mark(settings);
                 running = true;
-                Submit(settings, "После закрытия игры");
-                ui.ResumeAfterExit();
-                Check(ui.HiddenToTray && Present(settings), "Wait ignored the running game");
-                running = false;
-                ui.ResumeAfterExit();
-                Wait(() => ui.Closed, "Deferred removal failed to exit");
+                using (var child = Process.Start(new ProcessStartInfo(typeof(RemovalUI).Assembly.Location, "--mock-client")
+                    { UseShellExecute = false, WorkingDirectory = here, CreateNoWindow = true }))
+                {
+                    Installer.TestClientId = () => child.Id;
+                    Submit(settings, "После закрытия игры");
+                    CheckWaiting(settings);
+                    ui.CancelWaiting();
+                    Check(!ui.Waiting && Open() && Present(settings), "Cancel touched deferred removal");
+                    Submit(settings, "После закрытия игры");
+                    CheckWaiting(settings);
+                    ui.ResumeAfterExit();
+                    CheckWaiting(settings);
+                    running = false;
+                    File.WriteAllText("finish-mock", "exit");
+                    Check(child.WaitForExit(3000) && child.ExitCode == 0, "Mock did not exit");
+                    var elapsed = Stopwatch.StartNew();
+                    Wait(() => !ui.Waiting, "Client exit did not resume the confirmed operation");
+                    Check(elapsed.ElapsedMilliseconds < 4000, "Missed process signal and fell back to the timer");
+                    Installer.TestClientId = null;
+                    Console.WriteLine("OK  Cancelled, re-armed and resumed on process exit in " + elapsed.ElapsedMilliseconds + " ms");
+                }
+                Wait(() => ui.Closed || (!ui.Waiting && Idle()), "Deferred removal did not finish");
+                Check(Open() && !ui.ReadyToInstall, "Deferred removal closed the installer or left changes pending");
                 Check(!Present(settings) && Present(camera), "Deferred removal changed the wrong package");
                 Profile(marker, camera);
+                ui.RequestExit();
+                Check(ui.Closed, "Explicit close failed after deferred removal");
                 ui = new MainWindow(true);
                 Tab("Mods");
                 Check(Box(settings).IsChecked == false && !ui.ReadyToInstall, "Removed Settings preset returned on restart");
@@ -250,12 +306,12 @@ namespace Pack
                 Submit(camera, "Применить");
                 Wait(() => Idle() && !Present(camera), "Removal without auto-update did not finish");
                 Check(!File.Exists(profile) && Box(marker).IsChecked == true, "Manual removal changed the profile or another mod");
-                ui.window.Close();
-                Console.WriteLine("OK  Changed file preserved during wait, deferred removal, exit and restart");
+                ui.RequestExit();
+                Console.WriteLine("OK  Deferred removal stayed open, changed file preserved, explicit close and restart");
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
-            finally { Installer.TestClientRunning = null; InstallDialog.TestDialog = null; }
+            finally { Installer.TestClientRunning = null; Installer.TestClientId = null; InstallDialog.TestDialog = null; }
         }
     }
 }

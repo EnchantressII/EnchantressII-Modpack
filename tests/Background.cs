@@ -87,7 +87,7 @@ namespace Pack
             Need(!File.Exists(Path.Combine(home, "auto.json")) && DesktopOptions.Read(home).tray, "Independent updates");
             Click(icon);
             Need(!DesktopOptions.Read(home).Enabled && !File.Exists(Path.Combine(home, "watch-client.txt")), "Disable all");
-            w.Close();
+            ui.RequestExit();
             Console.WriteLine("OK  Three independent opt-ins, WPF at minimum and standard size, no OS changes");
         }
 
@@ -96,6 +96,11 @@ namespace Pack
             try
             {
                 var here = AppDomain.CurrentDomain.BaseDirectory;
+                if (args.SequenceEqual(new[]{"--installer-tag"}) && File.Exists(Path.Combine(here, "isolated-test")))
+                {
+                    Console.WriteLine(Catalog.BuiltIn().InstallerTag);
+                    return 0;
+                }
                 if (args.SequenceEqual(new[]{"--mock-client"}) && File.Exists(Path.Combine(here, "isolated-test")))
                 {
                     Thread.Sleep(1200);

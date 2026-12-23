@@ -82,11 +82,11 @@ namespace Pack
             ex is UnauthorizedAccessException || ex is IOException || ex is InvalidDataException
                 ? ex.Message : "Не удалось получить закрытый каталог. Повторите попытку.";
 
-        void RestorePromoCards()
+        void RestorePromoCards(string detectedGame = null)
         {
             try
             {
-                var game = clientGame ?? feedGame;
+                var game = detectedGame ?? clientGame ?? feedGame;
                 foreach (var grant in promoVault.Read())
                 {
                     var card = PromoSession.Restore(grant.code, grant.key, game, grant.snapshot);
@@ -221,7 +221,6 @@ namespace Pack
                     }
                     else if (!restore)
                     {
-                        search.Clear();
                         tabs[Danger].IsChecked = true;
                     }
                 }

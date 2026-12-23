@@ -44,8 +44,9 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-previous='v1.2.3'
-baseline=subprocess.check_output(['git', 'show', f'{previous}:catalog/catalog.json'])
+previous='v1.2.4'
+# Use the live 1.2.4 catalog after Loot 1.4.0 was added to the existing release.
+baseline=subprocess.check_output(['git', 'show', '556e90143cffa418cac53d8e9930bfd670d7f068:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:
@@ -108,7 +109,7 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 <div class="hero"><h1>EnchantressII<em>_v__VERSION__</em></h1>
 <p>WoT EU 2.4.2.2 · Изменения по сравнению с версией __PREVIOUS__</p>
 <ul>
-<li>«Отзывчивый прицел» 1.2.3 чаще обновляет маркер при подготовке залпа и в режиме двух активных стволов у британских танков.</li>
+<li>Исправлены меню трея и отложенная установка. Все 46 пакетов сохранили свои версии.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>

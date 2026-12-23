@@ -12,7 +12,7 @@ namespace Pack
         string installerTag;
         bool updatingProgram;
         bool CanUpdateProgram => installerTag != null && !disposed && !waiting && !checking &&
-            !applying && !ExplicitSelection;
+            !changingOptions && !applying && !ExplicitSelection;
 
         void ShowInstallerUpdate()
         {
@@ -46,7 +46,9 @@ namespace Pack
                 await Task.Run(() => {
                     var source = feed.FetchInstaller(tag, Path.Combine(AutoUpdate.Home, "installer"),
                         lifetime.Token, out var checksum);
+                    lifetime.Token.ThrowIfCancellationRequested();
                     Feed.OpenInstallerCopy(source, destination, tag, checksum, path => {
+                        lifetime.Token.ThrowIfCancellationRequested();
                         using (var process = Process.Start(new ProcessStartInfo(path) {
                             UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)
                         }))
@@ -60,7 +62,7 @@ namespace Pack
             {
                 applying = updatingProgram = false;
                 window.IsEnabled = true;
-                if (opened) window.Close();
+                if (opened || exitRequested) RequestExit();
                 else { Update(); Error(notice); }
             }
         }

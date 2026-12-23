@@ -29,6 +29,31 @@ namespace Pack
         Func<DateTime> clock;
         readonly HashSet<string> recent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly DispatcherTimer newsTimer = new DispatcherTimer();
+        AnimationClock glowClock;
+        Gif pausedMovie;
+        bool visualsPaused;
+
+        void PauseVisuals()
+        {
+            visualsPaused = true;
+            glowClock?.Controller.Pause();
+            newsTimer.Stop();
+            if (movie?.Playing == true)
+            {
+                pausedMovie = movie;
+                movie.Toggle();
+            }
+        }
+
+        void ResumeVisuals()
+        {
+            visualsPaused = false;
+            glowClock?.Controller.Resume();
+            if (movie != null && movie == pausedMovie && !movie.Playing) movie.Toggle();
+            pausedMovie = null;
+            RefreshNewItems();
+            if (recent.Count > 0) newsTimer.Start();
+        }
 
         void StartNews(string home, Func<DateTime> utcNow)
         {
@@ -42,23 +67,23 @@ namespace Pack
             }, 0);
             if (SystemParameters.ClientAreaAnimation)
             {
-                glow.BeginAnimation(GradientStop.OffsetProperty, new DoubleAnimation(.06, .94, TimeSpan.FromSeconds(2.4)) {
+                glowClock = new DoubleAnimation(.06, .94, TimeSpan.FromSeconds(2.4)) {
                     AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
                     EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                });
+                }.CreateClock();
+                glow.ApplyAnimationClock(GradientStop.OffsetProperty, glowClock);
             }
             tabs[News].Foreground = shimmer;
-            try {
-                history = new DiscoveryHistory(home, catalog);
-                ObserveNews(catalog.items);
-            }
+            if (!demo) return;
+            try { history = LoadHistory(home); }
             catch (Exception) { notice = "Не удалось прочитать историю новинок."; }
         }
 
-        void ObserveNews(IEnumerable<Item> items)
+        DiscoveryHistory LoadHistory(string home)
         {
-            try { history?.Observe(items, clock()); }
-            catch (Exception) { notice = "Не удалось сохранить время появления новинок."; }
+            var loaded = new DiscoveryHistory(home, catalog);
+            loaded.Observe(catalog.items, clock());
+            return loaded;
         }
 
         // Expiration is independent of the network, downloads, the current page and selection.
@@ -81,7 +106,7 @@ namespace Pack
                 var expires = recent.Min(id => history.FirstSeen(id).Value).AddDays(1);
                 // Recheck the wall clock periodically in case of sleep or a clock adjustment.
                 newsTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Math.Min(30000, (expires - now).TotalMilliseconds)));
-                newsTimer.Start();
+                if (!InBackground) newsTimer.Start();
             }
             Find<Border>("NewsBadge").Visibility = Show(recent.Count != 0);
             Text("NewsCount").Text = recent.Count.ToString();

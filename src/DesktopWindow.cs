@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -11,21 +12,14 @@ namespace Pack
         DesktopOptions desktop = new DesktopOptions();
         string desktopHome;
         CheckBox alerts, startTray;
+        bool changingOptions;
 
         void InitDesktop(string home)
         {
             desktopHome = home;
             alerts = Find<CheckBox>("UpdateAlerts");
             startTray = Find<CheckBox>("StartTray");
-            try
-            {
-                desktop = DesktopOptions.Read(home);
-                if (!demo)
-                {
-                    UpdateTask.Migrate(home, catalog.InstallerTag, desktop, autoRoot != null);
-                    if (desktop.tray) DesktopOptions.Watch(home, autoRoot ?? clientRoot, true);
-                }
-            }
+            try { desktop = DesktopOptions.Read(home); }
             catch (Exception ex) { notice = "Проверьте фоновые настройки. " + ex.Message; }
             alerts.IsChecked = desktop.notify;
             startTray.IsChecked = desktop.tray;
@@ -33,8 +27,17 @@ namespace Pack
             startTray.Click += (s,e) => ChangeDesktop(false);
         }
 
-        void ChangeDesktop(bool notification)
+        void EndOptionsChange()
         {
+            changingOptions = false;
+            if (exitRequested) window.Close();
+            else if (HiddenToTray) SyncTray();
+        }
+
+        async void ChangeDesktop(bool notification)
+        {
+            if (changingOptions) return;
+            changingOptions = true;
             try
             {
                 var options = DesktopOptions.Read(desktopHome);
@@ -45,7 +48,11 @@ namespace Pack
                     options.promptLater = false;
                 }
                 else options.tray = startTray.IsChecked == true;
-                options.Apply(desktopHome, catalog.InstallerTag, demo);
+                if (demo) options.Apply(desktopHome, catalog.InstallerTag, true);
+                else {
+                    Update();
+                    await Task.Run(() => options.Apply(desktopHome, catalog.InstallerTag, false));
+                }
                 desktop = options;
                 DesktopOptions.Watch(desktopHome, autoRoot ?? clientRoot, desktop.tray);
                 notice = desktop.Enabled || autoRoot != null ? "Фоновая проверка каждые 2 часа." :
@@ -57,13 +64,14 @@ namespace Pack
             {
                 alerts.IsChecked = desktop.notify;
                 startTray.IsChecked = desktop.tray;
-                Update();
+                EndOptionsChange();
+                if (!disposed) Update();
             }
         }
 
         void OfferNotifications(bool deferred)
         {
-            // A confirmed deferred installation must still exit without any dialogs.
+            // Never interrupt a deferred installation with a modal prompt.
             if (demo || desktop.offered || desktop.notify) return;
             try
             {
@@ -75,7 +83,7 @@ namespace Pack
                 if (deferred) return;
                 if (MessageBox.Show(window, "Сообщать о новых модах и обновлениях?\n\n" +
                     "Windows проверит каталог через 2 минуты после входа и далее каждые 2 часа. " +
-                    "Автоматическая установка и значок в трее включаются отдельно.",
+                    "Автоматическая установка и автозапуск включаются отдельно.",
                     "Уведомления EnchantressII", MessageBoxButton.YesNo, MessageBoxImage.Question,
                     MessageBoxResult.No) == MessageBoxResult.Yes)
                 {

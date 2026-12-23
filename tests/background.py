@@ -29,7 +29,9 @@ def exercise(work):
         old.writestr('meta.xml', f"<root><id>{row['id']}</id><version>2.0.2</version></root>")
         old.writestr('res/fixture.txt', 'older')
     shutil.copyfile(ROOT / 'out' / cat['tag'] / row['file'], work / row['file'])
-    future = next_tag(cat['tag'])
+    # A local-only installer may be newer than its embedded public catalog.
+    installed = subprocess.check_output([str(exe), "--installer-tag"], cwd=work, text=True, timeout=10).strip()
+    future = next_tag(installed)
     extra = dict(row, key='EnchantressII_Example', id='enchantressii.example', title='Тест',
                  file=f"EnchantressII_Example_{row['version']}.wotmod", packageTag=future)
     remote = dict(cat, tag=future, items=cat['items'] + [extra])

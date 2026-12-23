@@ -91,9 +91,11 @@ namespace Pack
                 var root = (FrameworkElement)w.Content;
                 T Get<T>(string name) where T : FrameworkElement => (T)w.FindName(name);
                 var list = Get<Grid>("List");
-                var search = Get<TextBox>("Search");
+                Check(w.FindName("Search") == null && w.FindName("Hint") == null, "Search controls still present");
+                Border Card(Item item) => list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
                 var all = Get<CheckBox>("All");
                 var autoUpdate = Get<CheckBox>("AutoUpdate");
+                Check((string)Get<CheckBox>("StartTray").Content == "Автозапуск", "Unexpected startup label");
                 var news = Get<RadioButton>("News");
                 Check(news.IsChecked == true && ((StackPanel)news.Parent).Children[0] == news, "News must be first and active");
                 var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "screens");
@@ -121,14 +123,14 @@ namespace Pack
                     }
                     Check(!ui.Downloading && before.SequenceEqual(CachedPackages()), "Inventory check fetched a package");
                     Console.WriteLine("OK  " + inventory.Count + " recognized, " + expected.Length + " available updates");
-                    w.Close();
+                    ui.RequestExit();
                     return 0;
                 }
                 void CheckPreset()
                 {
                     var settings = catalog.items.Single(i => i.key == "Enchantress_Settings");
                     Get<RadioButton>("Mods").IsChecked = true;
-                    var entry = list.Children.OfType<Border>().Single(b => (string)b.Tag == settings.file);
+                    var entry = Card(settings);
                     var choice = (CheckBox)((DockPanel)entry.Child).Children[0];
                     Check(choice.IsEnabled && choice.IsChecked == true && ui.ReadyToInstall && !ui.Downloading &&
                           Get<TextBlock>("Summary").Text == "Выбрано 1", "Expected only Settings selected by default");
@@ -205,7 +207,6 @@ namespace Pack
                         root = (FrameworkElement)w.Content;
                         list = Get<Grid>("List");
                         all = Get<CheckBox>("All");
-                        search = Get<TextBox>("Search");
                         autoUpdate = Get<CheckBox>("AutoUpdate");
                         apply = Get<Button>("Apply");
                         CheckPreset();
@@ -231,7 +232,8 @@ namespace Pack
                               "Missing opt-in deletion on upgrade");
                         deletion.IsChecked = true;
                         Get<RadioButton>("Mods").IsChecked = true;
-                        search.Text = "Rancorous";
+                        Check(list.Children.Count == catalog.items.Count(i => !i.camo && !i.IsObject),
+                              "Incomplete Mods tab during update selection");
                         Check(deletion.Visibility == Visibility.Visible && deletion.IsChecked == true, "Deletion lost across tabs");
                         OpenUpdates();
                         Check(deletion.IsChecked == true, "Deletion lost during same-target scan");
@@ -252,12 +254,22 @@ namespace Pack
                               Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
                               !Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state");
                     }
-                    WaitTray SubmitAndWait()
+                    void SubmitAndWait()
                     {
                         gameOpen = true;
                         apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Wait(() => !ui.Downloading && w.IsEnabled && ui.HiddenToTray && ui.Tray?.Visible == true,
-                             "Missing tray icon");
+                        Wait(() => ui.Waiting && !ui.Downloading && w.IsEnabled, "Deferred install did not start");
+                        Pump();
+                        Check(!ui.Closed && !ui.HiddenToTray && ui.Tray?.Visible != true,
+                              "Choosing After Exit closed or hid the installer");
+                        CheckWaiting();
+                        Unchanged();
+                    }
+                    WaitTray SubmitAndHide()
+                    {
+                        SubmitAndWait();
+                        ui.HideToTray();
+                        Wait(() => ui.HiddenToTray && ui.Tray?.Visible == true, "Missing tray icon");
                         var tray = ui.Tray;
                         ui.ResumeAfterExit();
                         Check(tray.Visible && ui.HiddenToTray && !w.IsVisible, "Left tray with client running");
@@ -299,25 +311,25 @@ namespace Pack
                     };
                     WaitTray fallback;
                     using (var held = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.Read))
-                        fallback = SubmitAndWait();
+                        fallback = SubmitAndHide();
                     Check(asked == 3, "Missing fallback choice after locked file");
                     Check(Get<CheckBox>("DeleteOldVersions").IsChecked == true, "Lost opt-in after file lock");
                     InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false);
                     Restore(fallback);
                     apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     CheckCancelled(fallback, true);
-                    var cancelled = SubmitAndWait();
+                    var cancelled = SubmitAndHide();
                     // A delayed callback from the previous tray icon must not affect a new wait.
                     fallback.TestExit();
                     Check(cancelled.Visible && ui.HiddenToTray && !ui.Closed, "Stale tray exit cancelled a new wait");
                     cancelled.TestCancel();
                     CheckCancelled(cancelled, true);
-                    var reset = SubmitAndWait();
+                    var reset = SubmitAndHide();
                     Restore(reset);
                     Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     CheckCancelled(reset, false);
                     SelectUpdate();
-                    var exited = SubmitAndWait();
+                    var exited = SubmitAndHide();
                     exited.TestExit();
                     gameOpen = false;
                     ui.ResumeAfterExit();
@@ -328,7 +340,7 @@ namespace Pack
 
                     Reopen();
                     SelectUpdate();
-                    var failed = SubmitAndWait();
+                    var failed = SubmitAndHide();
                     var cacheBeforePatch = CachedPackages();
                     var xml = Path.Combine(client, "version.xml");
                     var savedXml = File.ReadAllBytes(xml);
@@ -347,14 +359,14 @@ namespace Pack
                         Unchanged();
                     }
                     finally { File.WriteAllBytes(xml, savedXml); }
-                    w.Close();
+                    ui.RequestExit();
                     Console.WriteLine("OK  Changed client version restored the window with an error and no installation");
 
                     // A second updater finishes while the user is still in the game. With an empty
                     // cache and no source, any attempt to fetch the same update again would fail.
                     Reopen();
                     SelectUpdate();
-                    var alreadyInstalled = SubmitAndWait();
+                    var alreadyInstalled = SubmitAndHide();
                     var source = Path.Combine(here, catalog.tag, item.file);
                     var latest = Path.Combine(folderForMods, item.file);
                     var parked = Path.Combine(here, "old-package");
@@ -368,9 +380,14 @@ namespace Pack
                         var stamp = File.GetLastWriteTimeUtc(latest);
                         gameOpen = false;
                         ui.ResumeAfterExit();
-                        Wait(() => ui.Closed || !ui.HiddenToTray, "Already updated client left in tray");
-                        Check(ui.Closed && !alreadyInstalled.Visible && !Directory.Exists(cacheDir) &&
+                        Wait(() => !ui.Waiting && !ui.Downloading && list.IsEnabled, "Already updated client still waiting");
+                        Check(!ui.Closed && ui.HiddenToTray && alreadyInstalled.Visible && !Directory.Exists(cacheDir) &&
                               File.GetLastWriteTimeUtc(latest) == stamp, "Downloaded or rewrote an up-to-date package");
+                        alreadyInstalled.TestRestore();
+                        Pump();
+                        Check(!ui.Closed && !ui.HiddenToTray && !alreadyInstalled.Visible && !ui.ReadyToInstall,
+                              "Could not restore a completed wait");
+                        ui.RequestExit();
                     }
                     finally
                     {
@@ -394,15 +411,16 @@ namespace Pack
                           Get<Button>("Reset").TranslatePoint(new Point(), root).X, "Clipped delete checkbox");
                     Check(option.Foreground.ToString() == "#FFFF7884" && square.BorderBrush.ToString() == "#FFFF6C79" &&
                           square.Background.ToString() == (discard ? "#FFFF6C79" : "#FF25151D"), "Wrong checkbox color");
-                    var timed = SubmitAndWait();
+                    SubmitAndWait();
                     Check(option.IsChecked == discard, "Lost backup policy while waiting");
-                    bool windowClosed = false;
-                    w.Closed += (s, e) => windowClosed = true;
                     gameOpen = false;
-                    Wait(() => windowClosed && ui.Closed, "Timed tray installation did not close the window");
-                    Check(!timed.Visible && ui.Tray?.Visible != true && !File.Exists(original) &&
-                          File.Exists(Path.Combine(folderForMods, item.file)), "Tray icon or update left behind");
-                    Console.WriteLine("OK  Timed resume installed the update, removed tray icon and closed the window");
+                    Wait(() => !ui.Waiting && !ui.Downloading && w.IsEnabled && list.IsEnabled &&
+                         File.Exists(Path.Combine(folderForMods, item.file)), "Timed installation did not finish");
+                    Pump();
+                    Check(!ui.Closed && !ui.HiddenToTray && ui.Tray?.Visible != true &&
+                          !ui.ReadyToInstall && !File.Exists(original), "Deferred install closed or hid the window");
+                    ui.RequestExit();
+                    Console.WriteLine("OK  Timed resume installed the update and kept the installer open");
 
                     Reopen();
                     OpenUpdates();
@@ -413,10 +431,7 @@ namespace Pack
                     {
                         var mod = catalog.items.Single(i => i.key == "EnchantressII_" + key);
                         Check(!mod.camo && !mod.IsObject, "Expected mod " + key);
-                        search.Text = key;
-                        Check(list.Children.Count == 1, "Search by mod name " + key);
-                        var entry = (Border)list.Children[0];
-                        Check((string)entry.Tag == mod.file, "Unexpected mod " + key);
+                        var entry = Card(mod);
                         var body = (DockPanel)entry.Child;
                         var pick = (CheckBox)body.Children[0];
                         var preview = (Button)body.Children[1];
@@ -438,7 +453,6 @@ namespace Pack
                             Check(pick.IsChecked == true && overlay.Visibility == Visibility.Collapsed, "Lost choice after failed preview");
                         }
                     }
-                    search.Clear();
                     Pump();
                     Check(apply.IsEnabled && ui.ReadyToInstall && !ui.Downloading &&
                           installedCache.SequenceEqual(CachedPackages()), "Selecting mods fetched packages");
@@ -471,7 +485,7 @@ namespace Pack
                         Check(autoUpdate.IsChecked == enabled, "Automatic update option lost after changing tabs");
                     }
                     Console.WriteLine("OK  Automatic update enabled and disabled in isolated preview");
-                    w.Close();
+                    ui.RequestExit();
                     Installer.TestClientRunning = null;
                     Console.WriteLine("OK  Update selected and installed in WPF");
                     return 0;
@@ -524,7 +538,7 @@ namespace Pack
                     var close = Get<Button>("PreviewClose");
                     foreach (var item in items)
                     {
-                        var entry = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
+                        var entry = Card(item);
                         var body = (DockPanel)entry.Child;
                         var box = (CheckBox)body.Children[0];
                         var selected = box.IsChecked;
@@ -595,54 +609,46 @@ namespace Pack
                 Get<RadioButton>("Camo").IsChecked = true;
                 SaveList("styles-full", catalog.items.Count(i => i.camo));
                 Save("camouflage");
-                var n = list.Children.Count;
-                Check(n == catalog.items.Count(i => i.camo) &&
-                      list.Children.OfType<Border>().All(b => (string)b.Tag != doom.file), "Camo isolation");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(all.IsChecked == true, "Select all");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(all.IsChecked == false, "Clear all");
+                void CheckTab(IEnumerable<Item> items)
+                {
+                    var actual = list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(f => f);
+                    Check(actual.SequenceEqual(items.Select(i => i.file).OrderBy(f => f)),
+                          "Tab contains missing, duplicate or unrelated packages");
+                }
+                void ToggleAll(bool expected)
+                {
+                    Click(all);
+                    var boxes = list.Children.OfType<Border>().Select(b => (CheckBox)((DockPanel)b.Child).Children[0])
+                        .Where(box => box.IsEnabled).ToArray();
+                    Check(boxes.Length > 0 && all.IsChecked == expected && boxes.All(box => box.IsChecked == expected),
+                          "Select or clear all missed a card");
+                }
+                CheckTab(catalog.items.Where(i => i.camo));
+                ToggleAll(true);
+                ToggleAll(false);
                 Pump();
-                search.Text = "PartyPopper";
-                Check(list.Children.Count == 1, "Camouflage search failed");
-                search.Clear();
                 var first = (CheckBox)((DockPanel)((Border)list.Children[0]).Child).Children[0];
                 first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(first.IsChecked == true && all.IsChecked == null && Get<Button>("Apply").IsEnabled &&
                     ui.ReadyToInstall && !ui.Downloading, "Single selection");
                 Save("selected");
                 Get<RadioButton>("Mods").IsChecked = true;
-                var mods = catalog.items.Where(i => !i.camo && !i.IsObject).Select(i => i.file);
-                Check(list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(f => f)
-                      .SequenceEqual(mods.OrderBy(f => f)), "Mods list contains unrelated items");
+                CheckTab(catalog.items.Where(i => !i.camo && !i.IsObject));
                 Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                search.Text = "DOOM";
-                Check(list.Children.Count == 0, "DOOM leaked into mod search");
                 Get<RadioButton>("Objects").IsChecked = true;
-                Check(search.Text == "" && list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(n => n)
-                      .SequenceEqual(objects.Select(i => i.file).OrderBy(n => n)), "Invalid 3D objects list");
+                CheckTab(objects);
                 Save("objects", 1120, 620);
-                search.Text = "TankMan";
-                Check(list.Children.Count == 0, "Camouflage leaked into object search");
                 var camera = objects.Single(i => i.key == "__EnchantressII_Update_Camera");
-                search.Text = "Апдейт";
-                Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == camera.file,
-                      "Camera not found separately from Update camouflage");
-                search.Text = "doom";
-                Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == doom.file,
-                      "Object search failed");
-                search.Clear();
+                Check(Card(camera) != Card(doom), "Expected separate Update Camera and DOOM cards");
                 Check(all.IsEnabled && all.IsChecked == false, "Objects selection should start empty");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Check(all.IsChecked == true && ((CheckBox)((DockPanel)((Border)list.Children[0]).Child).Children[0]).IsChecked == true,
-                      "Select all objects failed");
+                ToggleAll(true);
                 Get<RadioButton>("Mods").IsChecked = true;
                 Check(all.IsChecked == false, "Object selection affected mods");
                 Get<RadioButton>("Objects").IsChecked = true;
                 Check(all.IsChecked == true, "Object selection lost after changing tabs");
-                all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                ToggleAll(false);
                 Check(all.IsChecked == false && !Get<Button>("Apply").IsEnabled, "Clear objects failed");
-                Console.WriteLine("OK  Objects tab, DOOM and Update Camera search, select all and clear");
+                Console.WriteLine("OK  Complete tabs, separate DOOM and Update Camera cards, select all and clear");
                 Get<RadioButton>("Mods").IsChecked = true;
                 var additions = new [] {"Rancorous", "PenetrationMarker", "Reticle"};
                 var cards = list.Children.OfType<Border>().Where(b =>
@@ -671,7 +677,7 @@ namespace Pack
                 Check(updateTypes.SequenceEqual(updateTypes.OrderBy(s => s)), "Updates should group styles at the bottom");
                 Check(!ui.Downloading && previousCache.SequenceEqual(CachedPackages()), "Selection fetched a package");
                 Console.WriteLine("OK  Native UI, Settings preset, previews, selection without downloads and tabs");
-                w.Close();
+                ui.RequestExit();
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

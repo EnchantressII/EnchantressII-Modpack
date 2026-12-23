@@ -265,25 +265,12 @@
               <TextBlock Text="Промокод" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button x:Name="Choose" Height="36" Padding="13,0" Margin="0,0,12,0">
+          <Button x:Name="Choose" Height="36" Padding="13,0">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource LineIcon}" Data="M1 4 L8 4 11 7 21 7 21 19 1 19 Z M1 9 H21"/>
               <TextBlock Text="Папка игры" x:Name="Location" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Border Width="218" Height="36" CornerRadius="6" Background="#1A1C25" BorderThickness="1">
-            <Border.Style>
-              <Style TargetType="Border">
-                <Setter Property="BorderBrush" Value="#30323D"/>
-                <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{StaticResource Lilac}"/></Trigger></Style.Triggers>
-              </Style>
-            </Border.Style>
-            <Grid Margin="12,0">
-              <Path Style="{StaticResource LineIcon}" Stroke="#A7A8BD" Width="16" Height="16" Data="M 6,0 A 6,6 0 1 1 5.99,0 M 10,10 L 15,15" HorizontalAlignment="Left"/>
-              <TextBlock x:Name="Hint" Margin="27,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Sub}" IsHitTestVisible="False">Поиск</TextBlock>
-              <TextBox x:Name="Search" Margin="25,0,0,0" Background="Transparent" CaretBrush="White" VerticalContentAlignment="Center" BorderThickness="0" Foreground="White" AutomationProperties.Name="Поиск"/>
-            </Grid>
-          </Border>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -416,8 +403,8 @@
           <WrapPanel>
             <CheckBox x:Name="UpdateAlerts" Content="Уведомлять об обновлениях" Padding="9,0,0,0" Margin="0,0,22,6"
                       ToolTip="Через 2 минуты после входа в Windows и каждые 2 часа. Во время игры уведомления отложены."/>
-            <CheckBox x:Name="StartTray" Content="Значок в трее при входе в Windows" Padding="9,0,0,0" Margin="0,0,0,6"
-                      ToolTip="Двойной щелчок открывает обновления. Правый щелчок открывает меню."/>
+            <CheckBox x:Name="StartTray" Content="Автозапуск" Padding="9,0,0,0" Margin="0,0,0,6"
+                      ToolTip="Показывать значок в трее при входе в Windows. Левый щелчок открывает окно, правый — меню."/>
           </WrapPanel>
           <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="9,0,0,0"/>
         </StackPanel>

@@ -25,6 +25,84 @@ namespace Pack
             return @"Local\EnchantressII_Tray_" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(path)));
         }
 
+        // The installer can run from a download or a worker folder. Keep window
+        // commands local to this Windows session, profile and installer version.
+        static string Channel(string home) => Instance(home) + "_v" + Assembly.GetExecutingAssembly().GetName().Version;
+
+        static bool Send(string name)
+        {
+            if (!EventWaitHandle.TryOpenExisting(name, out var signal)) return false;
+            using (signal) return signal.Set();
+        }
+
+        static bool IsSet(string name)
+        {
+            if (!EventWaitHandle.TryOpenExisting(name, out var signal)) return false;
+            using (signal) return signal.WaitOne(0);
+        }
+
+        internal sealed class WindowSession : IDisposable
+        {
+            readonly string channel;
+            readonly EventWaitHandle activate, exit, cancel, waiting;
+            readonly RegisteredWaitHandle onActivate, onExit, onCancel;
+            int disposed;
+
+            internal static WindowSession TryOpen(string home, Action activate, Action exit, Action cancel)
+            {
+                string channel = Channel(home);
+                // Creation elects one owner even if the installer is launched twice
+                // before either window has appeared. An early activation stays queued.
+                var signal = new EventWaitHandle(false, EventResetMode.AutoReset, channel + "_Activate", out bool owner);
+                if (owner) return new WindowSession(channel, signal, activate, exit, cancel);
+                using (signal) signal.Set();
+                return null;
+            }
+
+            WindowSession(string channel, EventWaitHandle signal, Action show, Action close, Action stopWaiting)
+            {
+                this.channel = channel;
+                activate = signal;
+                try
+                {
+                    exit = new EventWaitHandle(false, EventResetMode.AutoReset, channel + "_Exit");
+                    cancel = new EventWaitHandle(false, EventResetMode.AutoReset, channel + "_Cancel");
+                    waiting = new EventWaitHandle(false, EventResetMode.ManualReset, channel + "_Waiting");
+                    onExit = Listen(exit, close);
+                    onCancel = Listen(cancel, stopWaiting);
+                    onActivate = Listen(activate, show);
+                }
+                catch { Dispose(); throw; }
+            }
+
+            RegisteredWaitHandle Listen(WaitHandle signal, Action command) =>
+                ThreadPool.RegisterWaitForSingleObject(signal, (s, t) => {
+                    if (Volatile.Read(ref disposed) != 0) return;
+                    try { command(); }
+                    catch (InvalidOperationException) { /* The UI dispatcher has shut down. */ }
+                }, null, Timeout.Infinite, false);
+
+            internal bool ResidentVisible => IsSet(channel + "_Visible");
+
+            internal void SetWaiting(bool waiting)
+            {
+                if (waiting) this.waiting.Set();
+                else this.waiting.Reset();
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+                onActivate?.Unregister(null);
+                onExit?.Unregister(null);
+                onCancel?.Unregister(null);
+                waiting?.Dispose();
+                cancel?.Dispose();
+                exit?.Dispose();
+                activate.Dispose();
+            }
+        }
+
         static bool Acquire(Mutex gate, int timeout)
         {
             try { return gate.WaitOne(timeout); }
@@ -60,11 +138,20 @@ namespace Pack
         [DllImport("user32.dll")]
         static extern bool DestroyIcon(IntPtr handle);
 
+        // The shell displays a small icon. Rasterize from the original PNG once
+        // at the system's actual pixel size instead of resampling a 32 px HICON.
+        internal static Icon CreateIcon()
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("brand.png");
+            using var logo = Image.FromStream(stream);
+            return Tint(logo, Forms.SystemInformation.SmallIconSize.Width, 0, 0, 0);
+        }
+
         // Recolour the purple ink of the original logo in proportion to blue minus green.
         // Neutral areas, including the white gear, keep their original colour.
-        static Icon Tint(Image logo, float red, float green, float blue)
+        static Icon Tint(Image logo, int pixels, float red, float green, float blue)
         {
-            using var bitmap = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
+            using var bitmap = new Bitmap(pixels, pixels, PixelFormat.Format32bppArgb);
             using (var graphics = Graphics.FromImage(bitmap))
             using (var colours = new ImageAttributes())
             {
@@ -74,7 +161,7 @@ namespace Pack
                     Matrix10 = -red, Matrix11 = 1 - green, Matrix12 = -blue,
                     Matrix20 = red, Matrix21 = green, Matrix22 = 1 + blue
                 });
-                graphics.DrawImage(logo, new Rectangle(0, 0, 32, 32), 0, 0, logo.Width, logo.Height,
+                graphics.DrawImage(logo, new Rectangle(0, 0, pixels, pixels), 0, 0, logo.Width, logo.Height,
                     GraphicsUnit.Pixel, colours);
             }
             var handle = bitmap.GetHicon();
@@ -161,14 +248,18 @@ namespace Pack
             var assembly = Assembly.GetExecutingAssembly();
             using var stream = assembly.GetManifestResourceStream("brand.png");
             using var logo = Image.FromStream(stream);
-            using var idle = Tint(logo, 0, 0, 0);
-            using var available = Tint(logo, .91f, .5f, -1.12f);
-            using var installed = Tint(logo, -.34f, .94f, -.3f);
-            using var error = Tint(logo, .89f, .07f, -.86f);
+            int pixels = Forms.SystemInformation.SmallIconSize.Width;
+            using var idle = Tint(logo, pixels, 0, 0, 0);
+            using var available = Tint(logo, pixels, .91f, .5f, -1.12f);
+            using var installed = Tint(logo, pixels, -.34f, .94f, -.3f);
+            using var error = Tint(logo, pixels, .89f, .07f, -.86f);
             using var dispatcher = new Forms.Control();
             dispatcher.CreateControl();
             using var menu = new Forms.ContextMenu();
             using var icon = new Forms.NotifyIcon { ContextMenu = menu, Icon = idle, Text = "EnchantressII" };
+            string channel = Channel(home);
+            using var visible = new EventWaitHandle(false, EventResetMode.ManualReset, channel + "_Visible");
+            bool closing = false;
 
             void Refresh()
             {
@@ -180,6 +271,7 @@ namespace Pack
 
             void Launch(string argument)
             {
+                if (closing) return;
                 try
                 {
                     using var process = Process.Start(new ProcessStartInfo(assembly.Location, argument) {
@@ -199,6 +291,24 @@ namespace Pack
                 try { dispatcher.BeginInvoke(action); }
                 catch (InvalidOperationException) { /* Message loop has ended. */ }
             }
+
+            void Open()
+            {
+                if (!closing && !Send(channel + "_Activate")) Launch("--updates");
+            }
+
+            void Close(bool userExit)
+            {
+                if (closing) return;
+                closing = true;
+                visible.Reset();
+                icon.Visible = false;
+                if (userExit) Send(channel + "_Exit");
+                // Let the native popup finish dispatching its click before the
+                // message loop and the menu's window handles are torn down.
+                Post(Forms.Application.ExitThread);
+            }
+
             Watch patch = null;
             string watching = null;
             void WatchClient()
@@ -222,14 +332,20 @@ namespace Pack
             }
             using var status = new Watch(home, "tray-state.txt", Post, Refresh);
             using var client = new Watch(home, "watch-client.txt", Post, WatchClient);
-            menu.MenuItems.Add("Открыть", (s, e) => Launch("--updates"));
+            menu.MenuItems.Add("Открыть", (s, e) => Open());
             menu.MenuItems.Add("Проверить сейчас", (s, e) => Launch("--check-now"));
+            var cancel = menu.MenuItems.Add("Отменить ожидание", (s, e) => {
+                if (!closing && IsSet(channel + "_Waiting")) Send(channel + "_Cancel");
+            });
+            cancel.Visible = false;
+            menu.Popup += (s, e) => cancel.Visible = IsSet(channel + "_Waiting");
             menu.MenuItems.Add("-");
-            menu.MenuItems.Add("Выход", (s, e) => Forms.Application.ExitThread());
-            icon.MouseDoubleClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Launch("--updates"); };
+            menu.MenuItems.Add("Выход", (s, e) => Close(true));
+            icon.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
             icon.Visible = true;
+            visible.Set();
             var registration = ThreadPool.RegisterWaitForSingleObject(stop,
-                (s, t) => Post(Forms.Application.ExitThread), null, Timeout.Infinite, true);
+                (s, t) => Post(() => Close(false)), null, Timeout.Infinite, true);
             try
             {
                 OnReady(dispatcher, icon);
@@ -238,8 +354,9 @@ namespace Pack
             finally
             {
                 registration.Unregister(null);
-                patch?.Dispose();
+                visible.Reset();
                 icon.Visible = false;
+                patch?.Dispose();
             }
         }
 

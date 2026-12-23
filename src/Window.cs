@@ -39,11 +39,12 @@ namespace Pack
         readonly HashSet<string> resources = new HashSet<string>(typeof(Catalog).Assembly.GetManifestResourceNames());
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly DispatcherTimer waitForExit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        Process watchedGame;
+        DispatcherTimer downloadProgress;
         readonly Grid list;
         readonly CheckBox all, automatic, deleteOldVersions;
         readonly Button apply, check, reset, choose;
         readonly TextBlock status;
-        readonly TextBox search;
         readonly RadioButton[] tabs;
         readonly Brush mint, sub, cyan;
         const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4, Danger = 5;
@@ -51,7 +52,9 @@ namespace Pack
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
         int page;
-        bool checking, applying, checkedFeed, disposed, waiting, confirming, deleteAfterExit;
+        bool checking, initializing, applying, checkedFeed, disposed, waiting, confirming, deleteAfterExit, exitRequested;
+        readonly ResidentTray.WindowSession windowSession;
+        WindowState restoreState = WindowState.Normal;
         int checkNumber;
         string notice = "";
         static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
@@ -62,7 +65,12 @@ namespace Pack
         internal sealed class Choice
         {
             public Item item;
-            public long received;
+            long bytes;
+            public long received
+            {
+                get => Interlocked.Read(ref bytes);
+                set => Interlocked.Exchange(ref bytes, value);
+            }
             public string path, error, failure;
             public bool preset;
         }
@@ -71,8 +79,10 @@ namespace Pack
         internal bool Downloading => transfer != null;
         bool ExplicitSelection => removals.Count > 0 || selected.Values.Any(job => !job.preset);
 
-        public MainWindow(bool sandbox, Action<Uri> openLink = null, Func<DateTime> utcNow = null)
+        public MainWindow(bool sandbox, Action<Uri> openLink = null, Func<DateTime> utcNow = null,
+                          ResidentTray.WindowSession session = null)
         {
+            windowSession = session;
             using (var stream = Catalog.Resource("Main.xaml")) window = (Window)XamlReader.Load(stream);
             window.Height = Math.Min(window.Height, SystemParameters.WorkArea.Height - 12);
             window.Width = Math.Min(window.Width, SystemParameters.WorkArea.Width - 12);
@@ -91,7 +101,6 @@ namespace Pack
             all = Find<CheckBox>("All");
             automatic = Find<CheckBox>("AutoUpdate");
             deleteOldVersions = Find<CheckBox>("DeleteOldVersions");
-            search = Find<TextBox>("Search");
             status = Text("Status");
             apply = Find<Button>("Apply");
             reset = Find<Button>("Reset");
@@ -136,42 +145,39 @@ namespace Pack
                 }
 #endif
                 SetTarget(Path.Combine(here, "sandbox", "Client"));
-            } else {
-                try {
-                    var root = autoRoot ?? DesktopOptions.FindClient(home);
-                    if (root != null) SetTarget(root);
-                }
-                catch (Exception ex) { notice = ex.Message; }
+                RestorePromoCards();
             }
-            RestorePromoCards();
             InitDesktop(home);
-            var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
-            if (settings != null && Compatible && !installed.ContainsKey(settings.id) &&
-                (clientRoot == null || !string.Equals(desktop.skipSettingsFor, clientRoot, StringComparison.OrdinalIgnoreCase)))
-                Select(settings, true, true);
+            checking = initializing = !demo;
+            if (demo) PresetSettings();
             bool initialSync = false;
             window.ContentRendered += async (s,e) => {
                 if (initialSync) return;
                 initialSync = true;
-                if (desktop.promptLater) OfferNotifications(false);
-                if (page != Updates) await CheckForUpdates(true);
+                if (!demo)
+                {
+                    await InitializeClient(home);
+                    if (disposed || exitRequested) return;
+                    checking = initializing = false;
+                    PresetSettings();
+                    Render();
+                }
+                if (desktop.promptLater && !InBackground) OfferNotifications(false);
+                if (!demo || page != Updates) await CheckForUpdates(page != Updates);
             };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int index = i;
                 tabs[i].Checked += (s,e) => {
                     page = index;
-                    if (index == Updates && clientRoot != null && !applying && !waiting && !checking)
+                    Render();
+                    if (index == Updates && !checking && !applying && !waiting)
                     {
-                        // The client may have gained or lost packages while a different tab was open.
-                        try { SetTarget(clientRoot); }
-                        catch (Exception ex) { notice = ex.Message; }
+                        if (!checkedFeed) _ = CheckForUpdates();
+                        else if (clientRoot != null) _ = RefreshInventory();
                     }
-                    if (search.Text != "") search.Clear(); else Render();
-                    if (index == Updates && !checkedFeed && !checking) _ = CheckForUpdates();
                 };
             }
-            search.TextChanged += (s, e) => Render();
             all.Click += (s, e) => {
                 var picks = Current().Where(CanToggle).ToArray();
                 var enable = picks.Any(item => !IsChecked(item));
@@ -192,6 +198,19 @@ namespace Pack
                 else Apply();
             };
             waitForExit.Tick += (s,e) => ResumeAfterExit();
+            window.StateChanged += (s,e) => {
+                if (disposed || HiddenToTray) return;
+                if (window.WindowState == WindowState.Minimized)
+                {
+                    downloadProgress?.Stop();
+                    PauseVisuals();
+                }
+                else
+                {
+                    restoreState = window.WindowState;
+                    if (visualsPaused) ResumeWindow();
+                }
+            };
             choose.Click += (s, e) => Browse();
             check.Click += async (s, e) => await CheckForUpdates();
             Find<Button>("UpdateInstaller").Click += (s, e) => UpdateProgram();
@@ -202,9 +221,23 @@ namespace Pack
             monitor.Tick += (s,e) => RefreshClient();
             monitor.Start();
             window.Closing += (s, e) => {
-                if (applying) { transfer?.Cancel(); e.Cancel = true; return; }
+                if (!exitRequested && !window.Dispatcher.HasShutdownStarted)
+                {
+                    e.Cancel = true;
+                    // Finish processing WM_CLOSE before changing WPF visibility.
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(HideToTray));
+                    return;
+                }
+                if (applying || changingOptions)
+                {
+                    e.Cancel = true;
+                    if (updatingProgram) lifetime.Cancel();
+                    transfer?.Cancel();
+                }
+            };
+            window.Closed += (s,e) => {
                 ClosePreview();
-                waitForExit.Stop();
+                EndGameWatch();
                 waiting = false;
                 ReleaseTray();
                 monitor.Stop();
@@ -216,17 +249,83 @@ namespace Pack
             tabs[News].IsChecked = true;
         }
 
-        void SetTarget(string root)
+        void PresetSettings()
         {
-            var game = Installer.GameVersion(root);
-            var next = Installer.DetectTarget(root, game);
+            var settings = available.Values.FirstOrDefault(i => i.key == "Enchantress_Settings");
+            if (settings != null && Compatible && !installed.ContainsKey(settings.id) &&
+                (clientRoot == null || !string.Equals(desktop.skipSettingsFor, clientRoot, StringComparison.OrdinalIgnoreCase)))
+                Select(settings, true, true);
+        }
+
+        async Task InitializeClient(string home)
+        {
+            try
+            {
+                var inventory = await Task.Run(() => {
+                    var root = autoRoot ?? DesktopOptions.FindClient(home);
+                    return root != null ? new Inventory(root) : null;
+                });
+                if (disposed) return;
+                RestorePromoCards(inventory?.Game);
+                if (inventory != null) SetTarget(inventory);
+            }
+            catch (Exception ex) { notice = ex.Message; }
+            if (disposed) return;
+            try { history = await Task.Run(() => LoadHistory(home)); }
+            catch (Exception) { notice = "Не удалось прочитать историю новинок."; }
+            if (disposed || (!desktop.Enabled && autoRoot == null)) return;
+            changingOptions = true;
+            try {
+                await Task.Run(() => {
+                    UpdateTask.Migrate(home, catalog.InstallerTag, desktop, autoRoot != null);
+                    if (desktop.tray) DesktopOptions.Watch(home, autoRoot ?? clientRoot, true);
+                });
+            }
+            catch (Exception ex) { notice = "Проверьте фоновые настройки. " + ex.Message; }
+            finally { EndOptionsChange(); }
+        }
+
+        sealed class Inventory
+        {
+            internal readonly string Game, Target;
+            internal readonly Installer.Package[] Packages;
+            internal Inventory(string root)
+            {
+                Game = Installer.GameVersion(root);
+                Target = Installer.DetectTarget(root, Game);
+                Packages = Directory.Exists(Target) ? Installer.Inventory(Target).ToArray() : Array.Empty<Installer.Package>();
+            }
+        }
+
+        async Task<bool> RefreshInventory()
+        {
+            var root = clientRoot;
+            checking = true;
+            Update();
+            try
+            {
+                var inventory = demo ? new Inventory(root) : await Task.Run(() => new Inventory(root));
+                if (disposed || root != clientRoot) return false;
+                SetTarget(inventory);
+                return true;
+            }
+            catch (Exception ex) { notice = ex.Message; return false; }
+            finally { checking = false; if (!disposed) Render(); }
+        }
+
+        // Confirmations and file changes always collect a fresh inventory.
+        void SetTarget(string root) => SetTarget(new Inventory(root));
+
+        void SetTarget(Inventory inventory)
+        {
+            var game = inventory.Game;
+            var next = inventory.Target;
             bool sameTarget = string.Equals(target, next, StringComparison.OrdinalIgnoreCase);
             if (!sameTarget) deleteOldVersions.IsChecked = false;
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var scanned = new Dictionary<string, Installer.Removal>(StringComparer.OrdinalIgnoreCase);
             if (promoGame != null && promoGame != game) LockPromo();
-            var contents = Directory.Exists(next) ? Installer.Scan(next, available.Values.Concat(restricted), repeated, scanned)
-                : new Dictionary<string, string>();
+            var contents = Installer.Scan(inventory.Packages, available.Values.Concat(restricted), repeated, scanned);
 #if DEMO || ISOLATED_TESTS
             // An optional read-only inventory snapshot lets Preview show the user's
             // pending updates without copying any game archive into the demo.
@@ -276,11 +375,15 @@ namespace Pack
         // or a background installation, without resetting an active selection or scrolling.
         async void RefreshClient()
         {
-            if (disposed || checking || applying || waiting || confirming || ExplicitSelection) return;
+            if (disposed || exitRequested) return;
+            if (HiddenToTray && windowSession != null && windowSession.ResidentVisible == (Tray != null))
+                SyncTray();
+            if (checking || applying || waiting || confirming || changingOptions || ExplicitSelection) return;
             try
             {
                 if (DateTime.UtcNow >= nextCatalogCheck) await CheckForUpdates(true);
-                if (disposed || applying || waiting || confirming || clientRoot == null || ExplicitSelection) return;
+                if (disposed || InBackground || checking || applying || waiting || confirming ||
+                    changingOptions || clientRoot == null || ExplicitSelection) return;
                 if (demo && Watching && DateTime.UtcNow >= nextPreviewCheck)
                 {
                     nextPreviewCheck = DateTime.UtcNow.AddHours(2);
@@ -293,16 +396,17 @@ namespace Pack
                 bool changed = Installer.GameVersion(clientRoot) != clientGame;
                 if (modified == profileTime && !changed) return;
                 autoRoot = updater.Root;
-                SetTarget(clientRoot);
+                if (!await RefreshInventory()) return;
                 profileTime = modified;
-                Render();
                 if (!Compatible) await CheckForUpdates();
             }
             catch (Exception ex) { notice = ex.Message; Update(); }
         }
 
-        void ChangeAutomatic()
+        async void ChangeAutomatic()
         {
+            if (changingOptions) return;
+            changingOptions = true;
             var enable = automatic.IsChecked == true;
             try
             {
@@ -317,13 +421,23 @@ namespace Pack
                         if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
                             MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                     }
-                    updater.Enable(clientRoot, available.Values.Concat(restricted));
+                    var root = clientRoot;
+                    var items = available.Values.Concat(restricted).ToArray();
+                    if (demo) updater.Enable(root, items);
+                    else {
+                        Update();
+                        await Task.Run(() => updater.Enable(root, items));
+                    }
                     autoRoot = clientRoot;
                     nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
                 }
                 else
                 {
-                    updater.Disable();
+                    if (demo) updater.Disable();
+                    else {
+                        Update();
+                        await Task.Run(updater.Disable);
+                    }
                     autoRoot = null;
                 }
                 profileTime = updater.Modified;
@@ -336,7 +450,7 @@ namespace Pack
                 notice = "Не удалось изменить автообновление. " + ex.Message;
                 try { autoRoot = updater.Root; } catch (Exception) { }
             }
-            finally { Update(); }
+            finally { EndOptionsChange(); if (!disposed) Update(); }
         }
 
         void Error(string message) => MessageBox.Show(window, message, "Enchantress II", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -350,12 +464,10 @@ namespace Pack
         IEnumerable<Item> Current()
         {
             if (!Compatible) yield break;
-            string q = search.Text.Trim();
             if (page == Danger)
             {
                 foreach (var item in restricted.OrderByDescending(HasUpdate).ThenBy(i => i.title))
-                    if ((item.title + " " + item.key).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                        yield return item;
+                    yield return item;
                 yield break;
             }
             foreach (var i in available.Values
@@ -365,8 +477,7 @@ namespace Pack
             {
                 if (page == News ? !recent.Contains(i.id) :
                     page == Updates ? !InUpdates(i) : page != (i.camo ? Camo : i.IsObject ? Objects : Mods)) continue;
-                if (q.Length == 0 || (i.title + " " + i.key + " " + i.group).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                    yield return i;
+                yield return i;
             }
         }
 
@@ -384,9 +495,10 @@ namespace Pack
             bool redraw = !background;
             try
             {
-                if (!background && clientRoot != null) SetTarget(clientRoot);
                 var previousRoot = clientRoot;
                 var latest = await Task.Run(() => feed.Latest(lifetime.Token));
+                if (disposed || number != checkNumber || previousRoot != clientRoot) return;
+                var inventory = previousRoot == null ? null : await Task.Run(() => new Inventory(previousRoot));
                 if (disposed || number != checkNumber || previousRoot != clientRoot) return;
                 if (background && (applying || waiting || confirming || ExplicitSelection)) {
                     nextCatalogCheck = DateTime.UtcNow.AddMinutes(1);
@@ -396,7 +508,7 @@ namespace Pack
                     installerTag = feed.NewInstaller(latest.tag) ? latest.tag : null;
                     redraw = true;
                 }
-                var game = clientGame ?? latest.game;
+                var game = inventory?.Game ?? latest.game;
                 var next = catalog.Resolve(latest, game);
                 if (clientRoot != null && Installer.GameVersion(clientRoot) != game)
                     throw new InvalidDataException("Версия игры изменилась. Повторите проверку.");
@@ -424,14 +536,20 @@ namespace Pack
                 }
                 available.Clear();
                 foreach (var row in next) available.Add(row.id, row);
-                if (clientRoot != null) SetTarget(clientRoot);
+                if (inventory != null) SetTarget(inventory);
                 if (!background) notice = "";
-                ObserveNews(next);
+                if (history != null)
+                {
+                    var now = clock();
+                    try { await Task.Run(() => history.Observe(next, now)); }
+                    catch (Exception) { notice = "Не удалось сохранить время появления новинок."; }
+                    if (disposed || number != checkNumber) return;
+                }
                 RefreshTray();
                 if (changed > 0) notice = "Версии изменились. Выберите обновления заново.";
             }
             catch (Exception ex) {
-                if (number != checkNumber) return;
+                if (disposed || exitRequested || number != checkNumber) return;
                 checkedFeed = false;
                 if (!background || !Compatible)
                     notice = ex is InvalidDataException || ex is InvalidOperationException ? ex.Message :
@@ -468,20 +586,36 @@ namespace Pack
             if (!preset && !item.Restricted && !item.camo && !item.IsObject) _ = LoadPoster(item);
         }
 
+        DispatcherTimer TrackDownloads(Choice[] jobs)
+        {
+            var previous = new (long bytes, bool complete)[jobs.Length];
+            long total = jobs.Sum(job => job.item.DownloadSize);
+            var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (s, e) => {
+                if (disposed || InBackground || !Downloading) return;
+                bool changed = false;
+                for (int i = 0; i < jobs.Length; i++)
+                {
+                    var job = jobs[i];
+                    // Unpacking may finish without changing the byte count.
+                    var current = (job.received, job.path != null || job.error != null);
+                    if (current == previous[i]) continue;
+                    previous[i] = current;
+                    changed = true;
+                    if (refresh.TryGetValue(job.item.id, out var redraw)) redraw();
+                }
+                if (changed) UpdateProgress(total, jobs.FirstOrDefault(job => job.error != null));
+            };
+            if (!InBackground) timer.Start();
+            return timer;
+        }
+
         async Task<string> Download(Choice job, CancellationToken token)
         {
-            job.error = job.failure = null;
-            job.received = 0;
-            job.path = null;
             try
             {
                 Action<long> report = bytes => {
-                    if (token.IsCancellationRequested) return;
-                    window.Dispatcher.BeginInvoke(new Action(() => {
-                        if (disposed || token.IsCancellationRequested || job.path != null || !Downloading) return;
-                        job.received = bytes;
-                        Update();
-                    }), DispatcherPriority.Background);
+                    if (!token.IsCancellationRequested) job.received = bytes;
                 };
                 job.path = await Task.Run(() => job.item.Restricted
                     ? sessions.Single(s => s.Item == job.item).Download(job.item, token, report)
@@ -510,8 +644,17 @@ namespace Pack
         }
 
         internal bool Closed => disposed;
+        internal bool Waiting => waiting;
         internal bool HiddenToTray { get; private set; }
+        bool InBackground => HiddenToTray || window.WindowState == WindowState.Minimized;
         internal WaitTray Tray { get; private set; }
+
+        internal void RequestExit()
+        {
+            if (disposed) return;
+            exitRequested = true;
+            window.Close();
+        }
 
         void ReleaseTray()
         {
@@ -523,21 +666,117 @@ namespace Pack
 
         void RestoreFromTray()
         {
-            if (disposed || !HiddenToTray) return;
-            ReleaseTray();
+            if (disposed || exitRequested || !InBackground) return;
+            if (!HiddenToTray)
+            {
+                window.WindowState = restoreState;
+                if (window.ShowActivated) window.Activate();
+                return;
+            }
 #if !ISOLATED_TESTS
+            // WPF disallows showing an inactive maximized window. Apply the
+            // restored state after Show so the HWND sees the transition.
+            if (!window.ShowActivated && window.WindowState == WindowState.Maximized)
+                window.WindowState = WindowState.Normal;
             window.Show();
-            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-            window.Activate();
+            window.WindowState = restoreState;
+            if (window.ShowActivated) window.Activate();
 #endif
+            ReleaseTray();
+            ResumeWindow();
+        }
+
+        void ResumeWindow()
+        {
+            ResumeVisuals();
+            if (Downloading) { downloadProgress?.Start(); Update(); }
+            if (!demo) window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshClient));
+        }
+
+        internal void ActivateWindow()
+        {
+            if (disposed || exitRequested) return;
+            if (InBackground) RestoreFromTray();
+            else window.Activate();
+        }
+
+        internal void CancelWaiting()
+        {
+            if (disposed || !waiting || applying) return;
+            StopWaiting();
+            notice = "Ожидание отменено.";
+            Update();
+        }
+
+        internal void HideToTray()
+        {
+            if (disposed || exitRequested || HiddenToTray) return;
+            HiddenToTray = true;
+            SyncTray();
+            if (!HiddenToTray) return;
+            downloadProgress?.Stop();
+            PauseVisuals();
+#if !ISOLATED_TESTS
+            window.Hide();
+#endif
+        }
+
+        void SyncTray()
+        {
+            windowSession?.SetWaiting(waiting);
+            if (!HiddenToTray) return;
+            try
+            {
+                if (windowSession?.ResidentVisible == true)
+                {
+                    Tray?.Dispose();
+                    Tray = null;
+                    return;
+                }
+                if (Tray == null) Tray = new WaitTray(RestoreFromTray, CancelWaiting, RequestExit);
+                Tray.Show(ChangeCount, applying, removals.Count > 0, waiting);
+            }
+            catch (Exception) { RestoreFromTray(); }
+        }
+
+        void EndGameWatch()
+        {
+            waitForExit.Stop();
+            var old = watchedGame;
+            watchedGame = null;
+            old?.Dispose();
+        }
+
+        void WatchGame()
+        {
+            EndGameWatch();
+            // Wait on a handle while the client runs. Keep the timer only for
+            // inaccessible processes and files still locked after client exit.
+            try
+            {
+                if (Installer.ClientRunning(clientRoot, out int pid) && pid > 0)
+                {
+                    var game = watchedGame = Process.GetProcessById(pid);
+                    game.Exited += (s,e) => window.Dispatcher.BeginInvoke(new Action(() => {
+                        if (!disposed && watchedGame == game) ResumeAfterExit();
+                    }));
+                    game.EnableRaisingEvents = true;
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
+                ex is System.ComponentModel.Win32Exception || ex is NotSupportedException)
+            { EndGameWatch(); }
+            waitForExit.Start();
         }
 
         void StopWaiting()
         {
-            waitForExit.Stop();
+            EndGameWatch();
             waiting = false;
             deleteAfterExit = false;
             deleteOldVersions.IsChecked = false;
+            SyncTray();
             RestoreFromTray();
         }
 
@@ -545,26 +784,8 @@ namespace Pack
         {
             deleteAfterExit = deleteOld;
             waiting = true;
-            waitForExit.Start();
-            try
-            {
-                if (Tray == null) Tray = new WaitTray(RestoreFromTray, () => {
-                    if (!waiting || applying) return;
-                    StopWaiting();
-                    notice = "Установка отменена.";
-                    Update();
-                }, () => { if (!applying && waiting) window.Close(); });
-                Tray.Show(ChangeCount, false, removals.Count > 0);
-                HiddenToTray = true;
-#if !ISOLATED_TESTS
-                window.Hide();
-#endif
-            }
-            catch (Exception)
-            {
-                // Keep waiting in a visible window if the notification area is unavailable.
-                if (HiddenToTray) RestoreFromTray(); else ReleaseTray();
-            }
+            WatchGame();
+            SyncTray();
             Update();
         }
 
@@ -573,10 +794,14 @@ namespace Pack
             if (disposed || !waiting || applying) return;
             try
             {
-                if (Installer.ClientRunning(clientRoot)) return;
-                waitForExit.Stop();
+                if (Installer.ClientRunning(clientRoot))
+                {
+                    if (watchedGame != null) WatchGame();
+                    return;
+                }
+                EndGameWatch();
                 waiting = false;
-                Tray?.Show(ChangeCount, true, removals.Count > 0);
+                SyncTray();
                 Apply(confirmed: true, deleteOld: deleteAfterExit);
             }
             catch (Exception ex) { StopWaiting(); notice = ex.Message; Update(); }
@@ -592,7 +817,7 @@ namespace Pack
             string removalNames = removing ? RemovalNames(plan) : null;
             string additions = removing ? string.Join(", ", files.Keys.Select(i => i.title)) : null;
             if (!confirmed) deleteOld = deleteOldVersions.IsChecked == true && files.Keys.Any(HasUpdate);
-            bool immediate = false, committed = false, closeAfterSuccess = false;
+            bool immediate = false, committed = false;
             string warnings = "";
             if (files.Keys.Any(i => i.Restricted))
                 warnings += "\n\nИспользование выбранных модов может привести к блокировке аккаунта.\n" +
@@ -646,8 +871,10 @@ namespace Pack
                     throw new InvalidOperationException("Состав модов изменился. Проверьте выбор.");
                 if (ChangeCount == 0)
                 {
-                    if (confirmed) window.Close();
-                    else { notice = "Выбранные пакеты уже обновлены."; Render(); }
+                    deleteAfterExit = false;
+                    deleteOldVersions.IsChecked = false;
+                    notice = "Выбранные пакеты уже обновлены.";
+                    Render();
                     return;
                 }
             }
@@ -659,15 +886,22 @@ namespace Pack
                 return;
             }
             applying = true;
+            SyncTray();
             transfer = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             var token = transfer.Token;
             var jobs = selected.Values.ToArray();
+            foreach (var job in jobs)
+            {
+                job.error = job.failure = job.path = null;
+                job.received = 0;
+            }
             notice = "";
             Update();
             try
             {
                 try
                 {
+                    if (jobs.Length > 0) downloadProgress = TrackDownloads(jobs);
                     var downloads = jobs.Select(job => Download(job, token)).ToArray();
                     await Task.WhenAll(downloads);
                     token.ThrowIfCancellationRequested();
@@ -675,6 +909,8 @@ namespace Pack
                 }
                 finally
                 {
+                    downloadProgress?.Stop();
+                    downloadProgress = null;
                     transfer.Dispose();
                     transfer = null;
                 }
@@ -708,7 +944,6 @@ namespace Pack
                 try {
                     if (!removing) updater.Record(clientRoot, files.Keys);
                     profileTime = updater.Modified;
-                    closeAfterSuccess = confirmed;
                 }
                 catch (Exception ex) { notice += " Не удалось сохранить выбор для автообновления. " + ex.Message; }
             }
@@ -731,19 +966,21 @@ namespace Pack
             catch (Installer.ClientRunningException)
             {
                 // Keep the confirmed selection in this window only. Closing the window cancels it.
-                WaitForExit(deleteOld);
+                if (!exitRequested) WaitForExit(deleteOld);
             }
             catch (IOException ex) when (immediate && !committed &&
                 ((ex.HResult & 0xffff) == 32 || (ex.HResult & 0xffff) == 33))
             {
+                if (exitRequested) return;
                 window.IsEnabled = true;
+                if (InBackground) RestoreFromTray();
                 if (InstallDialog.Ask(window, files.Count, target, warnings, locked: true, deleteOld: deleteOld,
                     remove: removalNames, additions: additions) == InstallChoice.AfterExit)
                     WaitForExit(deleteOld);
             }
             catch (Exception ex)
             {
-                if (!confirmed) Error(ex.Message);
+                if (!confirmed && !InBackground && !exitRequested) Error(ex.Message);
                 else {
                     notice = (committed ? "Изменения применены. " : "") + ex.Message;
                     try { SetTarget(clientRoot); } catch (Exception) { /* Keep the original error. */ }
@@ -762,11 +999,12 @@ namespace Pack
                 if (committed)
                 {
                     RefreshTray(files.Count);
-                    if (files.Count > 0) OfferNotifications(closeAfterSuccess);
+                    if (files.Count > 0 && !exitRequested) OfferNotifications(confirmed || InBackground);
                 }
-                if (closeAfterSuccess) window.Close();
+                if (exitRequested) window.Close();
                 else {
-                    if (!waiting) RestoreFromTray();
+                    if (!waiting && !committed) RestoreFromTray();
+                    SyncTray();
                     Render();
                 }
             }
@@ -791,7 +1029,6 @@ namespace Pack
             deleteOldVersions.IsEnabled = replacing && !checking && !waiting && !applying;
             if (!replacing) deleteOldVersions.IsChecked = false;
             var total = active.Sum(j => j.item.DownloadSize);
-            var done = active.Sum(j => j.received);
             var broken = active.FirstOrDefault(j => j.error != null);
             bool busy = Downloading;
             bool removing = removals.Count > 0;
@@ -811,10 +1048,10 @@ namespace Pack
             Text("UpdateCount").Text = n.ToString();
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
             check.IsEnabled = !checking && !busy && !waiting;
-            choose.IsEnabled = !checking && !waiting && !applying;
-            alerts.IsEnabled = startTray.IsEnabled = !applying && !waiting && !checking;
-            automatic.IsEnabled = !applying && !waiting && (!checking || Watching);
-            automatic.IsChecked = autoRoot != null;
+            choose.IsEnabled = !changingOptions && !checking && !waiting && !applying;
+            alerts.IsEnabled = startTray.IsEnabled = !changingOptions && !applying && !waiting && !checking;
+            automatic.IsEnabled = !initializing && !changingOptions && !applying && !waiting && (!checking || Watching);
+            if (!changingOptions) automatic.IsChecked = autoRoot != null;
             if (autoRoot != null && !Watching)
             {
                 automatic.Content = "Автообновление включено для другой папки";
@@ -828,7 +1065,7 @@ namespace Pack
             }
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
             list.IsEnabled = !checking && !waiting && !applying;
-            apply.IsEnabled = !checking && (!applying || busy) && ChangeCount > 0 && Compatible;
+            apply.IsEnabled = !changingOptions && !checking && (!applying || busy) && ChangeCount > 0 && Compatible;
             Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting && !busy && !removing);
             bool onlyUpdates = active.Count > 0 ? active.All(x => InUpdates(x.item)) : page == Updates;
             Text("ApplyLabel").Text = waiting || busy ? "Отменить" : broken != null ? "Повторить" : target == null ? "Папка игры" :
@@ -839,8 +1076,17 @@ namespace Pack
                 "К удалению " + removals.Count : active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
             Text("Summary").ToolTip = removing ? RemovalNames(removals.Values) : null;
             Text("Total").Text = active.Count > 0 ? Size(total) : "";
+            UpdateProgress(total, broken);
+        }
+
+        void UpdateProgress(long total, Choice broken)
+        {
+            var active = selected.Values;
+            var done = active.Sum(j => j.received);
+            bool busy = Downloading;
+            bool removing = removals.Count > 0;
             status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
-            status.Text = waiting ? "Жду закрытия игры. После применения окно закроется." :
+            status.Text = waiting ? "Жду закрытия игры. Крестик скроет окно в трее." :
                 updatingProgram ? "Загрузка и проверка установщика…" :
                 busy && done == total && active.Any(j => j.item.archive != null && j.path == null) ? "Распаковка…" :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) :
@@ -871,15 +1117,13 @@ namespace Pack
                 Find<Border>("Progress").Background = red;
             }
             var items = Current().ToList();
-            Text("Hint").Visibility = Show(search.Text == "");
             Text("ModCount").Text = available.Values.Count(i => !i.camo && !i.IsObject).ToString();
             Text("CamoCount").Text = available.Values.Count(i => i.camo).ToString();
             Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
-            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && (page != News || search.Text.Trim() != "") &&
-                !(page == Updates && installerTag != null && search.Text.Trim() == "" && Compatible));
-            Text("Empty").Text = search.Text.Trim() != "" ? "Ничего не найдено" :
-                checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
+            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && page != News &&
+                !(page == Updates && installerTag != null && Compatible));
+            Text("Empty").Text = checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
                 target == null ? "Укажите папку игры" :
                 !checkedFeed ? "Проверьте обновления" : "Все моды обновлены";
             Find<ScrollViewer>("Scroll").ScrollToHome();
@@ -1199,11 +1443,21 @@ namespace Pack
         {
             try
             {
-                var app = new Application();
 #if DEMO
+                var app = new Application();
                 var main = new MainWindow(true);
 #else
-                var main = new MainWindow(false);
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                MainWindow main = null;
+                void Post(Action<MainWindow> action) => dispatcher.BeginInvoke(new Action(() => {
+                    if (main != null && !main.Closed) action(main);
+                }));
+                using var session = ResidentTray.WindowSession.TryOpen(AutoUpdate.Home,
+                    () => Post(ui => ui.ActivateWindow()), () => Post(ui => ui.RequestExit()),
+                    () => Post(ui => ui.CancelWaiting()));
+                if (session == null) return;
+                var app = new Application();
+                main = new MainWindow(false, session: session);
 #endif
                 if (updates) main.OpenUpdates();
                 app.Run(main.window);

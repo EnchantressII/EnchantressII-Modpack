@@ -37,7 +37,8 @@ try {
     if (!$winmd) { throw 'Install the Windows 10 or 11 SDK for desktop notifications.' }
     $common += "/r:$refs\Facades\System.Runtime.dll", "/r:$($winmd.FullName)\Windows.winmd"
     if ($catalog.items | Where-Object bundled) { throw 'All packages must be downloadable.' }
-    $ui = @('/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
+    $manifest = '/win32manifest:src/app.manifest'
+    $ui = @($manifest,'/resource:src/Main.xaml,Main.xaml','/resource:src/assets/brand.png,brand.png','/resource:src/assets/gf1r3.png,gf1r3.png','/win32icon:src/assets/brand.ico')
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
@@ -47,6 +48,7 @@ try {
     $info = 'out/ReleaseInfo.g.cs'
     @(
         'using System.Reflection;'
+        '[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]'
         '[assembly: AssemblyTitle("Wot Modpack by EnchantressII")]'
         '[assembly: AssemblyProduct("Wot Modpack by EnchantressII")]'
         "[assembly: AssemblyVersion(`"$version.0`")]"
@@ -104,8 +106,8 @@ try {
     if ($Tests) {
         Build-Executable 'out/DesktopUsage.exe' @('tests/DesktopUsage.cs','/target:exe','/main:Pack.DesktopUsage')
         Build-Executable 'out/Scheduler.exe' @('tests/Scheduler.cs','/target:exe','/main:Pack.SchedulerTests')
-        Build-Executable 'out/ResidentTray.exe' @('src/ResidentTray.cs','tests/ResidentTray.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.ResidentTrayTests')
-        Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
+        Build-Executable 'out/ResidentTray.exe' @($manifest,'src/ResidentTray.cs','tests/TrayDpi.cs','tests/ResidentTray.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.ResidentTrayTests')
+        Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TrayDpi.cs' + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
         $common += '/define:ISOLATED_TESTS'
         Build-Executable 'out/Background.exe' ($app + $ui + 'tests/Background.cs' + '/target:exe' + '/main:Pack.BackgroundTests')
         Build-Executable 'out/RemovalUI.exe' ($app + $ui + 'tests/RemovalUI.cs' + '/target:exe' + '/main:Pack.RemovalUI')

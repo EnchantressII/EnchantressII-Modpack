@@ -53,11 +53,57 @@ namespace Pack
             return bitmap.GetPixel(bitmap.Width * 18 / 32, bitmap.Height * 9 / 32);
         }
 
+        static void Click(Forms.NotifyIcon icon, Forms.MouseButtons button = Forms.MouseButtons.Left) =>
+            typeof(Forms.NotifyIcon).GetMethod("OnMouseClick", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(icon, new object[] { new Forms.MouseEventArgs(button, 1, 0, 0, 0) });
+
+        static async Task CheckWindowCommands(Forms.NotifyIcon icon)
+        {
+            var menu = icon.ContextMenu;
+            var items = menu.MenuItems;
+            var cancel = items.Cast<Forms.MenuItem>().Single(i => i.Text == "Отменить ожидание");
+            bool Waiting()
+            {
+                typeof(Forms.ContextMenu).GetMethod("OnPopup", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(menu, new object[] { EventArgs.Empty });
+                return cancel.Visible;
+            }
+            Check(!Waiting(), "Cancel visible outside a deferred installation");
+            // A second executable and both ways of opening from the icon must
+            // all reach the window owned by the parent process.
+            void Duplicate()
+            {
+                using var second = ResidentTray.WindowSession.TryOpen(Here.ToUpperInvariant(), () => {}, () => {}, () => {});
+                Check(second == null, "Duplicate installer acquired the window");
+            }
+            Click(icon, Forms.MouseButtons.Right);
+            await Task.Delay(150);
+            Check(!Waiting(), "Right-click activated the window");
+            foreach (Action open in new Action[] { Duplicate, items[0].PerformClick, () => Click(icon) })
+            {
+                open();
+                await Until(Waiting, "window activation");
+                cancel.PerformClick();
+                await Until(() => !Waiting(), "waiting cancellation");
+            }
+            Check(Directory.GetFiles(Here, "--updates-*.call").Length == 2, "Launched a duplicate installer");
+            items[items.Count - 1].PerformClick();
+            Check(!icon.Visible, "Exit left the icon visible");
+        }
+
         internal static async void CheckIcon(Forms.NotifyIcon icon)
         {
             try
             {
                 Check(icon.Visible && icon.Icon != null, "Missing NotifyIcon");
+                ResidentTray.CheckDpi(icon);
+                ResidentTray.CheckIconSizes();
+                if (mode == "--commands")
+                {
+                    await CheckWindowCommands(icon);
+                    completed = true;
+                    return;
+                }
                 if (mode == "--wait")
                 {
                     File.WriteAllText("ready", "ok");
@@ -113,9 +159,11 @@ namespace Pack
                 var items = icon.ContextMenu.MenuItems;
                 items[0].PerformClick();
                 await Until(() => Calls("--updates") == 1, "Open");
-                typeof(Forms.NotifyIcon).GetMethod("OnMouseDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic)
-                    .Invoke(icon, new object[] { new Forms.MouseEventArgs(Forms.MouseButtons.Left, 2, 0, 0, 0) });
-                await Until(() => Calls("--updates") == 2, "double-click");
+                Click(icon, Forms.MouseButtons.Right);
+                await Task.Delay(150);
+                Check(Calls("--updates") == 1, "Right-click opened an installer");
+                Click(icon);
+                await Until(() => Calls("--updates") == 2, "single left-click");
                 items[1].PerformClick();
                 await Until(() => Calls("--check-now") == 1, "Check now");
                 Check(Calls("--patch-check") == 0, "Patch check before debounce");
@@ -130,6 +178,16 @@ namespace Pack
 
         static void Verify(string home)
         {
+            var concurrent = new ResidentTray.WindowSession[8];
+            try
+            {
+                Parallel.For(0, concurrent.Length, i => {
+                    concurrent[i] = ResidentTray.WindowSession.TryOpen(Path.Combine(home, "startup"),
+                        () => {}, () => {}, () => {});
+                });
+                Check(concurrent.Count(s => s != null) == 1, "Concurrent startup elected multiple windows");
+            }
+            finally { foreach (var opened in concurrent) opened?.Dispose(); }
             var worker = Path.Combine(home, "worker.exe");
             File.Copy(Assembly.GetExecutingAssembly().Location, worker);
             File.WriteAllText(Path.Combine(home, "isolated-test"), "tray");
@@ -144,14 +202,35 @@ namespace Pack
             }
             using (var test = Start("--test")) Passed(test, 25000);
             Console.WriteLine(File.ReadAllText(Path.Combine(home, "memory")));
+            int activations = 0, exits = 0, cancels = 0, wrongThread = 0;
+            ResidentTray.WindowSession session = null;
+            void Count(ref int calls)
+            {
+                if (!Thread.CurrentThread.IsThreadPoolThread) Interlocked.Increment(ref wrongThread);
+                Interlocked.Increment(ref calls);
+            }
+            using var window = session = ResidentTray.WindowSession.TryOpen(home,
+                () => { Count(ref activations); session.SetWaiting(true); },
+                () => Count(ref exits),
+                () => { Count(ref cancels); session.SetWaiting(false); });
+            Check(window != null && !window.ResidentVisible, "A stopped icon was reported visible");
+            using var other = ResidentTray.WindowSession.TryOpen(Path.Combine(home, "other"),
+                () => Count(ref wrongThread), () => Count(ref wrongThread), () => Count(ref wrongThread));
+            Check(other != null, "A distinct profile cannot open its own window");
+            using (var commands = Start("--commands")) Passed(commands, 18000);
+            Check(SpinWait.SpinUntil(() => Volatile.Read(ref exits) == 1, 2000), "Exit did not reach the window");
+            Check(activations == 3 && cancels == 3 && wrongThread == 0, "Incorrect command delivery");
+            Check(!window.ResidentVisible, "Visible flag survived Exit");
             using var owner = Start("--wait");
             Check(SpinWait.SpinUntil(() => File.Exists(Path.Combine(home, "ready")), 5000), "No tray owner");
+            Check(window.ResidentVisible && !other.ResidentVisible, "Visibility leaked across profiles");
             using (var duplicate = Start("--duplicate")) Passed(duplicate, 5000);
             ResidentTray.Stop(Path.Combine(home, "other"));
             Check(!owner.WaitForExit(200), "Stopped a different profile");
             ResidentTray.Stop(home.ToUpperInvariant() + "\\");
             Passed(owner, 5000);
-            Console.WriteLine("OK  NotifyIcon colours, tooltip, menu, double-click, patch debounce, single instance, stop");
+            Check(!window.ResidentVisible && exits == 1, "Programmatic stop closed the installer");
+            Console.WriteLine("OK  NotifyIcon colours, tooltip, menu, single left-click, right-click, patch debounce, single instance, window commands, stop");
         }
 
         [STAThread]

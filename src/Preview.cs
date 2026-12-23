@@ -106,6 +106,7 @@ namespace Pack
                     mediaBytes += bytes.Length;
                 }
                 movie = new Gif(previewImage, bytes, MediaError);
+                if (InBackground) PauseVisuals();
                 Text("PreviewStatus").Text = "";
                 play.Content = "Пауза";
                 play.Visibility = restart.Visibility = Visibility.Visible;

@@ -158,7 +158,7 @@ namespace Pack
             return Convert.ToBase64String(hash.ComputeHash(buffer.ToArray()));
         }
 
-        static IEnumerable<Package> Inventory(string folder)
+        internal static IEnumerable<Package> Inventory(string folder)
         {
             foreach (var path in PackageFiles(folder))
             {
@@ -213,14 +213,18 @@ namespace Pack
         }
 
         public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null,
-                                                       IDictionary<string, Removal> removable = null)
+                                                       IDictionary<string, Removal> removable = null) =>
+            Scan(Inventory(Path.GetFullPath(target)), known, duplicates, removable);
+
+        internal static Dictionary<string, string> Scan(IEnumerable<Package> packages, IEnumerable<Item> known,
+            ISet<string> duplicates, IDictionary<string, Removal> removable)
         {
             var items = known.ToArray();
             var ids = new HashSet<string>(items.Select(i => i.id), Names);
             var families = items.Where(Versioned).ToArray();
             var result = new Dictionary<string, string>(Names);
             var matches = removable == null ? null : new List<Package>();
-            foreach (var p in Inventory(Path.GetFullPath(target)))
+            foreach (var p in packages)
             {
                 var id = families.FirstOrDefault(i => SameFamily(i, p))?.id ?? p.Id;
                 if (!ids.Contains(id) || !Version.TryParse(p.Version, out var version)) continue;

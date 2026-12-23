@@ -9,14 +9,14 @@ namespace Pack
     internal sealed class WaitTray : IDisposable
     {
         Action restore, cancel, exit;
-        bool busy, disposed;
+        bool waiting, disposed;
         internal bool Visible { get; private set; }
 
 #if !ISOLATED_TESTS
         Icon icon;
         Forms.NotifyIcon tray;
-        Forms.ContextMenuStrip menu;
-        Forms.ToolStripMenuItem openItem, cancelItem, exitItem;
+        Forms.ContextMenu menu;
+        Forms.MenuItem cancelItem;
 #endif
 
         internal WaitTray(Action restore, Action cancel, Action exit)
@@ -26,28 +26,29 @@ namespace Pack
             this.exit = exit ?? throw new ArgumentNullException(nameof(exit));
         }
 
-        internal void Show(int count, bool installing, bool changes = false)
+        internal void Show(int count, bool installing, bool changes, bool pending)
         {
             if (disposed) throw new ObjectDisposedException(nameof(WaitTray));
-            busy = installing;
+            waiting = pending;
 #if !ISOLATED_TESTS
             try
             {
                 if (tray == null)
                 {
-                    icon = Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath)
-                        ?? throw new InvalidOperationException("Не удалось получить значок установщика.");
-                    menu = new Forms.ContextMenuStrip();
-                    openItem = new Forms.ToolStripMenuItem("Открыть", null, Open);
-                    cancelItem = new Forms.ToolStripMenuItem("Отменить установку", null, Cancel);
-                    exitItem = new Forms.ToolStripMenuItem("Выход", null, Exit);
-                    menu.Items.AddRange(new Forms.ToolStripItem[] { openItem, cancelItem, exitItem });
-                    tray = new Forms.NotifyIcon { Icon = icon, ContextMenuStrip = menu };
-                    tray.MouseDoubleClick += DoubleClick;
+                    icon = ResidentTray.CreateIcon();
+                    // Use the same native per-monitor menu as the logon worker.
+                    menu = new Forms.ContextMenu();
+                    menu.MenuItems.Add("Открыть", Open);
+                    cancelItem = menu.MenuItems.Add("Отменить установку", Cancel);
+                    menu.MenuItems.Add("-");
+                    menu.MenuItems.Add("Выход", Exit);
+                    tray = new Forms.NotifyIcon { Icon = icon, ContextMenu = menu };
+                    tray.MouseClick += Click;
                 }
-                cancelItem.Enabled = exitItem.Enabled = !busy;
+                cancelItem.Visible = waiting;
                 cancelItem.Text = changes ? "Отменить изменения" : "Отменить установку";
-                tray.Text = "Enchantress II • " + (busy ? changes ? "Применяю изменения" : "Установка" : "Жду закрытия игры") + ". Пакетов — " + count;
+                tray.Text = waiting ? "Enchantress II • Жду закрытия игры. Пакетов — " + count :
+                    installing ? "Enchantress II • Применяю изменения" : "Enchantress II • Модпак";
                 tray.Visible = true;
             }
             catch
@@ -60,15 +61,15 @@ namespace Pack
         }
 
         void Open(object sender, EventArgs e) { if (Visible) restore(); }
-        void Cancel(object sender, EventArgs e) { if (Visible && !busy) cancel(); }
-        void Exit(object sender, EventArgs e) { if (Visible && !busy) exit(); }
+        void Cancel(object sender, EventArgs e) { if (Visible && waiting) cancel(); }
+        void Exit(object sender, EventArgs e) { if (Visible) exit(); }
 
 #if ISOLATED_TESTS
         internal void TestRestore() => Open(this, EventArgs.Empty);
         internal void TestCancel() => Cancel(this, EventArgs.Empty);
         internal void TestExit() => Exit(this, EventArgs.Empty);
 #else
-        void DoubleClick(object sender, Forms.MouseEventArgs e)
+        void Click(object sender, Forms.MouseEventArgs e)
         {
             if (e.Button == Forms.MouseButtons.Left) Open(sender, e);
         }
@@ -83,14 +84,11 @@ namespace Pack
 #if !ISOLATED_TESTS
             if (tray != null)
             {
-                tray.MouseDoubleClick -= DoubleClick;
+                tray.MouseClick -= Click;
                 tray.Visible = false;
-                tray.ContextMenuStrip = null;
+                tray.ContextMenu = null;
                 tray.Dispose();
             }
-            if (openItem != null) openItem.Click -= Open;
-            if (cancelItem != null) cancelItem.Click -= Cancel;
-            if (exitItem != null) exitItem.Click -= Exit;
             menu?.Dispose();
             icon?.Dispose();
 #endif
