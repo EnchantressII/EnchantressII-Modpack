@@ -29,6 +29,7 @@ MARKS_REFRESH = "v1.2.6"
 REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
 TRANSFER_RELEASE = "v1.2.7"
 RELEASE = "v1.2.8"
+WITH_TRANSFERS = (TRANSFER_RELEASE, RELEASE)
 ADDED = {"enchantressii.equipment_transfer": "EnchantressII_EquipmentTransfer",
          "enchantressii.exterior_transfer": "EnchantressII_ExteriorTransfer"}
 SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH)
@@ -48,7 +49,10 @@ PRIOR_TAGS[PREVIOUS] = PACKAGE_TAGS
 PRIOR_TAGS[MARKS_REFRESH] = PACKAGE_TAGS
 PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: MARKS_REFRESH}
 PRIOR_TAGS[REFRESHES[MARKS_REFRESH]] = PACKAGE_TAGS
-UPDATED = {LOOT: "1.4.0", MARKS: "1.0.4", "EnchantressII_Statistics": "2.5.16",
+PRIOR_TAGS[TRANSFER_RELEASE] = PRIOR_TAGS[RELEASE] = PACKAGE_TAGS
+# The 1.2.8 installer embeds Marks 1.0.4 from the 1.2.6 release.
+PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: RELEASE}
+UPDATED = {LOOT: "1.4.0", MARKS: "1.0.5", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
@@ -80,17 +84,29 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
     latest = {i["id"]: i for i in current["items"]}
-    legacy = tag not in (BASELINE, *SAME_IDS)
+    legacy = tag not in (BASELINE, *SAME_IDS, *WITH_TRANSFERS)
     retired = RETIRED if legacy else set()
-    check(set(old) - set(latest) == retired and set(latest) - set(old) == set(ADDED) | ({CAMERA} if legacy else set()),
+    added = set() if tag in WITH_TRANSFERS else set(ADDED)
+    check(set(old) - set(latest) == retired and set(latest) - set(old) == added | ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
     check(current["newIds"] == list(ADDED), "Only the new hangar mods belong in News")
     for uid, key in ADDED.items():
         row = latest[uid]
         check(row["key"] == key and row["version"] == "1.0.3" and row["packageTag"] == TRANSFER_RELEASE
               and row["group"] == "Ангар" and not row["camo"], "Unexpected transfer mod: " + uid)
-    if revision == REFRESHES[MARKS_REFRESH]:
-        check(current["items"][:-len(ADDED)] == prior["items"], "Changed an existing package")
+    if revision == REFRESHES[MARKS_REFRESH] or tag in WITH_TRANSFERS:
+        # Compare ordered rows, allowing only the release-specific fields of Marks to change.
+        original = next(row for row in prior["items"] if row["key"] == MARKS)
+        patch = latest[original["id"]]
+        check(original["version"] == "1.0.4" and original["packageTag"] == MARKS_REFRESH,
+              "Unexpected original Marks version or source")
+        allowed = {k: patch[k] for k in ("file", "version", "size", "sha256", "packageTag")}
+        expected = [dict(row, **allowed) if row is original else row for row in prior["items"]]
+        check(current["items"] == expected + [latest[uid] for uid in ADDED if uid in added],
+              "Changed an unrelated package or reordered the catalog")
+        if tag in WITH_TRANSFERS:
+            check(dict(prior, tag=RELEASE, items=expected) == current,
+                  "Same-release patch changed catalog metadata or news")
     check(all(item.get("packageTag") == PACKAGE_TAGS.get(item["key"], BASELINE)
               for uid, item in latest.items() if uid not in ADDED),
           "Unexpected package sources for " + RELEASE)
@@ -112,17 +128,17 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         expected_changes = {key for key, source in PACKAGE_TAGS.items() if prior_tags.get(key) != source}
         check(changed_keys == expected_changes, f"Unexpected updates since {revision}: {changed_keys}")
-    if revision in (REFRESHES[RETICLE_RELEASE], PREVIOUS):
+    if revision in (REFRESHES[RETICLE_RELEASE], PREVIOUS, REFRESHES[MARKS_REFRESH], *WITH_TRANSFERS):
         check(changed_keys == {MARKS}, "Only Marks should change from the last stable catalog")
         check(all(latest[uid] == row for uid, row in old.items() if row["key"] != MARKS),
               "Unrelated package changed during the Marks refresh")
-    if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH):
+    if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH, *WITH_TRANSFERS):
         check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items() if uid in old),
               "ZIP downloads must remain unchanged since " + tag)
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
           "Unexpected package versions for " + RELEASE)
     for uid, item in latest.items():
-        if uid in ADDED or (legacy and uid == CAMERA):
+        if uid in added or (legacy and uid == CAMERA):
             continue
         if uid in changed:
             check(tuple(map(int, item["version"].split("."))) > tuple(map(int, old[uid]["version"].split("."))),
@@ -133,6 +149,8 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     sample = SAMPLE - styles if mods_only else SAMPLE
     if not legacy:
         sample = sample | {latest[CAMERA]["key"]}
+    if tag in WITH_TRANSFERS:
+        sample = sample | set(ADDED.values())
     selected = [i for i in prior["items"] if i["key"] in sample or i["id"] in retired]
     check(len(selected) == len(sample) + len(retired), "Missing sample package")
     retained = [latest[i["id"]] for i in selected if i["id"] not in retired]
@@ -154,11 +172,13 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     target.mkdir(parents=True)
     cache = home / "cache"
     cache.mkdir()
-    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH) and not direct
+    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH,
+                          *WITH_TRANSFERS) and not direct
     for row in selected:
         # Reuse a byte-identical local release if an earlier build directory was pruned.
         source = next((p for p in (ROOT / "out" / version / row["file"]
-                                   for version in (tag, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))
+                                   for version in (tag, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
+                                                   RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))
                        if p.is_file() and digest(p) == row["sha256"]), None)
         if source is None and row["id"] == MANEUVERS:
             # A fresh checkout need not contain the withdrawn Maneuvers payload.
@@ -214,6 +234,11 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     history = home / "discovery.json"
     seen = {i["id"]: None for i in prior["items"]}
     seen[selected[0]["id"] if legacy else CAMERA] = "2026-12-21T18:00:00.0000000Z"
+    # A user upgrading an existing 1.2.7/1.2.8 catalog has already seen
+    # both transfer mods. A Marks update must not reset their news timers.
+    if tag in WITH_TRANSFERS:
+        for uid in prior["newIds"]:
+            seen[uid] = "2026-12-22T09:00:00.0000000Z"
     history.write_text(json.dumps(seen), encoding="utf-8")
     timestamps = {p.name: p.stat().st_mtime_ns for p in target.iterdir()}
     def check_profile(game):
@@ -289,12 +314,13 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
 
 if __name__ == "__main__":
     previous = json.loads(subprocess.check_output(["git", "show", TRANSFER_RELEASE + ":catalog/catalog.json"], cwd=ROOT))
-    check(dict(previous, tag=RELEASE) == json.loads((ROOT / "catalog/catalog.json").read_bytes()),
-          "Installer-only update must keep all previous packages and news")
+    embedded = json.loads(subprocess.check_output(["git", "show", RELEASE + ":catalog/catalog.json"], cwd=ROOT))
+    check(dict(previous, tag=RELEASE) == embedded,
+          "Original installer-only update must keep all previous packages and news")
     for source in REFRESHES:
         with tempfile.TemporaryDirectory(prefix="eii-upgrade-refreshed-") as directory:
             exercise(Path(directory), source, refreshed=True)
-    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS):
+    for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS, *WITH_TRANSFERS):
         for direct in (False, True):
             with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
                 exercise(Path(directory), source, direct=direct)
