@@ -165,8 +165,9 @@ namespace Pack
                 {
                     if (string.IsNullOrEmpty(row.file) || row.file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                         throw new InvalidDataException("Некорректное имя пакета в каталоге.");
-                    // Only a newer public release can introduce new packages.
-                    if (newer.tag == tag || !Discoverable(row)) continue;
+                    // The owner can extend the current release without replacing the installer.
+                    // Apply the same eligibility and integrity checks at either release version.
+                    if (!Discoverable(row)) continue;
                 }
                 string prefix = known ? old.file.Substring(0, old.file.Length - old.version.Length - ".wotmod".Length) :
                     (row.camo ? "__EnchantressII_Camouflage_" : "") + row.key + "_";

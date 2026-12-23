@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import release
-from stage import (ARCHIVE_THRESHOLD, REPO, assign_package_tags, dump, new_ids, sha,
+from stage import (ARCHIVE_THRESHOLD, REPO, assign_package_tags, dump, installer_checksums, new_ids, sha,
                    stage_archives, validate_package_tags)
 
 
@@ -109,6 +109,19 @@ with tempfile.TemporaryDirectory(prefix="eii-delta-") as directory:
     fifth, files = build(root, "v1.1.5", fourth["items"] + [addition], fourth)
     assert files == {addition["file"]} and fifth["newIds"] == [addition["id"]]
     assert {row["file"]: row["packageTag"] for row in fifth["items"]} == {**sources, addition["file"]: "v1.1.5"}
+    folder = root / "out" / fifth["tag"]
+    original = installer_checksums(folder, fifth["tag"])
+    sixth, files = build(root, fifth["tag"], fifth["items"] + [mod("D")], fifth)
+    assert sixth["newIds"] == [addition["id"], mod("D")["id"]] and files == {addition["file"], mod("D")["file"]}
+    assert len(original) == 2 and installer_checksums(folder, sixth["tag"]) == original
+    (folder / "EnchantressII.exe").write_bytes(b"changed")
+    try:
+        installer_checksums(folder, sixth["tag"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Replaced installer accepted during same-tag addition")
+    print("OK  Same-tag addition keeps prior news and checksums of both installer files")
     for bad in ("v9.9.9", "v01.1.0", "v1.1.0/file", "../v1.1.0", "", None):
         third["items"][0]["packageTag"] = bad
         try:

@@ -278,6 +278,24 @@ def new_ids(tag, rows, previous):
     return [item['id'] for item in rows if item['id'].casefold() not in known]
 
 
+def installer_checksums(release, tag):
+    """Reuse only an intact, already checksummed installer pair for a catalog refresh."""
+    names = (f'EnchantressII_{tag}.exe', 'EnchantressII.exe')
+    if not any((release / name).exists() for name in names):
+        return []
+    previous = (release / 'SHA256SUMS.txt').read_text(encoding='ascii').splitlines()
+    result = []
+    for name in names:
+        path = release / name
+        if not path.is_file() or path.is_symlink() or not path.stat().st_size:
+            raise ValueError(f'Invalid installer {name}')
+        line = sha(path) + '  ' + name
+        if previous.count(line) != 1 or (result and line[:64] != result[0][:64]):
+            raise ValueError(f'Installer changed before catalog refresh: {name}')
+        result.append(line)
+    return result
+
+
 def stage(args):
     tag_version(args.tag)
     game = game_version(args.game)
@@ -327,6 +345,7 @@ def stage(args):
                         raise ValueError(f"Content changed without version bump {new['file']}")
     if not args.camo_only and not args.refresh and previous != manifest:
         raise ValueError("Catalog changed, review before --refresh")
+    keep = installer_checksums(release, args.tag) if previous.get('tag') == args.tag and not args.camo_only else []
     extra = {p.name for p in release.glob('*.wotmod')} - sources.keys()
     if extra:
         raise ValueError(f"Unexpected assets, use a fresh tag {extra}")
@@ -351,6 +370,7 @@ def stage(args):
     checksums.extend(r['archive']['sha256'] + '  ' + r['archive']['file']
                      for r in rows if r.get('archive', {}).get('tag') == args.tag)
     checksums.append(sha(release / 'catalog.json') + '  catalog.json')
+    checksums.extend(keep)
     (release / 'SHA256SUMS.txt').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
     write_docs(rows, game)
     print(f"{len(rows)} packages, {sum(r['size'] for r in rows):,} bytes. CRC, IDs, SHA-256, versions and {len(seen)} resource paths checked.")

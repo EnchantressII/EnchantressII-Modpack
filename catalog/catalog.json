@@ -1,9 +1,12 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.6",
+  "tag": "v1.2.7",
   "game": "2.4.2.2",
-  "newIds": [],
+  "newIds": [
+    "enchantressii.equipment_transfer",
+    "enchantressii.exterior_transfer"
+  ],
   "items": [
     {
       "id": "enchantressii.camouflage.agate",
@@ -832,6 +835,36 @@
         "size": 705784422,
         "sha256": "7c0c3824887f4da660ce6660ec3610b5ea168140b0c58e10d17c89422a8100b6"
       }
+    },
+    {
+      "id": "enchantressii.equipment_transfer",
+      "key": "EnchantressII_EquipmentTransfer",
+      "title": "Оборудование на склад",
+      "description": "Если свободных копий нет, нажмите на оборудование. Фиолетовая кнопка «Снять со всех (3)» вернёт на склад оборудование с трёх доступных машин. Для одной копии выберите танк. Доступен только бесплатный демонтаж по WoT Plus. Экран останется открытым.",
+      "group": "Ангар",
+      "camo": false,
+      "file": "EnchantressII_EquipmentTransfer_1.0.3.wotmod",
+      "version": "1.0.3",
+      "size": 59312,
+      "sha256": "9243fa748f66ba375d91b049077b87641ebbcbf18879924810f910049f7766b5",
+      "preview": "",
+      "bundled": false,
+      "packageTag": "v1.2.7"
+    },
+    {
+      "id": "enchantressii.exterior_transfer",
+      "key": "EnchantressII_ExteriorTransfer",
+      "title": "Камуфляжи и 3D-объекты на склад",
+      "description": "Фильтр «На другой технике» включён по умолчанию. Если свободных копий нет, нажмите на предмет. Фиолетовая кнопка «Снять со всех» вернёт на склад все доступные копии, включая одинаковые 3D-объекты на одной машине. Выбор танка снимает одну копию в порядке креплений.",
+      "group": "Ангар",
+      "camo": false,
+      "file": "EnchantressII_ExteriorTransfer_1.0.3.wotmod",
+      "version": "1.0.3",
+      "size": 60682,
+      "sha256": "bb1c6fd9b6af999f8dbfffd0792495e231eefeaeb5a8b8833b917605ea234382",
+      "preview": "",
+      "bundled": false,
+      "packageTag": "v1.2.7"
     }
   ]
 }

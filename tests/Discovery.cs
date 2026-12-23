@@ -57,10 +57,11 @@ namespace Pack
                 var mods = Path.Combine(here, "sandbox", "Client", "mods", original.game);
                 var cache = Path.Combine(here, "sandbox", "cache");
                 bool restart = args.SequenceEqual(new[] { "--restart" });
+                bool current = args.SequenceEqual(new[] { "--current-news" });
                 var clockPath = Path.Combine(here, "first-utc.txt");
                 if (!restart)
                 {
-                    Check(args.Length == 0 && !Directory.EnumerateFileSystemEntries(mods).Any() && !Directory.Exists(cache),
+                    Check((args.Length == 0 || current) && !Directory.EnumerateFileSystemEntries(mods).Any() && !Directory.Exists(cache),
                           "Expected an empty, isolated client");
                     File.WriteAllText(clockPath, (DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond).ToString());
                 }
@@ -71,14 +72,6 @@ namespace Pack
                     using (var stream = File.OpenRead(path)) return Catalog.Read(stream);
                 }
                 var future = Read(latest);
-                var added = future.items.Where(i => !original.items.Any(b => b.id == i.id)).ToArray();
-                Check(added.Length == 3 && original.tag != future.tag, "Expected three new IDs in a future release");
-                var addon = added.Single(i => i.key == "EnchantressII_TestAddon");
-                var camo = added.Single(i => i.key == "TestCamo");
-                var obj = added.Single(i => i.key == "EnchantressII_TestObject");
-                var updated = Read(next).items.Single(i => i.id == camo.id);
-                Check(!typeof(Discovery).Assembly.GetManifestResourceNames().Contains(camo.preview),
-                      "The test needs a camouflage without a built-in preview");
 
                 var app = new Application();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -163,12 +156,6 @@ namespace Pack
                     Check(actual.SequenceEqual(expected) && Get<TextBlock>(counter).Text == expected.Length.ToString(),
                           "Missing, duplicate or misplaced package on " + tab);
                 }
-                void CheckPages(Item style)
-                {
-                    Page("Mods", "ModCount", addon);
-                    Page("Camo", "CamoCount", style);
-                    Page("Objects", "ObjectCount", obj);
-                }
                 CheckBox Choice(string tab, Item item)
                 {
                     Tab(tab);
@@ -206,6 +193,65 @@ namespace Pack
                       !File.Exists(Path.Combine(cache, settings.sha256 + ".pkg")), "Invalid default Settings selection");
                 Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(!ui.ReadyToInstall && preset.IsChecked == false && !apply.IsEnabled, "Reset kept Settings");
+                if (current)
+                {
+                    Check(original.InstallerTag == future.tag, "Expected an unchanged installer version");
+                    var fresh = original.Resolve(future, original.game).Where(i => future.newIds.Contains(i.id)).ToArray();
+                    var remote = fresh.Where(i => i.Discovered).ToArray();
+                    Check(fresh.Length > 0 && fresh.Length == future.newIds.Length &&
+                          fresh.Length == original.newIds.Length + remote.Length, "Invalid same-tag additions");
+                    Sync(true);
+                    News(remote);
+                    Check(Get<Border>("InstallerBanner").Visibility == Visibility.Collapsed, "Unexpected installer update");
+                    foreach (var item in fresh)
+                    {
+                        Pick("News", item);
+                        PreviewLoaded(item);
+                        Check(Thumbnails.Movie(original, item, true, CancellationToken.None).GetAwaiter().GetResult() != null,
+                              "Invalid animation for " + item.key);
+                    }
+                    Save(remote.Length > 0 ? "news-remote" : "news-current");
+                    Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    for (int i = 0; i < fresh.Length; i++)
+                    {
+                        Pick("News", fresh[i]);
+                        Check(Choice("Mods", fresh[i]).IsChecked == true, "Selection missing from Mods");
+                        Install(false);
+                        Inventory(fresh.Take(i + 1).ToArray());
+                        Sync();
+                        Tab("Updates");
+                        Check(Get<Border>("InstallerBanner").Visibility == Visibility.Collapsed &&
+                              Get<TextBlock>("UpdateCount").Text == "0" && list.Children.Count == 0,
+                              "Unexpected program or package update");
+                    }
+                    // This test feed contains just two simulated package updates at the same installer tag.
+                    File.Copy(next, latest, true);
+                    Sync();
+                    Tab("Updates");
+                    var names = Read(next).items.Where(i => future.newIds.Contains(i.id)).Select(i => i.file);
+                    Check(Get<Border>("InstallerBanner").Visibility == Visibility.Collapsed &&
+                          Get<TextBlock>("UpdateCount").Text == fresh.Length.ToString() &&
+                          list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(n => n).SequenceEqual(names.OrderBy(n => n)),
+                          "Expected only mod updates");
+                    ui.RequestExit();
+                    Console.WriteLine($"OK  {remote.Length} discovered, {fresh.Length} installed independently, " +
+                                      "detected only mod updates at " + original.InstallerTag);
+                    return 0;
+                }
+                var added = future.items.Where(i => !original.items.Any(b => b.id == i.id)).ToArray();
+                Check(added.Length == 3 && original.tag != future.tag, "Expected three new IDs in a future release");
+                var addon = added.Single(i => i.key == "EnchantressII_TestAddon");
+                var camo = added.Single(i => i.key == "TestCamo");
+                var obj = added.Single(i => i.key == "EnchantressII_TestObject");
+                var updated = Read(next).items.Single(i => i.id == camo.id);
+                Check(!typeof(Discovery).Assembly.GetManifestResourceNames().Contains(camo.preview),
+                      "The test needs a camouflage without a built-in preview");
+                void CheckPages(Item style)
+                {
+                    Page("Mods", "ModCount", addon);
+                    Page("Camo", "CamoCount", style);
+                    Page("Objects", "ObjectCount", obj);
+                }
                 Sync(true);
                 Check(Get<RadioButton>("News").Visibility == Visibility.Visible &&
                       Get<RadioButton>("Mods").IsChecked == true, "Background additions changed the active tab");

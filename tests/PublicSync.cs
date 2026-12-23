@@ -46,6 +46,11 @@ namespace Pack
                 throw new InvalidOperationException("Failed to route test requests to loopback");
             var catalog = Catalog.BuiltIn();
             CheckMedia(catalog, catalog.items);
+            var baseline = Catalog.BuiltIn();
+            baseline.items = baseline.items.Where(i => !catalog.newIds.Contains(i.id)).ToArray();
+            var fresh = baseline.Resolve(catalog, catalog.game).Where(i => i.Discovered).ToArray();
+            if (fresh.Length != catalog.newIds.Length) throw new InvalidDataException("Missing same-tag additions");
+            CheckMedia(baseline, fresh);
             foreach (var key in new[] { "Corrupt", "Truncated", "Redirect", "Oversized", "Unavailable", "../bad" })
             {
                 var item = new Item { key = key, Release = catalog.tag };
@@ -150,7 +155,7 @@ namespace Pack
                     remote.Where(i => !i.camo && !i.IsObject).OrderBy(i => i.size).First(),
                     remote.Where(i => i.camo).OrderBy(i => i.size).First(),
                     remote.Single(i => i.key == "__EnchantressII_DOOM_Collection" && i.IsObject)
-                } : remote.ToArray();
+                }.Concat(remote.Where(i => latest.newIds.Contains(i.id))).Distinct().ToArray() : remote.ToArray();
                 CheckMedia(latest, selected);
                 long total = selected.Sum(i => i.DownloadSize);
                 Console.WriteLine($"OK  Anonymous catalog {catalog.repo} {catalog.tag}, EU {catalog.game}, {remote.Count} packages");

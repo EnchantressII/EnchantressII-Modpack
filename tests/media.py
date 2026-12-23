@@ -23,6 +23,8 @@ def main():
             path = ROOT / 'previews' / name
             assert path.is_file() and not path.is_symlink(), path
             paths[prefix + name] = path
+            if row["id"] in catalog["newIds"]:
+                paths[f"/{catalog['repo']}/main/previews/" + name] = path
     valid = next(iter(paths.values())).read_bytes()
     errors = {prefix + k + ".gif" for k in ("Corrupt", "Truncated", "Redirect", "Oversized", "Unavailable")}
     hits = Counter()

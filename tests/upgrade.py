@@ -25,8 +25,12 @@ LOAD_RELEASE = "v1.2.3"
 RETICLE_RELEASE = "v1.2.4"
 REFRESHES = {LOOT_RELEASE: LOOT_REFRESH, RETICLE_RELEASE: "556e90143cffa418cac53d8e9930bfd670d7f068"}
 PREVIOUS = "v1.2.5"
-RELEASE = "v1.2.6"
-SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS)
+MARKS_REFRESH = "v1.2.6"
+REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
+RELEASE = "v1.2.7"
+ADDED = {"enchantressii.equipment_transfer": "EnchantressII_EquipmentTransfer",
+         "enchantressii.exterior_transfer": "EnchantressII_ExteriorTransfer"}
+SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH)
 LOOT = "Enchantress_Loot"
 MARKS = "EnchantressII_Marks"
 LOAD_INFO = "EnchantressII_LoadInfo"
@@ -40,7 +44,9 @@ PRIOR_TAGS[RETICLE_RELEASE] = {**PRIOR_TAGS[LOAD_RELEASE], RETICLE: RETICLE_RELE
 PACKAGE_TAGS = {**PRIOR_TAGS[RETICLE_RELEASE], LOOT: RETICLE_RELEASE}
 PRIOR_TAGS[REFRESHES[RETICLE_RELEASE]] = PACKAGE_TAGS
 PRIOR_TAGS[PREVIOUS] = PACKAGE_TAGS
-PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: RELEASE}
+PRIOR_TAGS[MARKS_REFRESH] = PACKAGE_TAGS
+PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: MARKS_REFRESH}
+PRIOR_TAGS[REFRESHES[MARKS_REFRESH]] = PACKAGE_TAGS
 UPDATED = {LOOT: "1.4.0", MARKS: "1.0.4", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
@@ -75,11 +81,17 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     latest = {i["id"]: i for i in current["items"]}
     legacy = tag not in (BASELINE, *SAME_IDS)
     retired = RETIRED if legacy else set()
-    check(set(old) - set(latest) == retired and set(latest) - set(old) == ({CAMERA} if legacy else set()),
+    check(set(old) - set(latest) == retired and set(latest) - set(old) == set(ADDED) | ({CAMERA} if legacy else set()),
           "Unexpected package IDs")
-    check(current["newIds"] == [], "Updated packages must not be announced as new")
+    check(current["newIds"] == list(ADDED), "Only the new hangar mods belong in News")
+    for uid, key in ADDED.items():
+        row = latest[uid]
+        check(row["key"] == key and row["version"] == "1.0.3" and row["packageTag"] == RELEASE
+              and row["group"] == "Ангар" and not row["camo"], "Unexpected transfer mod: " + uid)
+    if revision == REFRESHES[MARKS_REFRESH]:
+        check(current["items"][:-len(ADDED)] == prior["items"], "Changed an existing package")
     check(all(item.get("packageTag") == PACKAGE_TAGS.get(item["key"], BASELINE)
-              for item in latest.values()),
+              for uid, item in latest.items() if uid not in ADDED),
           "Unexpected package sources for " + RELEASE)
     prior_tags = PRIOR_TAGS.get(revision, {})
     if tag == BASELINE:
@@ -88,7 +100,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
         check(prior["newIds"] == [] and all(i.get("packageTag") == prior_tags.get(i["key"], BASELINE)
                                              for i in old.values()),
               f"Unexpected news or package sources in {tag}")
-    check(len(current["items"]) == len(latest) == 46 and sum(i["camo"] for i in latest.values()) == 23
+    check(len(current["items"]) == len(latest) == 48 and sum(i["camo"] for i in latest.values()) == 23
           and sum(i["group"] == "3D-объекты" for i in latest.values()) == 2, "Unexpected package counts")
     check(latest[CAMERA]["group"] == "3D-объекты" and not latest[CAMERA]["camo"], "Camera must be a separate object")
     changed = {uid for uid in old.keys() & latest.keys() if latest[uid]["sha256"] != old[uid]["sha256"]}
@@ -103,13 +115,13 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
         check(changed_keys == {MARKS}, "Only Marks should change from the last stable catalog")
         check(all(latest[uid] == row for uid, row in old.items() if row["key"] != MARKS),
               "Unrelated package changed during the Marks refresh")
-    if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS):
-        check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items()),
+    if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH):
+        check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items() if uid in old),
               "ZIP downloads must remain unchanged since " + tag)
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
           "Unexpected package versions for " + RELEASE)
     for uid, item in latest.items():
-        if legacy and uid == CAMERA:
+        if uid in ADDED or (legacy and uid == CAMERA):
             continue
         if uid in changed:
             check(tuple(map(int, item["version"].split("."))) > tuple(map(int, old[uid]["version"].split("."))),
@@ -141,7 +153,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     target.mkdir(parents=True)
     cache = home / "cache"
     cache.mkdir()
-    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS) and not direct
+    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH) and not direct
     for row in selected:
         # Reuse a byte-identical local release if an earlier build directory was pruned.
         source = next((p for p in (ROOT / "out" / version / row["file"]
@@ -210,10 +222,11 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
               state["hashes"] == {i["id"]: i["sha256"] for i in retained},
               "Lost a selection or retained a withdrawn package in the profile")
         observed = json.loads(history.read_bytes())
-        if CAMERA not in seen:
-            check(isinstance(observed.get(CAMERA), str) and observed[CAMERA].endswith("Z"),
-                  "Missing first discovery time for the optional camera")
-            seen[CAMERA] = observed[CAMERA]
+        for uid in (CAMERA, *ADDED):
+            if uid not in seen:
+                check(isinstance(observed.get(uid), str) and observed[uid].endswith("Z"),
+                      "Missing first discovery time for " + uid)
+                seen[uid] = observed[uid]
         check(observed == seen, "Discovery times changed during upgrade")
 
     if not direct:

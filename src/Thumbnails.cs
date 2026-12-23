@@ -62,7 +62,10 @@ namespace Pack
                             using (var input = File.OpenRead(file))
                                 return input.Length <= limit ? decode(input, token) : null;
                         }
-                        var uri = new Uri("https://raw.githubusercontent.com/" + repo + "/" + tag + "/" + path);
+                        // Additions published after the installer are absent from its immutable tag.
+                        // Only artwork may come from main. Package downloads stay pinned to the release.
+                        string revision = item.Discovered && tag == catalog.tag ? "main" : tag;
+                        var uri = new Uri("https://raw.githubusercontent.com/" + repo + "/" + revision + "/" + path);
                         var request = (HttpWebRequest)WebRequest.Create(uri);
                         request.AllowAutoRedirect = false;
                         request.Timeout = request.ReadWriteTimeout = movie ? 30000 : TimeoutMs;

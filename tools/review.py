@@ -44,8 +44,8 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-previous='v1.2.5'
-baseline=subprocess.check_output(['git', 'show', previous + ':catalog/catalog.json'])
+previous='v1.2.6'
+baseline=subprocess.check_output(['git', 'show', '1da26327c03131a6336e797d3ad979c6c0530eaf:catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:
@@ -108,7 +108,7 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 <div class="hero"><h1>EnchantressII<em>_v__VERSION__</em></h1>
 <p>WoT EU 2.4.2.2 · Изменения по сравнению с версией __PREVIOUS__</p>
 <ul>
-<li>Исправлены меню трея и отложенная установка. Все 46 пакетов сохранили свои версии.</li>
+<li>Добавлены «Оборудование на склад» и «Камуфляжи и 3D-объекты на склад». Все 46 прежних пакетов сохранили свои версии.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>

@@ -166,12 +166,105 @@ class Examples
         L(248,164,481,264,"AD9C75",6);L(481,264,711,251,"AD9C75",6);
         for(int i=0;i<6;i++)Rect(491+i%3*29,222+i/3*55,21,24,night,2);
     }
+    static void Transfer(bool equipment)
+    {
+        string item=equipment?"Трофейный досылатель":"Летний камуфляж";
+        float progress=stage==2?Math.Min(1,u*1.6f):0;
+        progress=progress*progress*(3-2*progress);
+        bool done=progress>=1;
+        Rect(50,93,430,305,panel);
+        Text(equipment?"Оборудование":"Внешний вид",75,126,29,white,true,true);
+        if(equipment)
+            Text("Бесплатный демонтаж по WoT Plus",75,170,21,mint,true,true);
+        else{
+            Rect(76,157,25,25,mint,4);
+            L(80,169,86,175,night,3);
+            L(86,175,97,163,night,3);
+            Text("На другой технике",114,169,23,mint,true,true);
+        }
+        Rect(72,201,386,173,done?mint:stage==0?line:violet);
+        Rect(74,203,382,169,night);
+        Text(item,265,295,26);
+        Text("На складе "+(done?(equipment?1:4):0),265,342,23,done?mint:dim);
+        void Icon(float x,float y,bool active)
+        {
+            Rect(x-37,y-29,74,58,panel);
+            if(equipment){
+                string accent=active?"ECA9C3":line;
+                for(int j=0;j<3;j++){
+                    float a=x-17+17*j;
+                    P(accent,a-6,y-9,a,y-21,a+6,y-9,a+6,y+14,a-6,y+14);
+                    Rect(a-7,y+16,14,4,accent,1);
+                }
+            }else{
+                Rect(x-24,y-18,48,36,active?mint:line,4);
+                string accent=active?"247970":night;
+                P(accent,x-24,y+12,x-24,y-9,x-8,y-18,x+7,y-18);
+                P(accent,x+24,y+1,x+24,y+14,x+12,y+18,x-7,y+18);
+            }
+        }
+        Icon(265,243,done);
+        if(stage==1){
+            const string bulkColor="C3B0FF";
+            string[] actions=equipment
+                ?new[]{"Снять со всех (3)","Снять с ИС-7","Снять с ИС-3","Снять с Т-44"}
+                :new[]{"Снять со всех (4)","Снять с ИС-7","Снять с ИС-3 (1 из 2)","Снять с Т-44"};
+            int height=66*actions.Length, top=246-height/2;
+            Rect(498,top-1,434,height+2,line,6);
+            Rect(499,top,432,height,"191E2C",5);
+            int choice=equipment?actions.Length-1:0;
+            for(int i=0;i<actions.Length;i++){
+                float rowY=top+33+66*i;
+                bool selected=i==choice&&u>.46f;
+                if(selected)Rect(499,rowY-33,432,66,i==0?"473369":"544275",5);
+                if(i>0)L(500,rowY-33,930,rowY-33,line,1);
+                if(i==0){
+                    Tank(581,rowY-5,.20f,"8B6DFF");
+                    Tank(555,rowY+11,.20f,bulkColor);
+                }else Tank(569,rowY+4,.25f,selected?white:dim);
+                Text(actions[i],632,rowY,22,i==0?bulkColor:selected?white:dim,true,true);
+            }
+            float move=Math.Min(1,u*2.5f);
+            move=move*move*(3-2*move);
+            Pointer(900-37*move,245+(top+23+66*choice-245)*move);
+        }else{
+            Text(done?(equipment?"Снято с Т-44":"Снято с трёх машин"):"На трёх машинах",705,129,25,done?mint:dim);
+            Tank(670,295,1.14f,"879AAE");
+            if(progress==0&&!equipment){
+                var s=g.Save();
+                g.TranslateTransform(670,295);
+                g.ScaleTransform(1.14f,1.14f);
+                P(mint,-120,-28,68,-31,121,-13,99,0,-103,0);
+                P("247970",-52,-29,-31,-29,-12,0,-44,0);
+                P("247970",19,-30,37,-30,21,0,4,0);
+                P("247970",-91,-28,-60,-29,-48,-18,-81,-19);
+                P("247970",40,-30,65,-30,92,-8,55,-12);
+                g.Restore(s);
+            }
+            if(done){
+                Dot(705,181,20,mint,3);
+                L(694,181,702,189,mint,4);
+                L(702,189,716,172,mint,4);
+            }else{
+                float rise=Math.Max(0,Math.Min(1,(progress-.24f)/.51f));
+                Icon(705-440*progress,181+62*rise*rise*(3-2*rise),true);
+            }
+        }
+        if(stage==0)Pointer(448-46*Math.Min(1,u*2),338-12*Math.Min(1,u*2));
+        Hint(equipment?"Свободных копий нет. Нажмите на карточку оборудования":"Фильтр «На другой технике» включён при открытии",
+             equipment?"Выберите «Снять с Т-44», чтобы вернуть одну копию"
+                      :"«Снять со всех (4)» вернёт на склад все четыре копии",
+             "Экран остаётся открытым. Установите предмет как обычно");
+    }
     static void Scene(string key)
     {
         float p = Math.Min(1,u*2), x=290+380*wave;
         float amount=stage==0?.7f:stage==1?.7f-.45f*p:.25f+.65f*p;
         switch(key)
         {
+            case "EquipmentTransfer":
+            case "ExteriorTransfer":
+                Transfer(key=="EquipmentTransfer"); break;
             case "Settings":
                 Rect(110,97,740,290,panel);
                 Box(146,118,138,53,"Alt + K",violet);

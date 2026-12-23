@@ -117,7 +117,20 @@ try {
             Build-Executable 'out/Promo.exe' ($app + $ui + 'tests/Promo.cs' + '/target:exe' + '/main:Pack.PromoTests')
         }
         Build-Executable 'out/InstallerUpdate.exe' ($core + @('tests/InstallerUpdate.cs','/target:exe','/main:Pack.CheckInstallerUpdate'))
-        Build-Executable 'out/Discovery.exe' ($app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery')
+        $discovery = $app + $ui + 'tests/Discovery.cs' + '/target:exe' + '/main:Pack.Discovery'
+        Build-Executable 'out/Discovery.exe' $discovery
+        if ($catalog.newIds.Count) {
+            # Same installer version, freshly announced packages absent from the embedded catalog.
+            $baseline = Get-Content -LiteralPath 'catalog/catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+            $baseline.items = @($baseline.items | Where-Object { $_.id -notin $catalog.newIds })
+            $baseline.newIds = @()
+            [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'out/baseline.json'), ($baseline | ConvertTo-Json -Depth 10))
+            $standard = $common
+            try {
+                $common = $common -replace '^/resource:catalog/catalog.json,', '/resource:out/baseline.json,'
+                Build-Executable 'out/DiscoveryBaseline.exe' $discovery
+            } finally { $common = $standard }
+        }
         Build-Executable 'out/Smoke.exe' ($core + @('tests/Smoke.cs','/target:exe','/main:Pack.Smoke'))
         Build-Executable 'out/OldVersions.exe' ($core + @('tests/OldVersions.cs','/target:exe','/main:Pack.OldVersions'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
