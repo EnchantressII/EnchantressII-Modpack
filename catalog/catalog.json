@@ -528,13 +528,13 @@
       "description": "Показывает прогресс до следующей отметки в бою и в ангаре.",
       "group": "Статистика",
       "camo": false,
-      "file": "EnchantressII_Marks_1.0.2.wotmod",
-      "version": "1.0.2",
-      "size": 291854,
-      "sha256": "5011ac0405a42bb393110a5b131b5204c91a31212266fa08b0e913e0196182f0",
+      "file": "EnchantressII_Marks_1.0.3.wotmod",
+      "version": "1.0.3",
+      "size": 301444,
+      "sha256": "8b8640490fdbf94bc3cab56d61beb8e6be198b41eb45b203b84f50d26073a436",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.2"
+      "packageTag": "v1.2.6"
     },
     {
       "id": "sergey.enchantress.statistics",

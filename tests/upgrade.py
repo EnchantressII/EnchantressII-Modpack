@@ -40,7 +40,8 @@ PRIOR_TAGS[RETICLE_RELEASE] = {**PRIOR_TAGS[LOAD_RELEASE], RETICLE: RETICLE_RELE
 PACKAGE_TAGS = {**PRIOR_TAGS[RETICLE_RELEASE], LOOT: RETICLE_RELEASE}
 PRIOR_TAGS[REFRESHES[RETICLE_RELEASE]] = PACKAGE_TAGS
 PRIOR_TAGS[PREVIOUS] = PACKAGE_TAGS
-UPDATED = {LOOT: "1.4.0", MARKS: "1.0.2", "EnchantressII_Statistics": "2.5.16",
+PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: RELEASE}
+UPDATED = {LOOT: "1.4.0", MARKS: "1.0.3", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
@@ -99,7 +100,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
         expected_changes = {key for key, source in PACKAGE_TAGS.items() if prior_tags.get(key) != source}
         check(changed_keys == expected_changes, f"Unexpected updates since {revision}: {changed_keys}")
     if revision in (REFRESHES[RETICLE_RELEASE], PREVIOUS):
-        check(current == dict(prior, tag=RELEASE), "Installer-only release changed the package catalog")
+        check(changed_keys == {MARKS}, "Only Marks should change from the last stable catalog")
+        check(all(latest[uid] == row for uid, row in old.items() if row["key"] != MARKS),
+              "Unrelated package changed during the Marks refresh")
     if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS):
         check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items()),
               "ZIP downloads must remain unchanged since " + tag)
