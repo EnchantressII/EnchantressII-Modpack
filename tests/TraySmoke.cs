@@ -4,10 +4,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using Forms = System.Windows.Forms;
 
 namespace Pack
@@ -42,10 +45,70 @@ namespace Pack
         const BindingFlags IconFlags = BindingFlags.Instance | BindingFlags.NonPublic;
         readonly List<Forms.NotifyIcon> testIcons = new List<Forms.NotifyIcon>();
 
-        async Task<Forms.NotifyIcon> CloseToTray()
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        static extern IntPtr CaptionMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        static extern int ReadStyle(IntPtr hwnd, int index);
+
+        [DllImport("user32.dll")]
+        static extern uint GetMenuState(IntPtr menu, uint command, uint flags);
+
+        void CheckNativeFrame()
         {
-            window.Close();
+            var handle = new WindowInteropHelper(window).Handle;
+            const int nativeCaption = 0xC00000, maximizeBox = 0x10000, minimizeBox = 0x20000, frame = 0x40000;
+            int style = ReadStyle(handle, -16);
+            if (window.WindowStyle != WindowStyle.None ||
+                (style & (nativeCaption | maximizeBox | minimizeBox | frame)) != (minimizeBox | frame))
+                throw new InvalidOperationException($"Unexpected native frame {style:X} in {window.WindowState}");
+        }
+
+        void CheckTitleBar()
+        {
+            window.UpdateLayout();
+            CheckNativeFrame();
+            var handle = new WindowInteropHelper(window).Handle;
+            var header = Find<Border>("TitleBar");
+            if (window.WindowState != WindowState.Normal || window.FindName("MaximizeWindow") != null)
+                throw new InvalidOperationException("Unexpected window state or maximize button");
+            var menu = GetSystemMenu(handle, false);
+            if (menu == IntPtr.Zero || GetMenuState(menu, SC_MAXIMIZE, 0) != uint.MaxValue)
+                throw new InvalidOperationException("Unexpected system maximize menu item");
+            if (header.PointToScreen(new Point()) != window.PointToScreen(new Point()))
+                throw new InvalidOperationException("Unexpected top inset after restore");
+
+            IntPtr ExpectHit(string name, int expected)
+            {
+                var element = Find<FrameworkElement>(name);
+                var p = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+                var xy = new IntPtr(((int)p.Y << 16) | ((int)p.X & 0xffff));
+                var hit = CaptionMessage(handle, 0x84, IntPtr.Zero, xy).ToInt32();
+                if (!element.IsVisible || hit != expected)
+                    throw new InvalidOperationException($"{name} hit {hit}, expected {expected}");
+                return xy;
+            }
+            const int client = 1, caption = 2;
+            var titlePoint = ExpectHit("TitleVersion", caption);
+            ExpectHit("BrandLink", client);
+            ExpectHit("MinimizeWindow", client);
+            ExpectHit("CloseWindow", client);
+            var size = window.RenderSize;
+            CaptionMessage(handle, 0xA3, (IntPtr)caption, titlePoint); // WM_NCLBUTTONDBLCLK
+            CaptionMessage(handle, 0x112, (IntPtr)0xF030, IntPtr.Zero); // SC_MAXIMIZE
+            if (window.WindowState != WindowState.Normal || window.RenderSize != size)
+                throw new InvalidOperationException("Caption or system command maximized the window");
+        }
+
+        void ClickCaption(string name) =>
+            Find<Button>(name).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        async Task<Forms.NotifyIcon> CloseToTray(bool caption = false)
+        {
+            if (caption) ClickCaption("CloseWindow");
+            else window.Close();
             await Until(() => HiddenToTray && !window.IsVisible && Tray?.Visible == true, "Close to tray");
+            if (crestClock != null) await Until(() => crestClock.IsPaused, "Pause crest in tray");
             var field = typeof(WaitTray).GetFields(IconFlags).Single(f => f.FieldType == typeof(Forms.NotifyIcon));
             var icon = (Forms.NotifyIcon)field.GetValue(Tray);
             if (Closed || !icon.Visible || testIcons.Any(i => i.Visible))
@@ -115,6 +178,7 @@ namespace Pack
                 else InvokeMenu(icon, "Открыть");
                 await Until(() => !HiddenToTray && window.IsVisible && window.WindowState != WindowState.Minimized,
                     "Restore through the tray icon");
+                if (crestClock != null) await Until(() => !crestClock.IsPaused, "Resume crest after tray restore");
                 if (Closed || Tray?.Visible == true || testIcons.Any(i => i.Visible))
                     throw new InvalidOperationException("A previous icon survived restore");
             }
@@ -122,6 +186,36 @@ namespace Pack
             // The first window remains open so we can inspect the second after its natural close.
             await new MainWindow(true).ExitDuringDownload();
             Console.WriteLine("OK  One tray exit canceled the in-flight download without installing");
+
+            CheckTitleBar();
+            var originalWidth = window.Width;
+            window.Width = window.MinWidth;
+            choose.Visibility = Visibility.Visible;
+            CheckTitleBar();
+            ExpectAction("Choose");
+            ExpectAction("PromoOpen");
+            void ExpectAction(string name)
+            {
+                var button = Find<Button>(name);
+                if (!button.IsVisible || button.ActualWidth < button.DesiredSize.Width - button.Margin.Left - button.Margin.Right - 1 ||
+                    Text("TitleVersion").Text != catalog.InstallerTag ||
+                    button.TranslatePoint(new Point(), window).X <= Text("TitleVersion").TranslatePoint(
+                    new Point(Text("TitleVersion").ActualWidth, 0), window).X)
+                    throw new InvalidOperationException($"Version or title bar layout at {name}");
+            }
+            var layer = Find<Grid>("CrestLayer");
+            if (layer.CacheMode == null || layer.HasAnimatedProperties != SystemParameters.ClientAreaAnimation)
+                throw new InvalidOperationException("Crest cache or Windows animation preference");
+            overlay.Visibility = Visibility.Visible;
+            if (crestClock != null) await Until(() => crestClock.IsPaused, "Pause crest while preview covers it");
+            CheckTitleBar();
+            if (choose.IsVisible || overlay.TranslatePoint(new Point(), window).Y < Find<Border>("TitleBar").ActualHeight)
+                throw new InvalidOperationException("Preview must leave the caption and its buttons accessible");
+            overlay.Visibility = choose.Visibility = Visibility.Collapsed;
+            if (crestClock != null) await Until(() => !crestClock.IsPaused, "Resume crest after preview");
+            window.Width = originalWidth;
+            CheckTitleBar();
+            Console.WriteLine("OK  Caption hit tests, preview and minimum window size");
 
             foreach (bool startup in new[] { false, true, false })
             {
@@ -132,31 +226,39 @@ namespace Pack
                     await Until(() => desktop.tray == startup && startTray.IsEnabled, "Demo startup preference");
                 }
                 bool taskbar = window.ShowInTaskbar;
-                window.WindowState = WindowState.Minimized;
-                await Task.Delay(60);
+                ClickCaption("MinimizeWindow");
+                await Until(() => window.WindowState == WindowState.Minimized, "Minimize caption button");
+                if (crestClock != null) await Until(() => crestClock.IsPaused, "Pause crest when minimized");
+                CheckNativeFrame();
                 if (window.WindowState != WindowState.Minimized || !window.IsVisible || HiddenToTray ||
                     window.ShowInTaskbar != taskbar || Tray != null || !visualsPaused)
                     throw new InvalidOperationException("Minimize should keep the window on the taskbar");
                 ActivateWindow();
                 await Until(() => window.WindowState == WindowState.Normal && !visualsPaused, "Restore minimized window");
+                if (crestClock != null) await Until(() => !crestClock.IsPaused, "Resume crest on restore");
+                CheckTitleBar();
                 for (int i = 0; i < 2; i++)
                 {
-                    await Restore(await CloseToTray(), i == 0);
+                    await Restore(await CloseToTray(caption: i == 0), i == 0);
+                    CheckTitleBar();
                     if (Waiting || ReadyToInstall || startTray.IsChecked != startup ||
                         DesktopOptions.Read(desktopHome).tray != startup)
                         throw new InvalidOperationException("Hide changed startup or installation state");
                 }
             }
 
-            window.WindowState = WindowState.Maximized;
+            window.Width = window.MinWidth;
+            CheckTitleBar();
+            var resized = window.RenderSize;
             for (int i = 0; i < 2; i++)
             {
-                await Restore(await CloseToTray(), i == 0);
-                if (window.WindowState != WindowState.Maximized)
-                    throw new InvalidOperationException("Lost maximized state after tray restore");
+                await Restore(await CloseToTray(caption: true), i == 0);
+                CheckTitleBar();
+                if (window.RenderSize != resized)
+                    throw new InvalidOperationException("Tray restore changed the window size");
             }
-            window.WindowState = WindowState.Normal;
-            Console.WriteLine("OK  Repeated tray restore retained maximized state");
+            window.Width = originalWidth;
+            Console.WriteLine("OK  Maximize disabled, resized window retained after repeated tray restore");
 
             var item = catalog.items.Single(i => i.key == "EnchantressII_Rancorous");
             Select(item, true);

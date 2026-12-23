@@ -56,7 +56,7 @@ try {
         "[assembly: AssemblyInformationalVersion(`"$version`")]"
         "[assembly: AssemblyMetadata(`"PromoServer`", `"$PromoServer`")]"
     ) | Set-Content -LiteralPath $info -Encoding Ascii
-    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/RemovalWindow.cs','src/Window.cs')
+    $app = $engine + @($info,'src/Gif.cs','src/Thumbnails.cs','src/Preview.cs','src/News.cs','src/InstallDialog.cs','src/WaitTray.cs','src/ProgramUpdate.cs','src/PromoWindow.cs','src/DesktopWindow.cs','src/RemovalWindow.cs','src/TitleBar.cs','src/Window.cs')
     function Build-Executable([string]$path, [string[]]$options) {
         & dotnet $compiler @common "/out:$path" @options
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }

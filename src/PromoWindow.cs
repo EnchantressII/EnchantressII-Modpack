@@ -18,7 +18,7 @@ namespace Pack
         string promoGame;
         readonly Brush red = Paint("#FF9BAA");
         readonly Brush redEdge = Paint("#9C4355");
-        readonly Brush redPanel = Surface("#291A26", "#16141E");
+        readonly Brush redPanel = Surface("#241521", "#110F19");
         readonly Brush redMarked = Surface("#562331", "#2B1D2B");
         readonly Brush redHover = Surface("#42202C", "#241A28");
 

@@ -117,9 +117,19 @@ namespace Pack
                 }
                 void News(params Item[] expected)
                 {
-                    Tab("News");
                     if (now < firstSeen.AddDays(1))
                         expected = expected.Concat(original.items.Where(i => original.newIds.Contains(i.id))).ToArray();
+                    var news = Get<RadioButton>("News");
+                    if (expected.Length == 0)
+                    {
+                        Check(news.Visibility == Visibility.Collapsed && news.IsChecked != true &&
+                              Get<TextBlock>("NewsCount").Text == "0", "Empty News tab must be hidden");
+                        Check(Get<RadioButton>("Mods").IsChecked == true && list.Children.Count > 0,
+                              "Expected Mods instead of an empty News page");
+                        return;
+                    }
+                    Check(news.Visibility == Visibility.Visible, "News tab missing for new packages");
+                    Tab("News");
                     var styles = expected.Where(i => i.camo).Select(i => i.file).ToArray();
                     Check(list.Children.OfType<Border>().Skip(expected.Length - styles.Length)
                               .All(b => styles.Contains((string)b.Tag)), "New styles should follow other new packages");
@@ -127,7 +137,7 @@ namespace Pack
                     var count = Get<TextBlock>("NewsCount").Text;
                     Check(files.SequenceEqual(expected.Select(i => i.file).OrderBy(n => n)),
                           "Wrong news at " + (now - firstSeen) + ": " + string.Join(", ", files));
-                    Check(count == expected.Length.ToString() || (expected.Length == 0 && count == ""),
+                    Check(count == expected.Length.ToString(),
                           "Wrong news count at " + (now - firstSeen) + ": " + count);
                 }
                 void PreviewLoaded(Item item)
@@ -184,7 +194,8 @@ namespace Pack
                     Wait(() => !ui.Downloading && window.IsEnabled && !apply.IsEnabled, "Installation did not complete");
                 }
 
-                Check(Get<RadioButton>("News").IsChecked == true, "News must be the initial tab");
+                Check(Get<RadioButton>(original.newIds.Length > 0 ? "News" : "Mods").IsChecked == true,
+                      "Wrong initial tab for the built-in catalog");
                 News();
                 if (!restart) Save("news-first");
                 Console.WriteLine("OK  Built-in additions before sync: " + string.Join(", ", original.newIds));
@@ -196,6 +207,8 @@ namespace Pack
                 Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(!ui.ReadyToInstall && preset.IsChecked == false && !apply.IsEnabled, "Reset kept Settings");
                 Sync(true);
+                Check(Get<RadioButton>("News").Visibility == Visibility.Visible &&
+                      Get<RadioButton>("Mods").IsChecked == true, "Background additions changed the active tab");
                 Tab("Updates");
                 var button = Get<Button>("UpdateInstaller");
                 Check(Get<Border>("InstallerBanner").Visibility == Visibility.Visible &&
@@ -239,6 +252,12 @@ namespace Pack
                     Install(false);
                     Inventory(addon, camo, obj);
                     News(addon, camo, obj);
+                    Tab("Camo");
+                    now = firstSeen.AddHours(24);
+                    ui.RefreshNewItems();
+                    Pump();
+                    Check(Get<RadioButton>("News").Visibility == Visibility.Collapsed &&
+                          Get<RadioButton>("Camo").IsChecked == true, "Expiration changed an unrelated tab");
                     ui.RequestExit();
                     Console.WriteLine("OK  Three new IDs, complete tabs, remote preview and shared opt-in selection");
                     return 0;
@@ -269,8 +288,9 @@ namespace Pack
                 now = firstSeen.AddHours(24);
                 ui.RefreshNewItems();
                 Pump();
-                Check(list.Children.Count == 0, "Expired news remained on the active tab");
                 News();
+                Check(list.Children.OfType<Border>().Any(b => (string)b.Tag == addon.file),
+                      "Expired addition missing from Mods");
                 Save("news-empty");
                 Sync();
                 News();

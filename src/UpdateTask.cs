@@ -65,7 +65,7 @@ namespace Pack
             var source = Assembly.GetExecutingAssembly().Location;
             string directory = Directory.CreateDirectory(Path.Combine(folder, "worker", tag)).FullName;
             string worker = Path.Combine(directory, Feed.InstallerName(tag));
-            // An active icon can be using this exact file. Tags identify immutable releases.
+            // Avoid replacing a running tray worker when its contents already match.
             if (string.Equals(source, worker, StringComparison.OrdinalIgnoreCase) ||
                 (File.Exists(worker) && SameFile(source, worker))) return worker;
             string tmp = worker + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -126,12 +126,18 @@ namespace Pack
             else File.Delete(saved);
         }
 
-        internal static void Migrate(string home, string tag, DesktopOptions options, bool automatic)
+        internal static void Migrate(string home, Catalog builtIn, DesktopOptions options, bool automatic)
         {
             if (!automatic && !options.Enabled) return;
+            string tag = builtIn.InstallerTag;
             var path = Path.Combine(home, "worker-version.txt");
             if (File.Exists(path) && File.ReadAllText(path).Trim() == tag &&
-                File.Exists(Path.Combine(home, "worker", tag, Feed.InstallerName(tag)))) return;
+                File.Exists(Path.Combine(home, "worker", tag, Feed.InstallerName(tag))))
+            {
+                // A published build can replace a local preview with the same version.
+                CopyWorker(home, tag);
+                return;
+            }
             Configure(home, tag, options, automatic);
         }
 

@@ -44,9 +44,8 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-previous='v1.2.4'
-# Use the live 1.2.4 catalog after Loot 1.4.0 was added to the existing release.
-baseline=subprocess.check_output(['git', 'show', '556e90143cffa418cac53d8e9930bfd670d7f068:catalog/catalog.json'])
+previous='v1.2.5'
+baseline=subprocess.check_output(['git', 'show', previous + ':catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
 if installed is not None:

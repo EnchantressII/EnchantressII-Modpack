@@ -94,10 +94,15 @@ namespace Pack
                 Check(w.FindName("Search") == null && w.FindName("Hint") == null, "Search controls still present");
                 Border Card(Item item) => list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
                 var all = Get<CheckBox>("All");
+                Check(Get<Image>("Crest").Effect is System.Windows.Media.Effects.BlurEffect blur && blur.Radius > 0 &&
+                      Get<Grid>("Panel").Effect == null, "Blur must be confined to the background crest");
                 var autoUpdate = Get<CheckBox>("AutoUpdate");
                 Check((string)Get<CheckBox>("StartTray").Content == "Автозапуск", "Unexpected startup label");
                 var news = Get<RadioButton>("News");
-                Check(news.IsChecked == true && ((StackPanel)news.Parent).Children[0] == news, "News must be first and active");
+                bool hasNews = Get<TextBlock>("NewsCount").Text != "0";
+                Check(news.Visibility == (hasNews ? Visibility.Visible : Visibility.Collapsed) &&
+                      Get<RadioButton>(hasNews ? "News" : "Mods").IsChecked == true &&
+                      ((StackPanel)news.Parent).Children[0] == news, "Unexpected initial tab or News visibility");
                 var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "screens");
                 if (inventory != null)
                 {
@@ -143,7 +148,8 @@ namespace Pack
                     Click(Get<Button>("Reset"));
                     Check(!ui.ReadyToInstall && choice.IsChecked == false && !Get<Button>("Apply").IsEnabled,
                           "Reset did not clear the default Settings choice");
-                    Get<RadioButton>("News").IsChecked = true;
+                    if (Get<RadioButton>("News").Visibility == Visibility.Visible)
+                        Get<RadioButton>("News").IsChecked = true;
                 }
                 CheckPreset();
                 void Answer(Window dialog, string answer, bool locked, string image = null)
@@ -222,7 +228,8 @@ namespace Pack
                         var deletion = Get<CheckBox>("DeleteOldVersions");
                         Check(deletion.Visibility == Visibility.Collapsed && deletion.IsChecked == false,
                               "Delete option active without upgrades");
-                        Check(list.Children.Count == 1, "Expected exactly one update");
+                        Check(list.Children.Count == 1 && Get<StackPanel>("CheckStatus").Visibility == Visibility.Collapsed,
+                              "Expected one pending update without an all-clear status");
                         var card = (Border)list.Children[0];
                         Check((string)card.Tag == item.file, "Expected TankMan update");
                         var cache = CachedPackages();
@@ -425,7 +432,13 @@ namespace Pack
                     Reopen();
                     OpenUpdates();
                     Check(list.Children.Count == 0 && !apply.IsEnabled, "Update still offered after restart");
+                    var result = Get<StackPanel>("CheckStatus");
+                    Check(Get<DockPanel>("UpdateOptions").IsAncestorOf(result) && result.Visibility == Visibility.Visible &&
+                          Get<System.Windows.Shapes.Path>("CheckOk").Visibility == Visibility.Visible &&
+                          Get<TextBlock>("CheckResult").Text == "Все моды обновлены" &&
+                          Get<Border>("EmptyPanel").Visibility == Visibility.Collapsed, "Expected inline success by Check");
                     Get<RadioButton>("Mods").IsChecked = true;
+                    Check(result.Visibility == Visibility.Collapsed, "Update status leaked onto another tab");
                     var installedCache = CachedPackages();
                     foreach (string key in new[] { "Rancorous", "PenetrationMarker", "Reticle" })
                     {
@@ -624,11 +637,17 @@ namespace Pack
                           "Select or clear all missed a card");
                 }
                 CheckTab(catalog.items.Where(i => i.camo));
+                all.ApplyTemplate();
+                var marks = (System.Windows.Shapes.Path)all.Template.FindName("Marks", all);
+                var emptyMarks = marks.Data.ToString();
                 ToggleAll(true);
+                var fullMarks = marks.Data.ToString();
                 ToggleAll(false);
+                Check(fullMarks != emptyMarks && marks.Data.ToString() == emptyMarks, "Select-all icon did not reset");
                 Pump();
                 var first = (CheckBox)((DockPanel)((Border)list.Children[0]).Child).Children[0];
                 first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(marks.Data.ToString() != fullMarks && marks.Data.ToString() != emptyMarks, "Missing partial selection icon");
                 Check(first.IsChecked == true && all.IsChecked == null && Get<Button>("Apply").IsEnabled &&
                     ui.ReadyToInstall && !ui.Downloading, "Single selection");
                 Save("selected");

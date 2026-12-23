@@ -51,10 +51,10 @@ namespace Pack
         string target, clientRoot, clientGame, feedGame, autoRoot;
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
-        int page;
+        int page = Mods;
+        bool chooseInitialTab = true;
         bool checking, initializing, applying, checkedFeed, disposed, waiting, confirming, deleteAfterExit, exitRequested;
         readonly ResidentTray.WindowSession windowSession;
-        WindowState restoreState = WindowState.Normal;
         int checkNumber;
         string notice = "";
         static Brush Paint(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
@@ -111,10 +111,10 @@ namespace Pack
             InitPromo();
             StartNews(home, utcNow ?? (() => DateTime.UtcNow));
             window.Title = (demo ? "Предпросмотр • " : "") + window.Title + "_" + catalog.InstallerTag;
+            InitTitleBar();
             var brand = ReadImage("brand.png");
             window.Icon = Find<Image>("Brand").Source = brand;
             Find<Button>("BrandLink").Tag = HoverIcon(brand);
-            Find<Image>("Crest").Source = ReadImage("gf1r3.png");
             var clan = (Hyperlink)window.FindName("Clan");
             void VisitClan()
             {
@@ -127,6 +127,7 @@ namespace Pack
             clan.RequestNavigate += (s,e) => { e.Handled = true; VisitClan(); };
             Find<Button>("BrandLink").Click += (s,e) => VisitClan();
             InitPreview();
+            InitCrest();
             choose.Visibility = Show(!demo);
             choose.ToolTip = "Выбрать папку World of Tanks EU";
             try { autoRoot = updater.Root; profileTime = updater.Modified; }
@@ -169,6 +170,8 @@ namespace Pack
             {
                 int index = i;
                 tabs[i].Checked += (s,e) => {
+                    if (page == index) return;
+                    chooseInitialTab = false;
                     page = index;
                     Render();
                     if (index == Updates && !checking && !applying && !waiting)
@@ -205,11 +208,7 @@ namespace Pack
                     downloadProgress?.Stop();
                     PauseVisuals();
                 }
-                else
-                {
-                    restoreState = window.WindowState;
-                    if (visualsPaused) ResumeWindow();
-                }
+                else if (visualsPaused) ResumeWindow();
             };
             choose.Click += (s, e) => Browse();
             check.Click += async (s, e) => await CheckForUpdates();
@@ -242,11 +241,12 @@ namespace Pack
                 ReleaseTray();
                 monitor.Stop();
                 newsTimer.Stop();
+                crestClock?.Controller.Remove();
                 disposed = true;
                 lifetime.Cancel();
                 LockPromo();
             };
-            tabs[News].IsChecked = true;
+            Render();
         }
 
         void PresetSettings()
@@ -277,7 +277,7 @@ namespace Pack
             changingOptions = true;
             try {
                 await Task.Run(() => {
-                    UpdateTask.Migrate(home, catalog.InstallerTag, desktop, autoRoot != null);
+                    UpdateTask.Migrate(home, catalog, desktop, autoRoot != null);
                     if (desktop.tray) DesktopOptions.Watch(home, autoRoot ?? clientRoot, true);
                 });
             }
@@ -559,14 +559,16 @@ namespace Pack
                     try { BackgroundCheck.SetTray(desktopHome, "error", "Проверка не завершена"); }
                     catch (Exception) { }
                 }
-                if (!Compatible) redraw = true;
+                if (!Compatible || page == Updates) redraw = true;
             }
             finally {
                 if (!background) checking = false;
                 if (!disposed && redraw && number == checkNumber) {
+                    int previousPage = page;
                     double position = Find<ScrollViewer>("Scroll").VerticalOffset;
                     Render();
-                    if (background && position > 0) Find<ScrollViewer>("Scroll").ScrollToVerticalOffset(position);
+                    if (background && previousPage == page && position > 0)
+                        Find<ScrollViewer>("Scroll").ScrollToVerticalOffset(position);
                 }
             }
             if (!disposed && number == checkNumber && Compatible && !applying && !waiting && !confirming)
@@ -669,17 +671,13 @@ namespace Pack
             if (disposed || exitRequested || !InBackground) return;
             if (!HiddenToTray)
             {
-                window.WindowState = restoreState;
+                window.WindowState = WindowState.Normal;
                 if (window.ShowActivated) window.Activate();
                 return;
             }
 #if !ISOLATED_TESTS
-            // WPF disallows showing an inactive maximized window. Apply the
-            // restored state after Show so the HWND sees the transition.
-            if (!window.ShowActivated && window.WindowState == WindowState.Maximized)
-                window.WindowState = WindowState.Normal;
+            window.WindowState = WindowState.Normal;
             window.Show();
-            window.WindowState = restoreState;
             if (window.ShowActivated) window.Activate();
 #endif
             ReleaseTray();
@@ -1064,6 +1062,7 @@ namespace Pack
                     "Каждые 2 часа Windows проверяет обновления. Установка начнётся после выхода из игры.";
             }
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
+            UpdateCatalogStatus();
             list.IsEnabled = !checking && !waiting && !applying;
             apply.IsEnabled = !changingOptions && !checking && (!applying || busy) && ChangeCount > 0 && Compatible;
             Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting && !busy && !removing);
@@ -1101,6 +1100,21 @@ namespace Pack
             bar.RenderTransform = new ScaleTransform(total > 0 ? Math.Min(1, (double)done / total) : 0, 1);
         }
 
+        void UpdateCatalogStatus()
+        {
+            bool empty = list.Children.Count == 0 && !(page == Updates && installerTag != null && Compatible);
+            bool current = page == Updates && empty && !checking && Compatible && target != null && checkedFeed;
+            bool inline = current || (page == Updates && checking);
+            Find<StackPanel>("CheckStatus").Visibility = Show(inline);
+            Find<System.Windows.Shapes.Path>("CheckOk").Visibility = Show(current);
+            Text("CheckResult").Text = current ? "Все моды обновлены" : "Проверяю обновления…";
+            Text("CheckResult").Foreground = current ? mint : sub;
+
+            Find<Border>("EmptyPanel").Visibility = Show(empty && !inline);
+            Text("Empty").Text = checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
+                target == null ? "Укажите папку игры" : !checkedFeed ? "Проверьте обновления" : "В этом разделе пока пусто";
+        }
+
         void Render()
         {
             list.Children.Clear();
@@ -1121,11 +1135,6 @@ namespace Pack
             Text("CamoCount").Text = available.Values.Count(i => i.camo).ToString();
             Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
-            Find<Border>("EmptyPanel").Visibility = Show(items.Count == 0 && page != News &&
-                !(page == Updates && installerTag != null && Compatible));
-            Text("Empty").Text = checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
-                target == null ? "Укажите папку игры" :
-                !checkedFeed ? "Проверьте обновления" : "Все моды обновлены";
             Find<ScrollViewer>("Scroll").ScrollToHome();
             int columns = page == Updates || page == Objects || page == News || page == Danger ? 1 : 2;
             for (int i = 0; i < items.Count; i++)
@@ -1142,7 +1151,7 @@ namespace Pack
 
         static Brush Surface(string left, string right) => new LinearGradientBrush(
             (Color)ColorConverter.ConvertFromString(left), (Color)ColorConverter.ConvertFromString(right), 0);
-        readonly Brush normal = Surface("#C71F202C", "#A6191B25");
+        readonly Brush normal = Surface("#C71B1C27", "#A6151721");
         readonly Brush marked = Surface("#D41A372F", "#B616242B");
         readonly Brush hover = Surface("#E42D2846", "#B2212033");
         readonly Brush edge = Paint("#37384A");

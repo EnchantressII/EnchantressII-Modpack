@@ -22,10 +22,11 @@ LOOT_RELEASE = "v1.2.1"
 LOOT_REFRESH = "ee007ec9a9f56748661db6dea35a470ce2fb0649"
 MARKS_RELEASE = "v1.2.2"
 LOAD_RELEASE = "v1.2.3"
-PREVIOUS = "v1.2.4"
-REFRESHES = {LOOT_RELEASE: LOOT_REFRESH, PREVIOUS: "556e90143cffa418cac53d8e9930bfd670d7f068"}
-RELEASE = "v1.2.5"
-SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, PREVIOUS)
+RETICLE_RELEASE = "v1.2.4"
+REFRESHES = {LOOT_RELEASE: LOOT_REFRESH, RETICLE_RELEASE: "556e90143cffa418cac53d8e9930bfd670d7f068"}
+PREVIOUS = "v1.2.5"
+RELEASE = "v1.2.6"
+SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS)
 LOOT = "Enchantress_Loot"
 MARKS = "EnchantressII_Marks"
 LOAD_INFO = "EnchantressII_LoadInfo"
@@ -35,9 +36,10 @@ PRIOR_TAGS = {LOOT_REFRESH: {LOOT: LOOT_RELEASE}}
 PRIOR_TAGS[MARKS_RELEASE] = {**PRIOR_TAGS[LOOT_REFRESH], MARKS: MARKS_RELEASE}
 PRIOR_TAGS[LOAD_RELEASE] = {**PRIOR_TAGS[MARKS_RELEASE], LOAD_INFO: LOAD_RELEASE, SETTINGS: LOAD_RELEASE}
 # The original v1.2.4 tag predates the in-place Loot 1.4.0 update.
-PRIOR_TAGS[PREVIOUS] = {**PRIOR_TAGS[LOAD_RELEASE], RETICLE: PREVIOUS}
-PACKAGE_TAGS = {**PRIOR_TAGS[PREVIOUS], LOOT: PREVIOUS}
-PRIOR_TAGS[REFRESHES[PREVIOUS]] = PACKAGE_TAGS
+PRIOR_TAGS[RETICLE_RELEASE] = {**PRIOR_TAGS[LOAD_RELEASE], RETICLE: RETICLE_RELEASE}
+PACKAGE_TAGS = {**PRIOR_TAGS[RETICLE_RELEASE], LOOT: RETICLE_RELEASE}
+PRIOR_TAGS[REFRESHES[RETICLE_RELEASE]] = PACKAGE_TAGS
+PRIOR_TAGS[PREVIOUS] = PACKAGE_TAGS
 UPDATED = {LOOT: "1.4.0", MARKS: "1.0.2", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
@@ -96,9 +98,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         expected_changes = {key for key, source in PACKAGE_TAGS.items() if prior_tags.get(key) != source}
         check(changed_keys == expected_changes, f"Unexpected updates since {revision}: {changed_keys}")
-    if refreshed and tag == PREVIOUS:
+    if revision in (REFRESHES[RETICLE_RELEASE], PREVIOUS):
         check(current == dict(prior, tag=RELEASE), "Installer-only release changed the package catalog")
-    if tag in (MARKS_RELEASE, LOAD_RELEASE, PREVIOUS):
+    if tag in (MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS):
         check(all(item.get("archive") == old[uid].get("archive") for uid, item in latest.items()),
               "ZIP downloads must remain unchanged since " + tag)
     check({i["key"]: i["version"] for i in latest.values() if i["key"] in UPDATED} == UPDATED,
@@ -136,11 +138,11 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     target.mkdir(parents=True)
     cache = home / "cache"
     cache.mkdir()
-    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, PREVIOUS) and not direct
+    empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS) and not direct
     for row in selected:
         # Reuse a byte-identical local release if an earlier build directory was pruned.
         source = next((p for p in (ROOT / "out" / version / row["file"]
-                                   for version in (tag, LOAD_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))
+                                   for version in (tag, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))
                        if p.is_file() and digest(p) == row["sha256"]), None)
         if source is None and row["id"] == MANEUVERS:
             # A fresh checkout need not contain the withdrawn Maneuvers payload.
