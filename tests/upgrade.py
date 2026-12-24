@@ -52,7 +52,7 @@ PRIOR_TAGS[REFRESHES[MARKS_REFRESH]] = PACKAGE_TAGS
 PRIOR_TAGS[TRANSFER_RELEASE] = PRIOR_TAGS[RELEASE] = PACKAGE_TAGS
 # The 1.2.8 installer embeds Marks 1.0.4 from the 1.2.6 release.
 PACKAGE_TAGS = {**PACKAGE_TAGS, MARKS: RELEASE}
-UPDATED = {LOOT: "1.4.0", MARKS: "1.0.10", "EnchantressII_Statistics": "2.5.16",
+UPDATED = {LOOT: "1.4.0", MARKS: "1.0.11", "EnchantressII_Statistics": "2.5.16",
            LOAD_INFO: "1.0.3", SETTINGS: "2.0.3", RETICLE: "1.2.3"}
 SAMPLE = set(UPDATED) | {"TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
 
