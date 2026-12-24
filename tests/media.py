@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     catalog = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    prefix = f"/{catalog['repo']}/{catalog['tag']}/previews/"
+    prefix = f"/{catalog['repo']}/main/previews/"
+    expected = Counter()
     paths = {}
     for row in catalog['items']:
         key = row['key']
@@ -22,9 +23,17 @@ def main():
         for name in names:
             path = ROOT / 'previews' / name
             assert path.is_file() and not path.is_symlink(), path
-            paths[prefix + name] = path
-            if row["id"] in catalog["newIds"]:
-                paths[f"/{catalog['repo']}/main/previews/" + name] = path
+            url = prefix + name + "?sha256=" + row[path.suffix[1:] + "Sha256"]
+            paths[url] = path
+            expected[url] = 1 + (row["id"] in catalog["newIds"]) + (key == "Enchantress_Settings")
+    for url, path in list(paths.items()):
+        if path.stem == 'EnchantressII_Marks':
+            changed = url.replace('EnchantressII_Marks.', 'Enchantress_Settings.')
+            paths[changed] = path
+            expected[changed] = 2 if path.suffix == '.gif' else 1
+    wrong = prefix + 'Enchantress_Settings.gif?sha256=' + '0' * 64
+    paths[wrong] = ROOT / 'previews/Enchantress_Settings.gif'
+    expected[wrong] = 1
     valid = next(iter(paths.values())).read_bytes()
     errors = {prefix + k + ".gif" for k in ("Corrupt", "Truncated", "Redirect", "Oversized", "Unavailable")}
     hits = Counter()
@@ -35,6 +44,9 @@ def main():
 
         def do_GET(self):
             hits[self.path] += 1
+            if hits[self.path] > expected[self.path] and self.path in paths:
+                self.send_error(503)
+                return
             if self.path in paths:
                 body = paths[self.path].read_bytes()
             elif self.path == prefix + "Corrupt.gif":
@@ -68,7 +80,7 @@ def main():
         finally:
             server.shutdown()
             thread.join()
-    expected = Counter(set(paths) | errors)
+    expected.update(errors)
     if hits != expected:
         raise AssertionError((expected - hits, hits - expected))
     print(f"OK  {len(hits)} loopback requests, unsafe path rejected, no packages or redirects followed")

@@ -41,6 +41,22 @@ def same_package(a, b):
     return all(a[field] == b[field] for field in ('id', 'version', 'file', 'size', 'sha256'))
 
 
+def media_hashes(row):
+    root = ROOT / 'previews'
+    key = row['key']
+    if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_-]{0,99}', key):
+        raise ValueError(f'Invalid preview key {key!r}')
+    def checked(path, limit):
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= limit:
+            raise ValueError(f'Missing or oversized preview {path}')
+        return sha(path)
+    hashes = {'gifSha256': checked(root / (key + '.gif'), 12 * 1024 * 1024)}
+    if row['group'] != '3D-объекты':
+        folder = root if row['camo'] else root / 'mods'
+        hashes['pngSha256'] = checked(folder / (key + '.png'), 512 * 1024)
+    return hashes
+
+
 def needs_archive(row, tag):
     return row['size'] > ARCHIVE_THRESHOLD and tag_version(tag) >= ARCHIVE_FROM
 
@@ -332,10 +348,15 @@ def stage(args):
     lock = CAT / "catalog.json"
     previous = read(lock) if lock.exists() else {}
     assign_package_tags(rows, args.tag, previous)
+    if tag_version(args.tag) >= (1, 2, 9):
+        for row in rows:
+            row.update(media_hashes(row))
     manifest = dict(schema=1, repo=REPO, tag=args.tag, game=game,
                     newIds=new_ids(args.tag, rows, previous), items=rows)
     if getattr(args, 'keep_news', False):
-        if not previous or previous['items'] != rows or previous['game'] != game:
+        def packages(items):
+            return [{k: v for k, v in row.items() if k not in ('gifSha256', 'pngSha256')} for row in items]
+        if not previous or packages(previous['items']) != packages(rows) or previous['game'] != game:
             raise ValueError('--keep-news requires an installer-only release')
         manifest['newIds'] = previous.get('newIds', [])
     validate_package_tags(manifest, pending=True)

@@ -74,7 +74,7 @@ namespace Pack
         {
             if (disposed || applying || overlay.Visibility == Visibility.Visible) return;
             var request = previewRequest = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            var key = item.Release + "/" + item.key;
+            var key = item.MediaKey(true);
             previousFocus = Keyboard.FocusedElement;
             Text("PreviewTitle").Text = notification == null ? item.title : notification + " «" + item.title + "»";
             Text("PreviewCaption").Text = (item.camo || item.IsObject || notification != null ? "" : "Пример работы   ·   ") + item.description;
@@ -92,7 +92,7 @@ namespace Pack
                 }
                 else if (!media.TryGetValue(key, out bytes))
                 {
-                    bytes = await Thumbnails.Movie(catalog, item, demo, request.Token);
+                    bytes = await Thumbnails.Movie(catalog, item, demo, request.Token, mediaFolder);
                     if (disposed || previewRequest != request) return;
                     if (bytes == null) { MediaError(); return; }
                     while (order.Count > 0 && mediaBytes + bytes.Length > 40 * 1024 * 1024)
@@ -116,9 +116,9 @@ namespace Pack
 
         async Task LoadPoster(Item item)
         {
-            string key = item.Release + "/" + item.key;
+            string key = item.MediaKey(false);
             if (!thumbnails.TryGetValue(key, out var task))
-                thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token);
+                thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token, mediaFolder);
             var png = await task;
             if (disposed) return;
             if (png == null) { thumbnails.Remove(key); return; }
@@ -150,7 +150,7 @@ namespace Pack
             else if (art) PaintPreview(tile, item);
             else if (!item.camo && !item.IsObject)
             {
-                string key = item.Release + "/" + item.key;
+                string key = item.MediaKey(false);
                 posterSlots[key] = tile;
                 if (thumbnails.ContainsKey(key)) _ = LoadPoster(item);
             }

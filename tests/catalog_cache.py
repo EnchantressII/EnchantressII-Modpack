@@ -126,6 +126,12 @@ def exercise(work, server, binary):
     poll("unexpected 304", "invalid", None, 304, hop=0)
     check(not entry.exists() and not list(cache.rglob("*.part")) and not list(cache.rglob("*.pkg")),
           "Stale cache or package left behind")
+    settings = next(i for i in catalog["items"] if i["key"] == "Enchantress_Settings")
+    settings.update(description="Offline Shift", gifSha256="b" * 64)
+    poll("same-tag display", tag, None, etag=new, body=json.dumps(catalog).encode())
+    server.hits = []
+    subprocess.run([str(exe), base + "main/", "presentation"], cwd=work, timeout=20, check=True)
+    check(not server.hits, "Offline display requested a download")
     print(f"OK  Conditional GET saved {cold - warm} HTTP bytes including redirects")
 
 

@@ -35,6 +35,8 @@ namespace Pack
         readonly Dictionary<string, Choice> selected = new Dictionary<string, Choice>();
         readonly Dictionary<string, Action> refresh = new Dictionary<string, Action>();
         readonly Dictionary<string, BitmapImage> previews = new Dictionary<string, BitmapImage>();
+        readonly string mediaFolder;
+        readonly Dictionary<string, string> builtInArt = new Dictionary<string, string>();
         readonly Dictionary<string, Task<BitmapImage>> thumbnails = new Dictionary<string, Task<BitmapImage>>();
         readonly HashSet<string> resources = new HashSet<string>(typeof(Catalog).Assembly.GetManifestResourceNames());
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
@@ -90,6 +92,9 @@ namespace Pack
             var here = AppDomain.CurrentDomain.BaseDirectory;
             var home = demo ? Path.Combine(here, "sandbox") : AutoUpdate.Home;
             feed = new Feed(catalog, Path.Combine(home, "cache"), demo ? here : null);
+            mediaFolder = Path.Combine(home, "cache", "previews");
+            foreach (var item in catalog.items) builtInArt[item.key] = item.pngSha256;
+            feed.RestorePresentation();
             updater = new AutoUpdate(home, catalog, feed, demo);
             promoVault = new PromoVault(home);
             feedGame = catalog.game;
@@ -536,6 +541,9 @@ namespace Pack
                     Select(job.item, false);
                 }
                 available.Clear();
+                var activeArt = new HashSet<string>(next.Select(i => i.MediaKey(false)));
+                foreach (var key in thumbnails.Keys.Where(k => !activeArt.Contains(k)).ToArray())
+                    thumbnails.Remove(key);
                 foreach (var row in next) available.Add(row.id, row);
                 if (inventory != null) SetTarget(inventory);
                 if (!background) notice = "";
@@ -1400,20 +1408,21 @@ namespace Pack
 
         async void PaintPreview(Border tile, Item item)
         {
-            BitmapImage png;
+            BitmapImage png = null;
             if (resources.Contains(item.preview))
             {
                 if (!previews.TryGetValue(item.key, out png)) previews[item.key] = png = ReadImage(item.preview);
+                tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
+                if (builtInArt.TryGetValue(item.key, out var original) && original == item.pngSha256) return;
             }
             else
-            {
                 tile.Background = new ImageBrush(window.Icon) { Stretch = Stretch.Uniform, Opacity = .52 };
-                string key = item.Release + "/" + item.key;
-                if (!thumbnails.TryGetValue(key, out var task))
-                    thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token);
-                png = await task;
-                if (disposed || png == null) return;
-            }
+            string key = item.MediaKey(false);
+            if (!thumbnails.TryGetValue(key, out var task))
+                thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token, mediaFolder);
+            png = await task;
+            if (disposed) return;
+            if (png == null) { thumbnails.Remove(key); return; }
             tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
         }
 

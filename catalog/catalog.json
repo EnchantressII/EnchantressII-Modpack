@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.8",
+  "tag": "v1.2.9",
   "game": "2.4.2.2",
   "newIds": [
     "enchantressii.equipment_transfer",
@@ -27,7 +27,9 @@
         "tag": "v1.2.2",
         "size": 90571927,
         "sha256": "fca147b458594e91d725d2568bfa5773f4b5d648aefac1cf9dce1969f30e8fdf"
-      }
+      },
+      "gifSha256": "45be027dce0db19caadf13af882489fa64e757ba0e999fe084c450c72f3e760f",
+      "pngSha256": "1f5229491a2c72f9d3f127517ef5b115aa59667d8e174a62768a17ca5911e9bd"
     },
     {
       "id": "enchantressii.camouflage.amberarmor",
@@ -48,7 +50,9 @@
         "tag": "v1.2.2",
         "size": 290710307,
         "sha256": "300943f2b8d2ce859412dc59f5a93df5f00eaedd0dac02b3f900f174a28fb5e0"
-      }
+      },
+      "gifSha256": "541bc611ce75d5afc8d8453c2e8b4c51deac80ef23697b7c92fb4775b567679c",
+      "pngSha256": "00d5a2311ba0e2a314db69a511a67dbf0ff15096ad7accfbcd771a08e22605d8"
     },
     {
       "id": "enchantressii.camouflage.anomalyscars",
@@ -63,7 +67,9 @@
       "sha256": "7cddb57cdbc3540a6a79fc93df94d53515ea0e6e259180d0fb0f54fc58a0d201",
       "preview": "previews/AnomalyScars.png",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "b780d9897c7e9ae578c54720dc8d9ad402944006267a4c172ddc646379fe03ec",
+      "pngSha256": "83f6dbc01dfa620fe2a801b667a9a648318ac636a568145ccc663a616971e3cd"
     },
     {
       "id": "enchantressii.camouflage.conventional",
@@ -84,7 +90,9 @@
         "tag": "v1.2.2",
         "size": 90584771,
         "sha256": "c4f19538c8d05456ed0c6de98fa7a5fead6f63970a3831df6fe7281f184dba31"
-      }
+      },
+      "gifSha256": "fdd9bac7c736b513015553479492b3c8477a064e200ca263418caa57a299e409",
+      "pngSha256": "96202a4a8cb3fe62df0faab816df7a2adbf13842f50bed407d85ccea323522cf"
     },
     {
       "id": "enchantressii.camouflage.cunning",
@@ -105,7 +113,9 @@
         "tag": "v1.2.2",
         "size": 198473608,
         "sha256": "9dd5d85505fb12f93514706656e9e2a055d16332e6cae554e8b44500fb1b3ef6"
-      }
+      },
+      "gifSha256": "39684fcf5017153219431471a7a0f72727e1b6e6d200cff546ebae3fe457eb99",
+      "pngSha256": "0c6046d94a78ca175c0882d4d8cb42fc6c4eb26ad8428c2dba8755c989b57518"
     },
     {
       "id": "enchantressii.camouflage.enlightenment",
@@ -126,7 +136,9 @@
         "tag": "v1.2.2",
         "size": 138281252,
         "sha256": "40ed03717b4ba76f8ada7a8f5fc5f0f780c529bc2a449a220a2b70b45b7e0f6e"
-      }
+      },
+      "gifSha256": "56293f5d14433923b31a056789a56ac9217b2a192e9dd1b62692e145cbaedd6b",
+      "pngSha256": "e7b8fdd5c7dc72aa52e2c3d9cd27a44742f0e72ca279554e861baa8229e02b72"
     },
     {
       "id": "enchantressii.festivegarland.preview",
@@ -147,7 +159,9 @@
         "tag": "v1.2.2",
         "size": 259134573,
         "sha256": "74c3b1811ccfb1c5e847fffbc0e9488004b3cb5d4db7b68706c650b317d3cb67"
-      }
+      },
+      "gifSha256": "1a02428c3107985d508de976a1a3f1513de2931d17f1f1608e89c867974fac07",
+      "pngSha256": "b296b2db09d7a859e90f8026aa2f2b475475f9ce3510dbffb6f2e36a20a1953b"
     },
     {
       "id": "enchantressii.camouflage.glacier_pulse",
@@ -168,7 +182,9 @@
         "tag": "v1.2.2",
         "size": 13975124,
         "sha256": "079aa4e13fcbb714acd96cd4b98bf2db1e1c5a44effcc6bb54b8a1507418e10c"
-      }
+      },
+      "gifSha256": "796d974121fb8216e9a0a9fdfe7354e129e2c4a58acde696b4d3c1ff30ddaed4",
+      "pngSha256": "61f40ff39fdb67935a85f238cca31b20c30570dff6a757c30cfb22e22623cfaa"
     },
     {
       "id": "enchantressii.camouflage.light",
@@ -189,7 +205,9 @@
         "tag": "v1.2.2",
         "size": 113881684,
         "sha256": "7aca60ff99ed914ae19f8f46d8c7d94953f056bbdb7ca204a33c2322d67360a4"
-      }
+      },
+      "gifSha256": "33278efde15e8f11328db1dd3127873797afe63f4a825104829f1f189496a27b",
+      "pngSha256": "9f8c2a930fc66c189c311613194712522fb9f5bfbef944286e8088b8bd1c7bca"
     },
     {
       "id": "enchantressii.camouflage.lightning",
@@ -210,7 +228,9 @@
         "tag": "v1.2.2",
         "size": 54131928,
         "sha256": "de139d20ad5d6fba9e50d509e4716282ffe39be674c54797180de445586672c6"
-      }
+      },
+      "gifSha256": "c35c5c50fae874f2e35eb2da368b82951f653fcf90e0c6bba08ee0730f59635e",
+      "pngSha256": "b649b1f413c536f13a562ecbaadf5dde2f49b92eaf2740196b543a9b607ca2f3"
     },
     {
       "id": "mirium.speed_glow",
@@ -231,7 +251,9 @@
         "tag": "v1.2.2",
         "size": 70329566,
         "sha256": "7b737e180334a9e0c0e42b4a4021467fe96f2843b78d02587396a5b5ff4bd80b"
-      }
+      },
+      "gifSha256": "ff28f642d99b8b109ecc0375be85553727940b83792132029bccfa9523f702fd",
+      "pngSha256": "cab36024470f5401408205a140c4611ce037152dac3e2c635ab18dcc43161fa4"
     },
     {
       "id": "enchantressii.camouflage.party_popper",
@@ -252,7 +274,9 @@
         "tag": "v1.2.2",
         "size": 52492372,
         "sha256": "379da01029cf1c69e3b2aff2693c1a185a74e71a17827043df7b2e053ff0c0cb"
-      }
+      },
+      "gifSha256": "dca22e28e9f816768b1231e034f3be764dd15bc55e2589c2820a6ad6ab29ae66",
+      "pngSha256": "291b4d9921e2390de0101aeeb4694d4e859ca7f9744aceb23612e56452bcce20"
     },
     {
       "id": "enchantressii.camouflage.phoenix",
@@ -273,7 +297,9 @@
         "tag": "v1.2.2",
         "size": 35939618,
         "sha256": "1916fc0952ec70a8588f00d4e5aab64e702e664dd8473c325026bec5a4695835"
-      }
+      },
+      "gifSha256": "d62721d3b4f84b3ed7e118684f6192866901d9fddbbe1947cb806ef1d4d25677",
+      "pngSha256": "2c259299872803111cc329f5433a7f50aea7eb5f356d5e7bedd298fa19e3d201"
     },
     {
       "id": "enchantressii.camouflage.plamen",
@@ -294,7 +320,9 @@
         "tag": "v1.2.2",
         "size": 269227292,
         "sha256": "6a8b9a7dd6277a3c4690bca487461586e75cacec8e041033ca0de57bd9e4d364"
-      }
+      },
+      "gifSha256": "aabbe8c3b4bb5b77df9ad558238ad883beb18c753e685774ed723017ad9ebdda",
+      "pngSha256": "38de5bd32eaccdb6dde7ae7929a864d10d057198fcea3f780d3c7754ebd76c18"
     },
     {
       "id": "enchantressii.camouflage.predvestnik",
@@ -315,7 +343,9 @@
         "tag": "v1.2.2",
         "size": 228744747,
         "sha256": "ea21d64d9f78b09bf886eef42bb89ab510168b4be76d8503901e435e9ab19927"
-      }
+      },
+      "gifSha256": "9339c59205b4dc638bd52afad665dda4961364046cb17a4632205b27d0b8a64c",
+      "pngSha256": "1a561b2e47cfb01f0a4dcc790e7834b560c16369009e7a61d426710b6581dcfa"
     },
     {
       "id": "enchantressii.camouflage.reaper",
@@ -336,7 +366,9 @@
         "tag": "v1.2.2",
         "size": 181482417,
         "sha256": "a75ddaf944dd0b6c0e83cd92c247a95ebe905a72626300a858c6346f1c96e1ed"
-      }
+      },
+      "gifSha256": "d9b513289e0ec590bc3c29a42e98b8eae72899cbc9b278d90d1b7c24425f319d",
+      "pngSha256": "440b2f26fd39e4c58e48baa6a1d808469fe9f9b97b0d224603b1d7557443e7f8"
     },
     {
       "id": "enchantressii.camouflage.rubyarmor",
@@ -357,7 +389,9 @@
         "tag": "v1.2.2",
         "size": 182177154,
         "sha256": "37f2fe819b3c3f462d8910b09db6279fd0a32c124b837284e2c10027a7921c57"
-      }
+      },
+      "gifSha256": "cfa8979eaa073c0300096db3f457f9565830d992437cb75276fcb509cc16ec33",
+      "pngSha256": "244fea2493f63a3632899753dc1ec63f99d615720b3d78952c4c4dd1641a43fb"
     },
     {
       "id": "enchantressii.camouflage.shamrock",
@@ -378,7 +412,9 @@
         "tag": "v1.2.2",
         "size": 235484382,
         "sha256": "6ffd4f64543d9f3b0fa9901be8d515f1af0fe4b355875152af60310b4444bd16"
-      }
+      },
+      "gifSha256": "04f77b1bc66a7f719147b103e44cbb3118d5e5ed0abf35b13550be86f788a902",
+      "pngSha256": "9ca15fd7a8c4758641daac6d3ffc7cdd0507b2bca3466290439523330210dffe"
     },
     {
       "id": "enchantressii.camouflage.steelstilllife",
@@ -399,7 +435,9 @@
         "tag": "v1.2.2",
         "size": 114391592,
         "sha256": "50411c730e6f838d2b97a58d261d91cd39bc76233e4beaa8c8a2389f70b1a1a4"
-      }
+      },
+      "gifSha256": "3141e4489de5bf4dcecc097e9adce75260731e9e5addb966f508174c778d3809",
+      "pngSha256": "5db8290ac5f3f6fa059ad81d566ac65c610867f55faf16b130c3512078b0f6ca"
     },
     {
       "id": "enchantressii.camouflage.tankman",
@@ -414,7 +452,9 @@
       "sha256": "b41882958b73eb7d6a3f1e04c5ead4d5ac9df7b6e67eba930ed50ee3df06f177",
       "preview": "previews/TankMan.png",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "012b2235f1b35add390aeebed76afae758a9bc079d5955617d93037130f74a5a",
+      "pngSha256": "2701b0e77139b8c4dbc1c38635b11ec36e1f4a5dc6f317cf7270e99a67706ff0"
     },
     {
       "id": "enchantressii.camouflage.toxicenvironment",
@@ -435,7 +475,9 @@
         "tag": "v1.2.2",
         "size": 82835414,
         "sha256": "3e2aebf752d5a02a741eeb9fef335966c02eb3117dfb44aff54339d3d44714ea"
-      }
+      },
+      "gifSha256": "6549d22a2a5a1dd7ecbc49c36d5d9fddef62ed794777a7d4fd336368b7ff35e0",
+      "pngSha256": "1c6faec1ecc128dd3e88b00a8a6fde58d1de8ba51c833d78813ccebad9f09aa2"
     },
     {
       "id": "enchantressii.camouflage.update",
@@ -456,7 +498,9 @@
         "tag": "v1.2.2",
         "size": 170664352,
         "sha256": "231194ff356fdc65add017d0e558126d8865f31b8170e05881329f845b3e5a2d"
-      }
+      },
+      "gifSha256": "f5b85b483e2fe86cb04f5f1c6a8d62612eaaac55b4153f777f8489f356773619",
+      "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5"
     },
     {
       "id": "enchantressii.camouflage.vozdayanie",
@@ -477,7 +521,9 @@
         "tag": "v1.2.2",
         "size": 202067720,
         "sha256": "ba62a08a8fb273764126184dec88a945b3b8a071c62045259f13a3220cf76055"
-      }
+      },
+      "gifSha256": "85b0f846b2ef0be8e326d5321b614a0b020d866b19760a17ca21b02f8a5c196b",
+      "pngSha256": "1345677cb35ba713a73493c3c1863a340b406cbae090bea080e2dc17f18c6ddc"
     },
     {
       "id": "sergey.enchantress.settings",
@@ -492,7 +538,9 @@
       "sha256": "3a188c203ab151e2e11e4dd4768239dbac5c1ae1f5ea2453298964033e78755d",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.3"
+      "packageTag": "v1.2.3",
+      "gifSha256": "492a04006a001e008f369f93bf22bbd5498dc348cc4075d529f5e643dd41dce3",
+      "pngSha256": "32becd4b85e16f9260324c62c8f45e4310780a706908fe1d3131007ceacbe02a"
     },
     {
       "id": "sergey.enchantressii.sensitivityeditor",
@@ -507,7 +555,9 @@
       "sha256": "6bc331cd86ac5f6f8b599e8609bdcf44f94fabd46682419d658701cb60718b76",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "594d45576abbc315a38203145c19706dcbeb3d743a1f706114c16984d15981e8",
+      "pngSha256": "c6d4e3d9d7626c6b5ad549c54e3c9cc972440abf9e149a2a1d74bd16b5750fc1"
     },
     {
       "id": "sergey.enchantressii.marker",
@@ -522,7 +572,9 @@
       "sha256": "30538e55bddd2fd18f9e975617597c493e4ef84648a76919bc18e81ac64c621e",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "1ddd2f4cdc12c82599c025d4e66297dbced9da3a24d1665fae12c5135691e364",
+      "pngSha256": "ab930a50eb6a5d0e0686dfe8017daefe1f877d2e883e616eb895058d1a7d1a62"
     },
     {
       "id": "sergey.enchantressii.marks",
@@ -537,7 +589,9 @@
       "sha256": "3797b4c81e176afefdd4dd19847dae7d0b72d65eae5ae1306a84f5d7d03ef2de",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.8"
+      "packageTag": "v1.2.8",
+      "gifSha256": "40177fc44b05f73358b57f8a8dbdcd2e740c64e613feac4a36785a2d3fd6847b",
+      "pngSha256": "ddefb17762c294676035f9c0a937e890fc8640ad4a293ac2defbfefbf5585c42"
     },
     {
       "id": "sergey.enchantress.statistics",
@@ -552,7 +606,9 @@
       "sha256": "5e4c9c72b291de57bbae7311a3734eb5b0219283e64597be9ee53fe3f3a0b428",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "c9798d77ae533ad1699214ff9dfcf24e4c39a7ab9af6f9b4af2ceefab0b8a8ed",
+      "pngSha256": "03258c23ee16cd5d10701bab8652f844e26949aa2eab44a19ba09486e4b062cf"
     },
     {
       "id": "sergey.enchantressii.distancechecker",
@@ -567,7 +623,9 @@
       "sha256": "fde3b8ea2652f5ba2d4c0bef321519cea24329ba40b217c1e878df40c74879e4",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "e350bfb609677878d42105631199bf5791954e94aac6713faef5bc473b8dd4da",
+      "pngSha256": "c7cdd3270c35e18bc85268731807b7a1cf716f4a6ec4d05dcac8f252f1567006"
     },
     {
       "id": "sergey.enchantressii.distance_marker",
@@ -582,7 +640,9 @@
       "sha256": "19e32429deb69181096442eef2e17a9926f5781f67a3d29f9e79685529a6568b",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "e7ce175233e12f269f12c8f68a2fd0f7f8158c3f231e3c83612ef3eb2e4ab0f3",
+      "pngSha256": "181f0d9d6be99f321c5643e9743ba7a19238776ce5f22b500cc7e0867df1206e"
     },
     {
       "id": "enchantressii.rancorous",
@@ -597,7 +657,9 @@
       "sha256": "5ebaeae73ac0d7aacfffefbe11dd3ad1d75084ba31a6e58d0869a52ed89a693c",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "0d161f7ef2a7bb3f9ffd383176502683f7cf2e5b8310bd30eb4eb1f83135ccbf",
+      "pngSha256": "da7d636b63b424d576e0e7912d6223619060702570bc93658b8a8e878e6a57e7"
     },
     {
       "id": "sergey.enchantressii.penetrationmarker",
@@ -612,7 +674,9 @@
       "sha256": "f843f7710037b3f3b3d34df3aa317c41d9481415efde19d4d5a8b81eea5de21e",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "d6b2756b0a63c933dd2509c3e3c57c451377e9c44e26b6b8b1ce660c42129a59",
+      "pngSha256": "13edfd9cda16d33aca9f315cb6d0ccbaefcddedf3d080cabe0fc24d20fe98387"
     },
     {
       "id": "enchantressii.reticle",
@@ -627,7 +691,9 @@
       "sha256": "60e253a7fd29cbb282cdb260792e3ce9fa66bccccb71844e524466eaf9b81bf4",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.4"
+      "packageTag": "v1.2.4",
+      "gifSha256": "07ada6ac05e5de82f6630472586efdc402f89f8b184592bd383d3af9dd58a7b1",
+      "pngSha256": "cb64df644a49b560699c7c859103ee924470aad3de26d4a35112c4ffbc87083f"
     },
     {
       "id": "enchantressii.dispersion",
@@ -642,7 +708,9 @@
       "sha256": "cdcb295234f3a9bbca6b2558dab149f1602075a62eb8a27218bc97cdfc2a6e71",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "a3e4bd2869aa43539896e7aaf1743b7f708b9599fb1c0fe19c318586b47f7681",
+      "pngSha256": "7d93ad003ae4877f09e14bc0034d8d5000d54ca09cf8da614a9c9f2fc5ebc5be"
     },
     {
       "id": "sergey.duppel.gunhighlight",
@@ -657,7 +725,9 @@
       "sha256": "0b9d351289e98a158a7ed971b1e86979edebc6f752b01623c55704928a488753",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "aabcda0f80127a88aee9e18e172856818add706cdd00d9e283326afe349332e2",
+      "pngSha256": "f72241ddabb83072b09e4da62176bbbcbe06b6b51f6e9e3961923df11fe51720"
     },
     {
       "id": "sergey.enchantressii.loadinfo",
@@ -672,7 +742,9 @@
       "sha256": "9e7020b106e8df788757fb2cae420b0ae9655ae1738c56c3eee4c9689a63f960",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.3"
+      "packageTag": "v1.2.3",
+      "gifSha256": "71a9f2023d544828da8247b6d81049a18bb1c98f7ffaa4a95ff351da82ff46dc",
+      "pngSha256": "821ba53975bedb7056255432b830d0dc20856374238018035a331b49100ecdd3"
     },
     {
       "id": "sergey.enchantressii.commandercamera",
@@ -687,7 +759,9 @@
       "sha256": "cc36d64839ea26640f58915455636b709f3957c2b0a19308865b063016ede2fe",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "485d68b9f3e6aa7c6117904f23b771671960502c819b9205ffa519aae38cfc0a",
+      "pngSha256": "7cb691a4ef64b8a812eef9b5278e9f963e4a05187d5f6f69c81bb34b802e4127"
     },
     {
       "id": "sergey.duppel.instantcameraswitch",
@@ -702,7 +776,9 @@
       "sha256": "e38a4f17d7f6bb5dc42ccbee8a33dab13c425fe0a3e2aeee3f404b56d6d7c603",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "c2a240986c02f2936e0a22e92ed21c227f3e68d7780e327e25fb5c5d94991c00",
+      "pngSha256": "74007e8d1b9090ee9b070b18f33f359d91b91b93882b8b645ec0495b06b85f70"
     },
     {
       "id": "enchantressii.breakage_sound",
@@ -717,7 +793,9 @@
       "sha256": "290420eb928c18081fc05597feefd2b17c62ff99e8f5db81dab83052a3279cfd",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "0a543e082c2093ae0fa1d7be3fdc2099d6500b005ae7a8678c32c20fd9f0f528",
+      "pngSha256": "f415c104bd5fbeb4969f0d92cf0450ee852614a0d042e97843bbfe7e29df7eea"
     },
     {
       "id": "enchantressii.shot_sound",
@@ -732,7 +810,9 @@
       "sha256": "c922fd5589f74d29546211ed6e4335f24cc54429c51e452e47ddc2172960b225",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "5548b7ecf3d48369b9a7bcf7b328e1bce113a6a57fb5947d0e2238d5fef2f765",
+      "pngSha256": "ccbb96bf6b2a5574069f690d4eaf977f45e38a98eb1d698267dce1d898ce2345"
     },
     {
       "id": "sergey.enchantressii.elocalc",
@@ -747,7 +827,9 @@
       "sha256": "a3105389c85eb4f59e1f76148c4808cb833092beeb1a181487be4bb822009a84",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "55153fb6a027c25850dafd503ebbccb227ea607a89c56c4d3585dd88a8adc42f",
+      "pngSha256": "cf032522a8ac37d1498f5a246d6877036cda369a481522340de12d7915cfb25c"
     },
     {
       "id": "sergey.enchantressii.tournamentmap",
@@ -762,7 +844,9 @@
       "sha256": "91c4b4c37496e92ac3f059afce3ece049d1c7b9772a3ef048c759184ac124c16",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "523d5fdb5658dab1f1057641034e992ba811b72c08b2a1a481163a08afc7fa92",
+      "pngSha256": "a2539a977fcffa0fa9a7f5b6b1df3547f1db8ab102088d244d7bbd5c1af947cd"
     },
     {
       "id": "enchantressii.doom.collection",
@@ -777,7 +861,8 @@
       "sha256": "2cc7beca40b960ca7ae211fe3a5e2540dc8b853efd940b1747ea37a21f06c0a1",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.1.0"
+      "packageTag": "v1.1.0",
+      "gifSha256": "400003cf6bf96e2e523bf23d5bcdaa7c914a27813133ca370e9d7de7e406df0a"
     },
     {
       "id": "enchantressii.update.camera",
@@ -798,7 +883,8 @@
         "tag": "v1.2.2",
         "size": 1366276,
         "sha256": "d7d134f9129d60374cab3971c97ec9214fdaf30dbbe265ed3ab697d9cf6f5c46"
-      }
+      },
+      "gifSha256": "7d24186fdb87aa9ceccf4d4bc954df08af7f6b9f13caffff25e0bc009576bb84"
     },
     {
       "id": "sergey.enchantress.loot",
@@ -813,7 +899,9 @@
       "sha256": "7d8fe38d6fc1e0e14a28603e515685f2a6537121b8d8271592ff6f18b251865d",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.4"
+      "packageTag": "v1.2.4",
+      "gifSha256": "ae642f02bbc91168653332d93c1e8fe3726e384ee1060b1da22d53e5503ccce7",
+      "pngSha256": "b29cf5b7f4b59019d6d11d26ca61e3838294bf10c2e4d0fd2555b7a9b9f2741d"
     },
     {
       "id": "sergey.wotguesser",
@@ -834,7 +922,9 @@
         "tag": "v1.2.2",
         "size": 705784422,
         "sha256": "7c0c3824887f4da660ce6660ec3610b5ea168140b0c58e10d17c89422a8100b6"
-      }
+      },
+      "gifSha256": "6bd8af19981b1545a63f6faac8e041fd67bdfba13456da710ced7209d9555b10",
+      "pngSha256": "df8dd9f4d37a119b189a57199a30e97ef1aca28e73d1e01ceff3c89a3d550494"
     },
     {
       "id": "enchantressii.equipment_transfer",
@@ -849,7 +939,9 @@
       "sha256": "9243fa748f66ba375d91b049077b87641ebbcbf18879924810f910049f7766b5",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.7"
+      "packageTag": "v1.2.7",
+      "gifSha256": "e483fce300cb31a6ba6732856c71fd7bc50df00848b28fbe3ad27d1b9b48e64a",
+      "pngSha256": "51c7960acc1b16de6ab0194594d61e67aaeab20b4c0677e28df19a27ccbf80f0"
     },
     {
       "id": "enchantressii.exterior_transfer",
@@ -864,7 +956,9 @@
       "sha256": "bb1c6fd9b6af999f8dbfffd0792495e231eefeaeb5a8b8833b917605ea234382",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.7"
+      "packageTag": "v1.2.7",
+      "gifSha256": "cd2946495187d2772077b86c48eeb7c964521782e573b9fdd28414cb13ceac26",
+      "pngSha256": "e43efe9db6164055398cae512f84c9c92414c35a5a3ca8c324063c54d83fbbc3"
     }
   ]
 }

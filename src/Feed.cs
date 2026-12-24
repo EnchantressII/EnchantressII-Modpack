@@ -36,6 +36,8 @@ namespace Pack
     internal sealed class Item
     {
         public string id, key, title, description, group, file, version, sha256, preview, packageTag;
+        public string gifSha256, pngSha256;
+        internal string MediaKey(bool movie) => key + "/" + ((movie ? gifSha256 : pngSha256) ?? Release);
         public bool camo;
         public long size;
         public PackageArchive archive;
@@ -43,7 +45,7 @@ namespace Pack
         [ScriptIgnore] public string DownloadFile => archive?.file ?? file;
         [ScriptIgnore] public string DownloadRelease => archive?.tag ?? PackageRelease;
         [ScriptIgnore] public string Release;
-        // The catalog and previews belong to Release. Only the package may live in an older release.
+        // Package origins stay pinned independently of presentation changes.
         [ScriptIgnore] public string PackageRelease => packageTag ?? Release;
         [ScriptIgnore] public bool Discovered;
         internal bool Restricted;
@@ -93,6 +95,8 @@ namespace Pack
                     throw new InvalidDataException("Формат каталога не поддерживается.");
                 foreach (var item in result.items) {
                     if (string.IsNullOrEmpty(item?.id)) throw new InvalidDataException("Нет ID пакета.");
+                    if (!MediaHash(item.gifSha256) || !MediaHash(item.pngSha256))
+                        throw new InvalidDataException("Некорректная контрольная сумма предпросмотра.");
                     if (item.packageTag != null &&
                         (!Regex.IsMatch(item.packageTag, @"\Av[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}\z") ||
                          !Version.TryParse(item.packageTag.Substring(1), out var source) ||
@@ -123,6 +127,7 @@ namespace Pack
         static readonly Regex Excluded = new Regex(
             @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|enemytracker|cleantanks|sealglow|solotraining",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static bool MediaHash(string value) => value == null || Regex.IsMatch(value, @"\A[0-9a-f]{64}\z");
         internal static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
             && value.Length <= limit && !value.Any(char.IsControl) && !Regex.IsMatch(value, @"[\u202A-\u202E\u2066-\u2069]");
         static bool Discoverable(Item row)
@@ -192,7 +197,9 @@ namespace Pack
                     throw new InvalidDataException("Содержимое изменено без повышения версии — " + old.title);
                 row.title = old.title;
                 row.preview = old.preview;
-                row.description = old.description;
+                if (!Caption(row.description, 360)) row.description = old.description;
+                row.gifSha256 = row.gifSha256 ?? old.gifSha256;
+                row.pngSha256 = row.pngSha256 ?? old.pngSha256;
                 row.group = old.group;
                 result.Add(row);
             }
@@ -375,6 +382,28 @@ namespace Pack
                 }
                 catch (Exception ex) when (Unavailable(ex)) { /* Caching is optional. */ }
             }
+        }
+
+        // Use the last verified display fields at startup, even offline. Never
+        // grant an offline record authority to change package selection or URLs.
+        internal void RestorePresentation()
+        {
+            if (local != null) return;
+            var prior = new CatalogCache(cache, releaseBase + LatestPath).Read(catalog, out _);
+            if (prior == null || prior.game != catalog.game) return;
+            try
+            {
+                var rows = catalog.Resolve(prior, catalog.game).ToDictionary(i => i.id);
+                foreach (var item in catalog.items)
+                    if (rows.TryGetValue(item.id, out var saved))
+                    {
+                        item.description = saved.description;
+                        item.gifSha256 = saved.gifSha256;
+                        item.pngSha256 = saved.pngSha256;
+                    }
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException ||
+                ex is OverflowException || ex is FormatException) { }
         }
 
         internal Catalog Latest(CancellationToken token)

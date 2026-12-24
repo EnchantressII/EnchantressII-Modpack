@@ -10,7 +10,7 @@ import threading
 from contextlib import contextmanager
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags, verify_archive
+from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags, verify_archive, media_hashes
 
 
 def require(condition, message):
@@ -38,6 +38,9 @@ def prepare(catalog, release):
             "The release must include every reviewed mod, camouflage and 3D object")
     for row in rows:
         key = row["key"]
+        if tag_version(catalog['tag']) >= (1, 2, 9):
+            for name, digest in media_hashes(row).items():
+                require(row.get(name) == digest, "Preview changed since staging: " + key)
         details = [row["title"], row["description"]]
         require((camo[key] == details if row["camo"] else
                  mods[key] == [row["version"], *details, row["group"]]), "Catalog out of date: " + key)

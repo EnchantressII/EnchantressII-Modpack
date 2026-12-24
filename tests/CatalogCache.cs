@@ -20,6 +20,15 @@ namespace Pack
                     throw new InvalidOperationException("Run through tests/catalog_cache.py");
                 var catalog = Catalog.BuiltIn();
                 var feed = new Feed(catalog, Path.Combine(home, "cache"), testEndpoint: args[0]);
+                if (args[1] == "presentation")
+                {
+                    var item = catalog.items.Single(i => i.key == "Enchantress_Settings");
+                    string original = item.sha256;
+                    feed.RestorePresentation();
+                    if (item.description != "Offline Shift" || item.gifSha256 != new string('b', 64) ||
+                        item.sha256 != original) throw new InvalidDataException("Incorrect offline preview metadata");
+                    return 0;
+                }
                 Catalog latest;
                 try { latest = feed.Latest(CancellationToken.None); }
                 catch (WebException) when (args[1] == "offline") { return 0; }

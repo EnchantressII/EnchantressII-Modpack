@@ -18,9 +18,10 @@ namespace Pack
             public int Port;
             public WebRequest Create(Uri uri)
             {
-                if (uri.Host != "raw.githubusercontent.com" || !uri.IsDefaultPort || uri.Query != "")
+                if (uri.Host != "raw.githubusercontent.com" || !uri.IsDefaultPort ||
+                    (uri.Query != "" && !System.Text.RegularExpressions.Regex.IsMatch(uri.Query, @"^\?sha256=[0-9a-f]{64}$")))
                     throw new InvalidDataException("Unexpected media URL");
-                var request = WebRequest.CreateHttp(new Uri("http://127.0.0.1:" + Port + uri.AbsolutePath));
+                var request = WebRequest.CreateHttp(new Uri("http://127.0.0.1:" + Port + uri.PathAndQuery));
                 request.Proxy = null;
                 return request;
             }
@@ -51,6 +52,7 @@ namespace Pack
             var fresh = baseline.Resolve(catalog, catalog.game).Where(i => i.Discovered).ToArray();
             if (fresh.Length != catalog.newIds.Length) throw new InvalidDataException("Missing same-tag additions");
             CheckMedia(baseline, fresh);
+            CheckPresentation();
             foreach (var key in new[] { "Corrupt", "Truncated", "Redirect", "Oversized", "Unavailable", "../bad" })
             {
                 var item = new Item { key = key, Release = catalog.tag };
@@ -58,6 +60,46 @@ namespace Pack
                     throw new InvalidDataException("Accepted " + key);
             }
             return 0;
+        }
+
+        static void CheckPresentation()
+        {
+            var baseline = Catalog.BuiltIn();
+            var current = Catalog.BuiltIn();
+            Item Settings(Catalog source) => source.items.Single(i => i.key == "Enchantress_Settings");
+            var initial = Settings(baseline);
+            var updated = Settings(current);
+            var reference = current.items.Single(i => i.key == "EnchantressII_Marks");
+            var cache = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "eii-media-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                byte[] Movie(Item item) => Thumbnails.Movie(baseline, item, false, CancellationToken.None, cache.FullName)
+                    .GetAwaiter().GetResult();
+                void ReadPair(Item item)
+                {
+                    if (Movie(item) == null || Thumbnails.Load(baseline, item, false, CancellationToken.None, cache.FullName)
+                        .GetAwaiter().GetResult() == null) throw new InvalidDataException("Media unavailable");
+                }
+                ReadPair(initial);
+                updated.description = "Shift drag test";
+                updated.gifSha256 = reference.gifSha256;
+                updated.pngSha256 = reference.pngSha256;
+                var resolved = baseline.Resolve(current, baseline.game).Single(i => i.key == initial.key);
+                if (resolved.description != "Shift drag test" || baseline.Updates(current).Any() ||
+                    resolved.MediaKey(true) == initial.MediaKey(true) || resolved.MediaKey(false) == initial.MediaKey(false))
+                    throw new InvalidDataException("Metadata refresh changed packages or retained a stale key");
+                ReadPair(resolved);
+                ReadPair(resolved); // the mirror rejects duplicate cache hits
+                File.WriteAllText(Path.Combine(cache.FullName, resolved.gifSha256 + ".gif"), "corrupt");
+                ReadPair(resolved);
+                resolved.gifSha256 = new string('0',64);
+                if (Movie(resolved) != null) throw new InvalidDataException("Accepted a mismatched GIF");
+                updated.description = "bad\ncaption";
+                if (baseline.Resolve(current, baseline.game).Single(i => i.key == initial.key).description != initial.description)
+                    throw new InvalidDataException("Accepted invalid description");
+                Console.WriteLine("OK  Same-version caption, changed GIF and PNG, cache reuse, damage and SHA-256 rejection");
+            }
+            finally { cache.Delete(true); }
         }
 
         static DirectoryInfo IsolatedFolder(string path)
