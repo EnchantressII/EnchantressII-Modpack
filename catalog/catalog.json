@@ -583,15 +583,15 @@
       "description": "Показывает прогресс до следующей отметки в бою и в ангаре.",
       "group": "Статистика",
       "camo": false,
-      "file": "EnchantressII_Marks_1.0.15.wotmod",
-      "version": "1.0.15",
-      "size": 315617,
-      "sha256": "3797b4c81e176afefdd4dd19847dae7d0b72d65eae5ae1306a84f5d7d03ef2de",
+      "file": "EnchantressII_Marks_1.0.16.wotmod",
+      "version": "1.0.16",
+      "size": 320560,
+      "sha256": "fbb0103f8d3770802eee884748235a0d432722fb22a4a25bb9ac2f0027e224e7",
       "preview": "",
       "bundled": false,
-      "packageTag": "v1.2.8",
-      "gifSha256": "40177fc44b05f73358b57f8a8dbdcd2e740c64e613feac4a36785a2d3fd6847b",
-      "pngSha256": "ddefb17762c294676035f9c0a937e890fc8640ad4a293ac2defbfefbf5585c42"
+      "packageTag": "v1.2.9",
+      "gifSha256": "48af3eff401cf58eb3712ed5758a20972e5c297b4074e8942a78d3d117c40c65",
+      "pngSha256": "93772306549117cb36bcaf77df7dd8894f50de78b70cce87d9198d089dcbe60c"
     },
     {
       "id": "sergey.enchantress.statistics",
