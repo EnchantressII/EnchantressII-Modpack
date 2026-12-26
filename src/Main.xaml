@@ -96,7 +96,17 @@
       <GradientStop Color="#24FF546B" Offset="0"/>
       <GradientStop Color="#00FF546B" Offset="1"/>
     </LinearGradientBrush>
+    <!-- WPF draws this adorner for keyboard navigation only. A click also sets
+         IsKeyboardFocused, so that property cannot distinguish mouse selection. -->
+    <Style x:Key="CardKeyboardFocus" TargetType="Control">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Control">
+          <Border CornerRadius="8" BorderThickness="1" BorderBrush="#CABFFF" IsHitTestVisible="False"/>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style x:Key="CardSwitch" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource CardKeyboardFocus}"/>
       <Setter Property="Width" Value="44"/>
       <Setter Property="Height" Value="28"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -104,7 +114,7 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
-          <Border x:Name="Focus" Background="Transparent" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent">
+          <Border Background="Transparent">
             <Grid Width="34" Height="22" UseLayoutRounding="False">
               <Border x:Name="Track" Background="#202230" BorderBrush="#52556A" BorderThickness="1"
                       CornerRadius="6" Height="12" VerticalAlignment="Center"/>
@@ -134,8 +144,6 @@
               <Setter TargetName="Track" Property="Background" Value="#87394B"/>
               <Setter TargetName="Track" Property="BorderThickness" Value="0"/>
             </Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Focus" Property="Background" Value="#14FFFFFF"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="#CABFFF"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Thumb" Property="Opacity" Value=".75"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="Arrow"/></Trigger>
           </ControlTemplate.Triggers>
@@ -143,6 +151,7 @@
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="CardGear" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource CardKeyboardFocus}"/>
       <Setter Property="Width" Value="30"/>
       <Setter Property="Height" Value="30"/>
       <Setter Property="Margin" Value="0"/>
@@ -152,7 +161,7 @@
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border Background="Transparent">
-            <Border x:Name="Key" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+            <Border x:Name="Key" CornerRadius="7" Background="Transparent">
               <Viewbox Width="19.5" Height="19.5" UseLayoutRounding="False">
                 <Canvas Width="24" Height="24">
                   <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
@@ -167,13 +176,11 @@
               <Setter TargetName="Key" Property="Background" Value="#27403F"/>
               <Setter Property="Foreground" Value="White"/>
             </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Key" Property="BorderBrush" Value="#CABFFF"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Key" Property="Background" Value="#6B4DFF"/></Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Cursor" Value="Arrow"/>
               <Setter Property="Foreground" Value="#5E6177"/>
               <Setter TargetName="Key" Property="Background" Value="Transparent"/>
-              <Setter TargetName="Key" Property="BorderBrush" Value="Transparent"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

@@ -1178,7 +1178,7 @@ namespace Pack
             (Color)ColorConverter.ConvertFromString(left), (Color)ColorConverter.ConvertFromString(right), 0);
         readonly Brush normal = Surface("#C71B1C27", "#A6151721");
         readonly Brush marked = Surface("#D41A372F", "#B616242B");
-        readonly Brush hover = Surface("#E42D2846", "#B2212033");
+        readonly Brush hover = Surface("#D220222D", "#B11A1C27");
         readonly Brush edge = Paint("#37384A");
         readonly Brush chosenEdge = Paint("#398465");
         readonly Brush cardAccent = Paint("#66E7B8"), cardRemovalAccent = Paint("#FF687C"), cardInstalled = Paint("#91EBC8");
@@ -1402,7 +1402,7 @@ namespace Pack
                 else
                 {
                     border.Background = pendingUpdate ? marked : border.IsMouseOver && allowed ? hover : normal;
-                    border.BorderBrush = pendingUpdate ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
+                    border.BorderBrush = pendingUpdate ? chosenEdge : edge;
                 }
                 if (remove) detail.Foreground = red;
                 else if (choice?.error != null) detail.Foreground = warning;
@@ -1419,7 +1419,11 @@ namespace Pack
                 else detail.Text = pendingInstall ? installLabel : label;
                 detail.Visibility = Show(detail.Text.Length > 0);
             };
-            border.ToolTip = updateRow ? item.description : item.title + "  ·  " + item.version;
+            if (updateRow) border.ToolTip = item.description;
+            else title.ToolTip = new ToolTip {
+                Content = "Версия " + item.version, Background = Paint("#242635"),
+                Foreground = textSoft, BorderBrush = edge, Padding = new Thickness(8,4,8,4)
+            };
             border.MouseEnter += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
             border.MouseLeave += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
             void Toggle()

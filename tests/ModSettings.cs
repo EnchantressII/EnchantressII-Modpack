@@ -183,11 +183,21 @@ namespace Pack
                 box.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             }
             var otherCard=Row(other);
+            if (otherCard.BorderBrush!=edge || otherCard.ToolTip!=null ||
+                ((TextBlock)LogicalTreeHelper.FindLogicalNode(otherCard,"CardTitle")).ToolTip==null)
+                throw new Exception("unselected card should have a neutral edge and a title-only version tip");
             var initialBackground=otherCard.Background;
             var initialBorder=otherCard.BorderBrush;
             var status=(TextBlock)LogicalTreeHelper.FindLogicalNode(otherCard,"CardStatus");
             var before=status.Text;
             var otherBox=(CheckBox)LogicalTreeHelper.FindLogicalNode(otherCard,"CardCheck");
+            // Mouse clicks also set IsKeyboardFocused. Only the keyboard adorner
+            // should draw a focus ring on the switch and settings button.
+            var focusStyle=(Style)window.FindResource("CardKeyboardFocus");
+            foreach (var control in new Control[] { otherBox, Gear(gun) })
+                if (!control.IsTabStop || !control.Focusable || control.FocusVisualStyle!=focusStyle ||
+                    control.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsKeyboardFocusedProperty))
+                    throw new Exception("card focus should only be visible during keyboard navigation");
             var otherThumb=(Border)otherBox.Template.FindName("Thumb",otherBox);
             var initialThumb=otherThumb.Background;
             var installAccent=window.FindResource("CardInstallAccent");
