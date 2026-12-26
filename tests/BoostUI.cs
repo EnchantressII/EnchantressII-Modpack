@@ -12,6 +12,9 @@ namespace Pack
 {
     internal sealed partial class MainWindow
     {
+        // The probe is queued at background priority. Only this test assembly can supply a fake CPU.
+        MainWindow(Func<bool> probe) : this(true) { boostCpuProbe = probe; }
+
         static void AssertBoost(bool pass,string message)
         {
             if (!pass) throw new Exception(message);
@@ -40,11 +43,81 @@ namespace Pack
             encoder.Frames.Add(BitmapFrame.Create(image));
             using (var stream = File.Create(name+".png")) encoder.Save(stream);
         }
+        void AssertBoostHidden()
+        {
+            AssertBoost(tabs[Boost].Visibility==Visibility.Collapsed && !tabs[Boost].IsEnabled &&
+                        tabs[Boost].IsChecked!=true && page!=Boost &&
+                        Find<ScrollViewer>("BoostView").Visibility==Visibility.Collapsed &&
+                        Find<ScrollViewer>("Scroll").Visibility==Visibility.Visible &&
+                        Find<Border>("PackageActions").Visibility==Visibility.Visible, "Boost not fully hidden");
+            int before=page;
+            tabs[Boost].IsChecked=true;
+            AssertBoost(page==before && tabs[before].IsChecked==true && tabs[Boost].IsChecked!=true,
+                        "A hidden Boost tab took over navigation");
+        }
+
+        internal static void TestBoostVisibility()
+        {
+            foreach (Func<bool> probe in new Func<bool>[] { () => false, () => throw new UnauthorizedAccessException() })
+            {
+                var test=new MainWindow(probe);
+                try {
+                    test.AssertBoostHidden();
+                    Spin(()=>test.boostSupported.HasValue);
+                    test.AssertBoostHidden();
+                    AssertBoost(!test.boostChecking && test.devices==null,"Device scan ran on incompatible CPU");
+                    // Even a positive GPU limit cannot authorize an unavailable tab.
+                    test.devices=new Devices { target=test.BoostTarget,limit=144 };
+                    AssertBoost(test.RunBoost(false).IsCompleted && !test.boostBusy &&
+                                test.boostProcess==null,"GPU bypassed CPU gate");
+                } finally { test.RequestExit(); }
+            }
+
+            var uiThread=Thread.CurrentThread.ManagedThreadId;
+            using (var started=new ManualResetEventSlim())
+            using (var finish=new ManualResetEventSlim())
+            {
+                int checks=0;
+                var test=new MainWindow(()=> {
+                    if (Interlocked.Increment(ref checks)>1) return false;
+                    started.Set();
+                    return Thread.CurrentThread.ManagedThreadId!=uiThread && finish.Wait(TimeSpan.FromSeconds(5));
+                });
+                try {
+                    test.AssertBoostHidden();
+                    Spin(()=>started.IsSet);
+                    test.tabs[Camo].IsChecked=true;
+                    test.ChangeBoostTarget();
+                    test.Render();
+                    test.AssertBoostHidden();
+                    var selection=test.selected.Keys.ToArray();
+                    finish.Set();
+                    Spin(()=>test.boostSupported.HasValue);
+                    AssertBoost(test.tabs[Boost].Visibility==Visibility.Visible && test.tabs[Boost].IsEnabled &&
+                                test.page==Camo && test.tabs[Camo].IsChecked==true && test.devices==null,
+                                "CPU probe blocked startup, lost the target or changed tabs");
+                    test.tabs[Boost].IsChecked=true;
+                    Spin(()=>!test.boostChecking);
+                    test.AssertBoostHidden();
+                    AssertBoost(test.page==Camo && selection.SequenceEqual(test.selected.Keys),
+                                "Failed recheck lost navigation or selection");
+                } finally { finish.Set(); test.RequestExit(); }
+            }
+            Console.WriteLine("Boost hidden at startup, unsupported and denied, late compatible result and lost support passed");
+        }
+
         internal void CheckBoostWindow()
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             string expected = Path.Combine(root,"sandbox","Client");
             AssertBoost(demo && clientRoot==expected,"Preview must be isolated");
+            Spin(()=>boostSupported.HasValue);
+            if (boostSupported!=true)
+            {
+                AssertBoostHidden();
+                Console.WriteLine("Host CPU unsupported. The Boost tab is hidden.");
+                return;
+            }
             int chosen = selected.Count;
             tabs[Boost].IsChecked=true;
             Spin(()=>!boostChecking && devices!=null);
@@ -59,10 +132,12 @@ namespace Pack
             CaptureBoost("Boost",1136,861);
             CaptureBoost("BoostSmall",960,560);
             snapshot.cachedCpu=cached;
-            devices=new Devices { target=BoostTarget,processor="Тестовый процессор",adapter="Тестовая видеокарта",cpu=false,limit=-2 };
+            devices=new Devices { target=BoostTarget,processor="Тестовый процессор",adapter="Тестовая видеокарта",cpu=false,limit=200 };
             DisplayBoost();
-            AssertBoost(!BoostButton(true).IsEnabled && !BoostButton(false).IsEnabled,"unsupported hardware");
-            devices.cpu=true;devices.limit=200;
+            AssertBoost(!BoostButton(true).IsEnabled && !BoostButton(false).IsEnabled,"GPU without compatible CPU");
+            devices.cpu=true;devices.limit=-2;DisplayBoost();
+            AssertBoost(BoostButton(true).IsEnabled && !BoostButton(false).IsEnabled,"inherited GPU limit");
+            devices.limit=200;
             DisplayBoost();
             AssertBoost(BoostButton(true).IsEnabled && BoostButton(false).IsEnabled,"both eligible");
             devices.limit=0;DisplayBoost();
@@ -125,8 +200,9 @@ namespace Pack
         [STAThread] static int Main()
         {
             try {
-                var app=new Application();
+                var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+                MainWindow.TestBoostVisibility();
                 var ui=new MainWindow(true);
                 ui.CheckBoostWindow();
                 ui.RequestExit();

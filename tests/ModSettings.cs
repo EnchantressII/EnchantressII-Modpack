@@ -106,7 +106,7 @@ namespace Pack
                     string client=Path.Combine(root,"fixture");
                     var mods=Directory.CreateDirectory(Path.Combine(client,"mods",Catalog.BuiltIn().game)).FullName;
                     File.WriteAllText(Path.Combine(client,"version.xml"),"<version.xml><version>v."+Catalog.BuiltIn().game+"</version><meta><realm>EU</realm></meta></version.xml>");
-                    foreach(var item in items.Where(i=>i.id==gun.id || i.id==Model.SharedId))
+                    foreach(var item in items.Where(i=>i.id==gun.id || i.id==Model.SharedId || i.key=="EnchantressII_Marks"))
                     using(var file=File.Create(Path.Combine(mods,item.file)))
                     using(var zip=new ZipArchive(file,ZipArchiveMode.Create))
                     using(var writer=new StreamWriter(zip.CreateEntry("meta.xml").Open()))
@@ -159,6 +159,19 @@ namespace Pack
             }
             var other=available.Values.Single(i=>i.key=="EnchantressII_ShotSound");
             var shared=available[Model.SharedId];
+            var package=removable[gun.id];
+            var unrelated=removable[available.Values.Single(i=>i.key=="EnchantressII_Marks").id].SinglePath;
+            using (File.Open(unrelated,FileMode.Open,FileAccess.Read,FileShare.None))
+                if (!CheckEditor(client,gun,package,null,preview:true)) throw new Exception("missing shared file");
+            string copy=Path.Combine(Path.GetDirectoryName(unrelated),"renamed.wotmod");
+            File.Copy(package.SinglePath,copy);
+            try
+            {
+                try { CheckEditor(client,gun,package,null,preview:true); throw new Exception("duplicate after render"); }
+                catch (InvalidDataException) {}
+            }
+            finally { File.Delete(copy); }
+            Console.WriteLine("PASS public editor skips unrelated archives and rejects new duplicates");
             if (Gear(shared)!=null || LogicalTreeHelper.FindLogicalNode(Row(shared),"CardCheck")==null ||
                 LogicalTreeHelper.FindLogicalNode(Row(shared),"CardPreview")==null)
                 throw new Exception("shared card must only offer selection and preview");

@@ -621,7 +621,7 @@
               <TextBlock Text="3D-объекты"/><TextBlock x:Name="ObjectCount" Style="{StaticResource Counter}"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton x:Name="Boost" AutomationProperties.Name="Буст">
+          <RadioButton x:Name="Boost" AutomationProperties.Name="Буст" Visibility="Collapsed" IsEnabled="False">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource LineIcon}" Data="M14,1 L4,14 H11 L10,23 L21,9 H14 Z" />
               <TextBlock Text="Буст"/>

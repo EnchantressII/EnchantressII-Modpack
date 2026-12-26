@@ -47,7 +47,7 @@ namespace Pack
             foreach (var file in new[] { null, "", "../" + first, first + ".txt", second.ToLowerInvariant(),
                                          first + ":test", "EnchantressII_BoostFPS_1.0.1.exe" })
                 Reject<InvalidDataException>(() => feed.FetchBoost(file, tag, sha, size, none, null));
-            foreach (var other in new[] { null, "v1.2.9", "v1.2.10", "boost-tools-1.0.0/", "latest", "v9.9.9" })
+            foreach (var other in new[] { null, "v1.2.9", "v1.3.0", "boost-tools-1.0.0/", "latest", "v9.9.9" })
                 Reject<InvalidDataException>(() => feed.FetchBoost(first, other, sha, size, none, null));
             foreach (var bad in new[] { null, "", "../", sha + "\n", new string('z', 64) })
                 Reject<InvalidDataException>(() => feed.BoostPath(first, bad));

@@ -107,9 +107,6 @@ namespace Pack
             public Manifest catalog;
             internal string Editor;
         }
-        sealed class ExtraRow { public string editor; }
-        sealed class Extras { public ExtraRow[] items; }
-        sealed class ExtraResponse { public Extras catalog; }
         internal bool HasEditor { get; private set; }
         internal void DisableEditor() => HasEditor = false;
         internal const int MaxEditor = ((24 * 1024 + 64 + 2) / 3) * 4;
@@ -136,13 +133,22 @@ namespace Pack
                 }
                 var json = new JavaScriptSerializer { RecursionLimit = 8, MaxJsonLength = limit };
                 var text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-                var result = json.Deserialize<Result>(text);
-                if (result?.catalog?.items?.Length == 1)
+                // Parse the response once, including large previews. Remove the live
+                // envelope before converting the manifest to a persistable snapshot.
+                var response = json.DeserializeObject(text);
+                string editor=null;
+                if (response is Dictionary<string,object> reply &&
+                    reply.TryGetValue("catalog",out var data) && data is Dictionary<string,object> manifest &&
+                    manifest.TryGetValue("items",out var items) && items is System.Collections.IList rows &&
+                    rows.Count==1 && rows[0] is Dictionary<string,object> entry &&
+                    entry.TryGetValue("editor",out var extra))
                 {
-                    var value = json.Deserialize<ExtraResponse>(text)?.catalog?.items?.SingleOrDefault()?.editor;
-                    if (value != null && value.Length >= 88 && value.Length <= MaxEditor)
-                        result.Editor = value;
+                    entry.Remove("editor");
+                    if (extra is string value && value.Length >= 88 && value.Length <= MaxEditor)
+                        editor=value;
                 }
+                var result=json.ConvertToType<Result>(response);
+                if (result?.catalog?.items?.Length==1) result.Editor=editor;
                 return result;
             }
         }

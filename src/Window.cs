@@ -1151,13 +1151,20 @@ namespace Pack
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
             Find<ScrollViewer>("Scroll").ScrollToHome();
             int cell = 0;
+            // Share only this render's view of the vault. Open and save always read it again.
+            PromoGrant[] grants=null;
+            if (page != Updates && items.Any(i=>i.Restricted))
+            {
+                try { grants=promoVault.Read(); }
+                catch (Exception) { grants=Array.Empty<PromoGrant>(); }
+            }
             foreach (var item in items)
             {
                 // A mixed News feed uses the same widths as the corresponding catalog tabs.
                 int span = page == Updates || page == Danger || item.IsObject ? 2 : 1;
                 if (span == 2 && cell % 2 != 0) cell++;
                 if (cell % 2 == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var row = Card(item);
+                var row = Card(item,grants);
                 Grid.SetColumn(row, cell % 2);
                 Grid.SetColumnSpan(row, span);
                 Grid.SetRow(row, cell / 2);
@@ -1220,7 +1227,7 @@ namespace Pack
             return icon;
         }
 
-        Border Card(Item item)
+        Border Card(Item item, PromoGrant[] grants = null)
         {
             bool allowed = CanToggle(item), updateRow = page == Updates, art = item.camo && !updateRow;
             bool present = installed.ContainsKey(item.id);
@@ -1242,7 +1249,7 @@ namespace Pack
             var box = new CheckBox { Name="CardCheck", Style=(Style)window.FindResource("CardSwitch"),
                 IsEnabled=allowed, IsHitTestVisible=allowed };
             AutomationProperties.SetName(box, item.Label);
-            var gear = updateRow ? null : SettingsGear(item);
+            var gear = updateRow ? null : SettingsGear(item,grants);
             bool canEdit = gear?.IsEnabled == true;
             var illustration = item.Restricted && item.BonusPreview == null ? new Button { Visibility = Visibility.Collapsed } : Preview(item, art);
             illustration.Name="CardPreview";

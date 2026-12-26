@@ -337,31 +337,45 @@ namespace Pack
     {
         const string SettingsDependency = "Для настроек нужен Enchantress Settings.";
 
-        PromoSession EditorSession(Item item, Installer.Removal package)
+        PromoSession EditorSession(Item item, Installer.Removal package, PromoGrant[] grants = null)
         {
             if (disposed || !Compatible || promoGame != clientGame || clientRoot == null ||
                 removals.ContainsKey(item.id)) return null;
             var session = sessions.FirstOrDefault(s => s.Item == item && s.HasEditor);
-            if (session == null || !promoVault.Read().Any(g => g.code == session.Code && g.key == item.key))
+            if (session == null || !(grants ?? promoVault.Read()).Any(g => g.code == session.Code && g.key == item.key))
                 return null;
             return Installer.ModSettings.MatchesPackage(package,item) ? session : null;
         }
 
-        // Re-scan the selected client after every network round trip, including the final save.
-        bool CheckEditor(string root, Item item, Installer.Removal original, PromoSession session)
+        static bool CheckPackages(IEnumerable<Installer.Package> packages, Item[] known, Item item, Installer.Removal original)
         {
-            if (disposed || exitRequested || root != clientRoot || applying || waiting || removals.ContainsKey(item.id) ||
-                item.Restricted != (session != null)) throw new InvalidDataException();
-            var inventory = new Inventory(root);
             var repeated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var scanned = new Dictionary<string,Installer.Removal>(StringComparer.OrdinalIgnoreCase);
-            Installer.Scan(inventory.Packages,available.Values.Concat(restricted),repeated,scanned);
-            if (inventory.Game != clientGame || repeated.Contains(item.id) ||
-                !scanned.TryGetValue(item.id,out var current) || !original.SameAs(current) ||
-                (session != null && EditorSession(item,current) != session))
+            Installer.Scan(packages,known,repeated,scanned);
+            if (repeated.Contains(item.id) || !scanned.TryGetValue(item.id,out var current) || !original.SameAs(current))
                 throw new InvalidDataException();
             const string shared=Installer.ModSettings.SharedId;
-            return scanned.ContainsKey(shared) && !repeated.Contains(shared) && !removals.ContainsKey(shared);
+            return scanned.ContainsKey(shared) && !repeated.Contains(shared);
+        }
+
+        void CheckSelection(string root, Item item, PromoSession session)
+        {
+            if (disposed || exitRequested || root != clientRoot || applying || waiting || removals.ContainsKey(item.id) ||
+                !Compatible || item.Restricted != (session != null) ||
+                (session != null && (!sessions.Contains(session) || !session.HasEditor || session.Item != item)))
+                throw new InvalidDataException();
+        }
+
+        bool CheckEditor(string root, Item item, Installer.Removal original, PromoSession session, bool preview = false)
+        {
+            CheckSelection(root,item,session);
+            string folder = Installer.ValidateRoot(root,clientGame);
+            const string shared=Installer.ModSettings.SharedId;
+            var packages = preview && session == null ?
+                Installer.Removal.EditorInventory(folder,original,removable.Values,shared) : Installer.Inventory(folder);
+            bool hasShared=CheckPackages(packages,available.Values.Concat(restricted).ToArray(),item,original);
+            if (session != null && EditorSession(item,original) != session) throw new InvalidDataException();
+            return hasShared && !removals.ContainsKey(shared);
         }
 
         async Task<string> CheckGrant(PromoSession session, CancellationToken token)
@@ -386,22 +400,54 @@ namespace Pack
             confirming=true;
             try
             {
-                bool shared=CheckEditor(root,item,package,session);
                 string envelope=null;
                 Installer.ModSettings model;
                 if (session != null)
                 {
+                    CheckSelection(root,item,session);
+                    if (EditorSession(item,package) != session) throw new InvalidDataException();
+                    var game=clientGame;
+                    var known=available.Values.Concat(restricted).ToArray();
+                    const string message="Проверяю доступ к настройкам…";
+                    var previous=notice;
+                    notice=message;
                     checking=true;
                     Update();
-                    try { envelope=await CheckGrant(session,lifetime.Token); }
-                    finally { checking=false; if (!disposed) Update(); }
-                    shared=CheckEditor(root,item,package,session);
-                    model=Installer.ModSettings.FromPackage(package,item,envelope,shared);
+                    try
+                    {
+                        envelope=await CheckGrant(session,lifetime.Token);
+                        CheckSelection(root,item,session);
+                        bool useShared=!removals.ContainsKey(Installer.ModSettings.SharedId);
+                        // Only the live grant can open these controls. Read the full inventory once,
+                        // after the response, and keep archive I/O and decoding off the dispatcher.
+                        model=await Task.Run(() => {
+                            var files=Installer.Inventory(Installer.ValidateRoot(root,game));
+                            bool shared=CheckPackages(files,known,item,package) && useShared;
+                            var settings=Installer.ModSettings.FromPackage(package,item,envelope,shared);
+                            if (settings.Shared && !shared) throw new InvalidOperationException(SettingsDependency);
+                            settings.Load(root);
+                            return settings;
+                        },lifetime.Token);
+                        CheckSelection(root,item,session);
+                        if (game!=clientGame || EditorSession(item,package)!=session ||
+                            (model.Shared && removals.ContainsKey(Installer.ModSettings.SharedId)))
+                            throw new InvalidDataException();
+                    }
+                    finally
+                    {
+                        checking=false;
+                        if (notice==message) notice=previous;
+                        if (!disposed) Update();
+                    }
                 }
-                else model=Installer.ModSettings.For(item,package.Version);
-                if (model == null) return;
-                if (model.Shared && !shared) throw new InvalidOperationException(SettingsDependency);
-                model.Load(root);
+                else
+                {
+                    bool shared=CheckEditor(root,item,package,null,preview:true);
+                    model=Installer.ModSettings.For(item,package.Version);
+                    if (model == null) return;
+                    if (model.Shared && !shared) throw new InvalidOperationException(SettingsDependency);
+                    model.Load(root);
+                }
                 EditSettings(item.title,model,async token => {
                     Installer.CheckClosed(root);
                     if (session != null)
@@ -444,14 +490,14 @@ namespace Pack
             }
         }
 
-        Button SettingsGear(Item item)
+        Button SettingsGear(Item item, PromoGrant[] grants = null)
         {
             bool ready=ReadyForSettings(item,out var package);
             PromoSession session=null;
             if (item.Restricted)
             {
                 if (!ready) return null;
-                try { session=EditorSession(item,package); }
+                try { session=EditorSession(item,package,grants); }
                 catch (Exception) { return null; }
                 if (session == null) return null;
             }

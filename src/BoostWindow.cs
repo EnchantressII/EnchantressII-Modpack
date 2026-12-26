@@ -18,6 +18,9 @@ namespace Pack
         const string BoostStop = @"Local\EnchantressII_BoostFPS_Stop";
         const string BoostApplied = @"Local\EnchantressII_BoostFPS_Applied";
         readonly DispatcherTimer boostPoll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        readonly Func<bool> boostCpuProbe = CompatibleBoostCpu;
+        bool? boostSupported;
+        int boostReturnPage = Mods;
         Process boostProcess;
         bool boostChecking, boostBusy, boostStopped, boostPending, boostVisible;
         int boostCheckNo;
@@ -43,9 +46,21 @@ namespace Pack
         }
         [DllImport("user32.dll", CharSet=CharSet.Unicode)]
         static extern bool EnumDisplayDevices(string name, uint index, ref DisplayDevice device, uint flags);
-        static Devices InspectDevices(string path)
+        static bool CompatibleBoostCpu()
         {
-            var d = new Devices { processor = "Процессор не определён", adapter = "Видеокарта не определена" };
+            using (var self = Process.GetCurrentProcess()) return EnskLocal.Layout.Choose(self.Handle) != 0;
+        }
+
+        bool CheckBoostCpu()
+        {
+            try { return boostCpuProbe(); }
+            catch (Exception) { return false; }
+        }
+
+        Devices InspectDevices(string path)
+        {
+            var d = new Devices { cpu = CheckBoostCpu(), processor = "Процессор не определён", adapter = "Видеокарта не определена" };
+            if (!d.cpu) return d;
             try
             {
                 string name = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
@@ -58,10 +73,6 @@ namespace Pack
                 for (uint i = 0; i < 32 && EnumDisplayDevices(null, i, ref gpu, 0); ++i)
                     if ((gpu.flags & 4) != 0) { d.adapter = gpu.description; break; }
             } catch (Exception) { }
-            try
-            {
-                using (var self = Process.GetCurrentProcess()) d.cpu = EnskLocal.Layout.Choose(self.Handle) != 0;
-            } catch (Exception) { d.cpu = false; }
             if (path == null) return d;
             try { d.target = FrameLimitCheck.ValidateClient(path); }
             catch (Exception) { return d; }
@@ -72,6 +83,19 @@ namespace Pack
 
         void InitBoost()
         {
+            // Handle an attempted selection before the shared navigation handler runs.
+            tabs[Boost].Checked += (s,e) => {
+                if (boostSupported == true) return;
+                e.Handled = true;
+                tabs[Boost].IsChecked = false;
+                tabs[page].IsChecked = true;
+            };
+            // The game path is resolved separately and can change during startup.
+            // Do not query the driver or touch the download cache on the first render.
+            window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () => {
+                if (disposed || exitRequested) return;
+                SetBoostSupport(await Task.Run(CheckBoostCpu));
+            }));
             Text("BoostCpuFile").Text = BoostCatalog.Cpu.Caption;
             Text("BoostGpuFile").Text = BoostCatalog.Gpu.Caption;
             Find<Button>("BoostDetect").Click += (s,e) => CheckBoost(true);
@@ -79,9 +103,27 @@ namespace Pack
             BoostButton(false).Click += async (s,e) => await RunBoost(false);
             boostPoll.Tick += (s,e) => ObserveBoost();
         }
+        void SetBoostSupport(bool supported)
+        {
+            if (disposed || exitRequested) return;
+            boostSupported = supported;
+            var tab = tabs[Boost];
+            bool hadFocus = tab.IsKeyboardFocusWithin || Find<ScrollViewer>("BoostView").IsKeyboardFocusWithin;
+            tab.IsEnabled = supported;
+            tab.Visibility = Show(supported);
+            if (supported) return;
+            devices = null;
+            StopBoost();
+            if (page != Boost) return;
+            var back = tabs[boostReturnPage];
+            if (back.Visibility != Visibility.Visible || !back.IsEnabled) back = tabs[Mods];
+            back.IsChecked = true;
+            if (hadFocus && window.IsActive) back.Focus();
+        }
         void UpdateBoost()
         {
-            var active = page == Boost;
+            if (page != Boost) boostReturnPage = page;
+            var active = page == Boost && boostSupported == true;
             Find<ScrollViewer>("BoostView").Visibility = Show(active);
             Find<ScrollViewer>("Scroll").Visibility = Show(!active);
             Find<Border>("PackageActions").Visibility = Show(!active || applying || waiting || Downloading);
@@ -97,7 +139,7 @@ namespace Pack
         }
         async void CheckBoost(bool clear)
         {
-            if (disposed || boostBusy) return;
+            if (disposed || exitRequested || boostBusy || boostSupported != true) return;
             if (clear) BoostMessage("");
             int token = ++boostCheckNo;
             string path = BoostTarget;
@@ -108,6 +150,7 @@ namespace Pack
             {
                 var scan = Task.Run(() => {
                     var data = InspectDevices(path);
+                    if (!data.cpu) return data;
                     data.cachedCpu = BoostCatalog.Cpu.IsCached(feed);
                     data.cachedGpu = BoostCatalog.Gpu.IsCached(feed);
                     return data;
@@ -121,8 +164,9 @@ namespace Pack
                 else snapshot = await scan;
             }
             catch (Exception) { snapshot = new Devices { processor = "Не удалось проверить оборудование" }; }
-            if (disposed || token != boostCheckNo) return;
+            if (disposed || exitRequested || token != boostCheckNo) return;
             boostChecking = false;
+            if (!snapshot.cpu) { SetBoostSupport(false); return; }
             devices = snapshot;
             DisplayBoost();
         }
@@ -137,14 +181,14 @@ namespace Pack
         }
         void DisplayBoost()
         {
-            if (disposed || page != Boost) return;
+            if (disposed || page != Boost || boostSupported != true) return;
             var d = devices;
             var header = Text("BoostDevice");
             header.Text = d == null ? "Определяю оборудование…" : d.processor +
                 (String.IsNullOrWhiteSpace(d.adapter) ? "" : "   ·   " + d.adapter);
             header.ToolTip = header.Text;
             Find<Button>("BoostDetect").IsEnabled = !boostBusy && !boostChecking;
-            bool available = !boostBusy && !boostChecking && !waiting && !applying && !exitRequested;
+            bool available = d?.cpu == true && !boostBusy && !boostChecking && !waiting && !applying && !exitRequested;
             bool watching = boostProcess != null;
             bool live = watching && !boostProcess.HasExited && BoostAppliedNow();
             bool targetOk = d?.target != null && String.Equals(d.target, BoostTarget, StringComparison.OrdinalIgnoreCase);
@@ -213,13 +257,13 @@ namespace Pack
         }
         async Task RunBoost(bool cpu)
         {
-            if (boostBusy || disposed || exitRequested) return;
+            if (boostBusy || disposed || exitRequested || boostSupported != true || page != Boost) return;
             if (cpu && boostProcess != null) { StopBoost(); return; }
             var d = devices;
             string path = BoostTarget;
-            if (boostChecking || d == null || d.target == null || path == null || applying || waiting ||
+            if (boostChecking || d?.cpu != true || d.target == null || path == null || applying || waiting ||
                 !String.Equals(path,d.target,StringComparison.OrdinalIgnoreCase) || path.Contains("\"") ||
-                (cpu ? !d.cpu : d.limit <= 0 && !d.restore)) return;
+                (!cpu && d.limit <= 0 && !d.restore)) return;
             var tool = cpu ? BoostCatalog.Cpu : BoostCatalog.Gpu;
             if (!cpu && !demo)
             {

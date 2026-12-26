@@ -158,15 +158,19 @@ namespace Pack
             return Convert.ToBase64String(hash.ComputeHash(buffer.ToArray()));
         }
 
+        static Package ReadPackage(string path)
+        {
+            // Unrecognised packages are never moved. A matching filename still blocks installation.
+            try { return Inspect(path); }
+            catch (InvalidDataException) { return null; }
+            catch (XmlException) { return null; }
+        }
+
         internal static IEnumerable<Package> Inventory(string folder)
         {
             foreach (var path in PackageFiles(folder))
             {
-                Package entry;
-                // Unrecognised packages are never moved. A matching filename still blocks installation.
-                try { entry = Inspect(path); }
-                catch (InvalidDataException) { continue; }
-                catch (XmlException) { continue; }
+                var entry = ReadPackage(path);
                 if (entry != null) yield return entry;
             }
         }
@@ -211,6 +215,32 @@ namespace Pack
 
             internal bool Matches(Package package) => identity.Equals((Item.id, Item.key, Item.Restricted)) &&
                 files.TryGetValue(package.Path, out var stamp) && stamp.Equals(Stamp(package));
+
+            // Read-only public preview. Always reopen the selected package and its
+            // dependency. Any added or modified package may be a renamed duplicate.
+            // Private editors and every write use a fresh, complete inventory.
+            internal static IEnumerable<Package> EditorInventory(string target, Removal selected,
+                IEnumerable<Removal> inventory, string sharedId)
+            {
+                if (selected.Item.Restricted || selected.Count != 1) throw new InvalidDataException();
+                var previous = new Dictionary<string,Removal>(Names);
+                foreach (var other in inventory)
+                    if (other.Count == 1 && !Names.Equals(other.Item.id,selected.Item.id) && !Names.Equals(other.Item.id,sharedId))
+                        previous[other.SinglePath] = other;
+                foreach (var path in PackageFiles(target))
+                {
+                    if (previous.TryGetValue(path, out var other))
+                    {
+                        PlainPath(path);
+                        var stamp = other.files[path];
+                        var file = new FileInfo(path);
+                        if (file.Length == stamp.size && file.CreationTimeUtc.Ticks == stamp.created &&
+                            file.LastWriteTimeUtc.Ticks == stamp.written) continue;
+                    }
+                    var entry = ReadPackage(path);
+                    if (entry != null) yield return entry;
+                }
+            }
         }
 
         public static Dictionary<string, string> Scan(string target, IEnumerable<Item> known, ISet<string> duplicates = null,
