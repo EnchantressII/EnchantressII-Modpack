@@ -32,8 +32,8 @@ REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
 TRANSFER_RELEASE = "v1.2.7"
 TRAY_RELEASE = "v1.2.8"
 PACKAGE_RELEASE = "v1.2.9"
-PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1")
 INSTALLER_RELEASE = "v1.3.2"
+PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", INSTALLER_RELEASE)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
 WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS)
@@ -233,13 +233,33 @@ def verify_catalog(prior, current, tag, revision, installer_only):
     return changed
 
 
+def verify_gun_refresh(embedded, current):
+    """Only GunHighlight changed after the v1.3.2 installer was published."""
+    uid = "sergey.duppel.gunhighlight"
+    before, = (i for i in embedded["items"] if i["id"] == uid)
+    after, = (i for i in current["items"] if i["id"] == uid)
+    check(before["key"] == GUN and before["version"] == "1.8.4" and before["packageTag"] == PACKAGE_RELEASE,
+          "Unexpected embedded GunHighlight")
+    check(after["sha256"] != before["sha256"] and len(bytes.fromhex(after["sha256"])) == 32
+          and 0 < after["size"] <= 20_000_000 and "залпа" in after["description"].casefold()
+          and "Alt+K" in after["description"],
+          "Invalid GunHighlight digest, size or hint")
+    expected = dict(before, file=GUN + "_1.8.6.wotmod", version="1.8.6", packageTag=INSTALLER_RELEASE,
+                    size=after["size"], sha256=after["sha256"], description=after["description"])
+    check(current == dict(embedded, items=[expected if i["id"] == uid else i for i in embedded["items"]]),
+          "Wrong GunHighlight update or unrelated change to the v1.3.2 catalog")
+    return uid
+
+
 def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=False,
              installer_only=False, fixtures=(), full=False):
     revision = REFRESHES[tag] if refreshed else tag
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
     prior = (json.loads((ROOT / "out" / PACKAGE_RELEASE / "catalog.json").read_bytes())
              if installer_only and tag == PACKAGE_RELEASE else released_catalog(revision))
-    changed = verify_catalog(prior, current, tag, revision, installer_only)
+    embedded = released_catalog(INSTALLER_RELEASE)
+    changed = verify_catalog(prior, embedded, tag, revision, installer_only)
+    changed.add(verify_gun_refresh(embedded, current))
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
@@ -280,7 +300,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH,
                           *WITH_TRANSFERS) and not direct
     sources = [ROOT / "out" / version for version in
-               dict.fromkeys((tag, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
+               dict.fromkeys((tag, PACKAGE_RELEASE, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
                               RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))]
     sources.extend(fixtures)
     for row in selected:
