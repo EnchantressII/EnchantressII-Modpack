@@ -96,6 +96,21 @@
       <GradientStop Color="#24FF546B" Offset="0"/>
       <GradientStop Color="#00FF546B" Offset="1"/>
     </LinearGradientBrush>
+    <Style x:Key="CardVersionTip" TargetType="ToolTip">
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="Foreground" Value="#D8DBED"/>
+      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border CornerRadius="6" Background="#252737" BorderBrush="#45485F" BorderThickness="1" Padding="7,2">
+            <ContentPresenter/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <!-- WPF draws this adorner for keyboard navigation only. A click also sets
          IsKeyboardFocused, so that property cannot distinguish mouse selection. -->
     <Style x:Key="CardKeyboardFocus" TargetType="Control">

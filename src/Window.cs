@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -1227,10 +1228,31 @@ namespace Pack
             return icon;
         }
 
+        void SetVersionTip(TextBlock title, string version)
+        {
+            // Keep the hit area on the text, not the full width of its grid cell.
+            title.HorizontalAlignment = HorizontalAlignment.Left;
+            title.Background = Brushes.Transparent;
+            ToolTipService.SetInitialShowDelay(title, 0);
+            ToolTipService.SetShowDuration(title, int.MaxValue);
+            var tip = new ToolTip { Style=(Style)window.FindResource("CardVersionTip"), Content="v" + version };
+            title.ToolTip = tip;
+            title.ToolTipOpening += (s,e) => {
+                // Measure in the same units as the title, including at fractional DPI.
+                tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double free = LayoutInformation.GetLayoutSlot(title).Width - title.ActualWidth;
+                bool beside = free >= tip.DesiredSize.Width + 8;
+                tip.Placement = beside ? PlacementMode.Right : PlacementMode.Top;
+                tip.HorizontalOffset = beside ? 8 : 0;
+                tip.VerticalOffset = beside ? (title.ActualHeight - tip.DesiredSize.Height) / 2 : -3;
+            };
+        }
+
         Border Card(Item item, PromoGrant[] grants = null)
         {
             bool allowed = CanToggle(item), updateRow = page == Updates, art = item.camo && !updateRow;
-            bool present = installed.ContainsKey(item.id);
+            bool present = installed.TryGetValue(item.id, out var current);
+            string versionText = !present ? item.version : HasUpdate(item) ? current + " → " + item.version : current;
             bool offerUpdate = present && !updateRow && CanSelect(item);
             var border = new Border {
                 Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
@@ -1357,12 +1379,7 @@ namespace Pack
             border.Child = frame;
             string label = present && !updateRow ? "Установлено" : Size(item.DownloadSize);
             if (offerUpdate && HasUpdate(item)) label += "  ·  " + Size(item.DownloadSize);
-            if (item.Restricted)
-            {
-                var version = installed.TryGetValue(item.id, out var current)
-                    ? HasUpdate(item) ? current + " → " + item.version : current : item.version;
-                label = version + "  ·  " + label;
-            }
+            if (item.Restricted) label = versionText + "  ·  " + label;
             bool showNew = page != News && !present && recent.Contains(item.id);
             if (showNew) label = "Новинка  ·  " + label;
             if (duplicates.Contains(item.id) && !updateRow) label = "Есть дубликаты";
@@ -1420,10 +1437,7 @@ namespace Pack
                 detail.Visibility = Show(detail.Text.Length > 0);
             };
             if (updateRow) border.ToolTip = item.description;
-            else title.ToolTip = new ToolTip {
-                Content = "Версия " + item.version, Background = Paint("#242635"),
-                Foreground = textSoft, BorderBrush = edge, Padding = new Thickness(8,4,8,4)
-            };
+            else SetVersionTip(title, versionText);
             border.MouseEnter += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
             border.MouseLeave += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
             void Toggle()

@@ -182,10 +182,33 @@ namespace Pack
                 var box=(CheckBox)LogicalTreeHelper.FindLogicalNode(Row(item),"CardCheck");
                 box.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             }
+            void CheckVersion(Item item,string expected)
+            {
+                var row=Row(item);
+                var title=(TextBlock)LogicalTreeHelper.FindLogicalNode(row,"CardTitle");
+                if (row.ToolTip!=null || title.HorizontalAlignment!=HorizontalAlignment.Left ||
+                    ToolTipService.GetInitialShowDelay(title)!=0 || !(title.ToolTip is ToolTip tip) ||
+                    (string)tip.Content!="v"+expected || tip.IsHitTestVisible)
+                    throw new Exception("expected an immediate title-only version tip for "+item.key);
+                var right=title.TranslatePoint(new Point(title.ActualWidth+4,title.ActualHeight/2),row);
+                if (row.InputHitTest(right)==title)
+                    throw new Exception("the version hit area extends beyond the title");
+            }
+            CheckVersion(other,other.version);
+            CheckVersion(gun,gun.version);
+            foreach (var local in new[]{"0.1.0","999.0.0"})
+            {
+                installed[gun.id]=local;
+                Render();
+                window.UpdateLayout();
+                CheckVersion(gun,local=="0.1.0" ? local+" → "+gun.version : local);
+            }
+            installed[gun.id]=gun.version;
+            Render();
+            window.UpdateLayout();
+            Console.WriteLine("PASS title-only version tips for absent, installed, outdated and newer packages");
             var otherCard=Row(other);
-            if (otherCard.BorderBrush!=edge || otherCard.ToolTip!=null ||
-                ((TextBlock)LogicalTreeHelper.FindLogicalNode(otherCard,"CardTitle")).ToolTip==null)
-                throw new Exception("unselected card should have a neutral edge and a title-only version tip");
+            if (otherCard.BorderBrush!=edge) throw new Exception("unselected card should have a neutral edge");
             var initialBackground=otherCard.Background;
             var initialBorder=otherCard.BorderBrush;
             var status=(TextBlock)LogicalTreeHelper.FindLogicalNode(otherCard,"CardStatus");

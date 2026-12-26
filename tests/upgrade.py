@@ -32,11 +32,11 @@ REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
 TRANSFER_RELEASE = "v1.2.7"
 TRAY_RELEASE = "v1.2.8"
 PACKAGE_RELEASE = "v1.2.9"
-PREVIOUS_INSTALLER = "v1.3.0"
-INSTALLER_RELEASE = "v1.3.1"
+PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1")
+INSTALLER_RELEASE = "v1.3.2"
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
-WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, PREVIOUS_INSTALLER)
+WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS)
 ADDED = {"enchantressii.equipment_transfer": "EnchantressII_EquipmentTransfer",
          "enchantressii.exterior_transfer": "EnchantressII_ExteriorTransfer"}
 SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH)
@@ -116,7 +116,7 @@ def verify_catalog(prior, current, tag, revision, installer_only):
     check(prior["tag"] == tag and current["tag"] in (PACKAGE_RELEASE, INSTALLER_RELEASE),
           "Unexpected release tag")
     if installer_only:
-        check(tag in (PACKAGE_RELEASE, PREVIOUS_INSTALLER) and dict(prior, tag=INSTALLER_RELEASE) == current,
+        check(tag in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and dict(prior, tag=INSTALLER_RELEASE) == current,
               "Installer-only update changed packages, media, catalog order or news")
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
@@ -425,7 +425,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, action="append", default=[],
                         help="Additional folder with previously published packages, verified by SHA-256")
-    parser.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.0 migrations only")
+    parser.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
     parser.add_argument("--catalog-only", action="store_true", help="Verify catalog deltas without installing packages")
     args = parser.parse_args()
     previous = released_catalog(TRANSFER_RELEASE)
@@ -443,8 +443,8 @@ def main():
     for refreshed in (False, True):
         run(PACKAGE_RELEASE, refreshed=refreshed, full=True)
     if json.loads((ROOT / "catalog/catalog.json").read_bytes())["tag"] == INSTALLER_RELEASE:
-        run(PACKAGE_RELEASE, installer_only=True, full=True)
-        run(PREVIOUS_INSTALLER, installer_only=True, full=True)
+        for source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS):
+            run(source, installer_only=True, full=True)
     if args.current:
         return
     for source in REFRESHES:
@@ -452,9 +452,9 @@ def main():
             run(source, refreshed=True)
     for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS, *WITH_TRANSFERS):
         for direct in (False, True):
-            if (source in (PACKAGE_RELEASE, PREVIOUS_INSTALLER) and not direct) or (args.catalog_only and direct):
+            if (source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and not direct) or (args.catalog_only and direct):
                 continue
-            run(source, direct=direct, installer_only=source == PREVIOUS_INSTALLER)
+            run(source, direct=direct, installer_only=source in PREVIOUS_INSTALLERS)
     if args.catalog_only:
         return
     for options in ({"custom": True}, {"mods_only": True}):
