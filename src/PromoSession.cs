@@ -99,7 +99,20 @@ namespace Pack
         internal string Snapshot { get; private set; }
         internal string Code => code;
         internal Item Item { get; private set; }
-        sealed class Result { public int status; public string token, data; public Manifest catalog; }
+        // The extra field belongs only to a live response, never to Item or the saved snapshot.
+        sealed class Result
+        {
+            public int status;
+            public string token, data;
+            public Manifest catalog;
+            internal string Editor;
+        }
+        sealed class ExtraRow { public string editor; }
+        sealed class Extras { public ExtraRow[] items; }
+        sealed class ExtraResponse { public Extras catalog; }
+        internal bool HasEditor { get; private set; }
+        internal void DisableEditor() => HasEditor = false;
+        internal const int MaxEditor = ((24 * 1024 + 64 + 2) / 3) * 4;
         sealed class Manifest { public int schema; public string game; public Item[] items; }
         const int MaxPackage = 8 * 1024 * 1024;
 
@@ -121,8 +134,16 @@ namespace Pack
                     if (buffer.Length + n > limit) throw new InvalidDataException("Слишком большой ответ сервера.");
                     buffer.Write(part, 0, n);
                 }
-                return new JavaScriptSerializer { RecursionLimit = 8, MaxJsonLength = limit }
-                    .Deserialize<Result>(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+                var json = new JavaScriptSerializer { RecursionLimit = 8, MaxJsonLength = limit };
+                var text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+                var result = json.Deserialize<Result>(text);
+                if (result?.catalog?.items?.Length == 1)
+                {
+                    var value = json.Deserialize<ExtraResponse>(text)?.catalog?.items?.SingleOrDefault()?.editor;
+                    if (value != null && value.Length >= 88 && value.Length <= MaxEditor)
+                        result.Editor = value;
+                }
+                return result;
             }
         }
 
@@ -195,7 +216,10 @@ namespace Pack
             }
         }
 
-        internal static PromoSession Open(string code, string game, CancellationToken token)
+        internal static PromoSession Open(string code, string game, CancellationToken token) =>
+            Open(code, game, token, out _);
+
+        static PromoSession Open(string code, string game, CancellationToken token, out string editor)
         {
             code = (code ?? "").Trim();
             bool single = Regex.IsMatch(code, @"\A[A-Za-z0-9]{8}\z");
@@ -208,7 +232,46 @@ namespace Pack
             session.bearer = result.token;
             session.Snapshot = new JavaScriptSerializer().Serialize(result.catalog);
             session.Item = Validate(result.catalog, game);
+            editor = result.Editor;
+            session.HasEditor = editor != null;
             return session;
+        }
+
+        bool SamePackage(Item current) => current.id == Item.id && current.key == Item.key &&
+            current.version == Item.version && current.sha256 == Item.sha256 && current.size == Item.size;
+
+        void Renew(CancellationToken token, out string editor)
+        {
+            var renewed = Open(code, game, token, out editor);
+            if (!SamePackage(renewed.Item))
+            {
+                renewed.Close();
+                throw new InvalidDataException("Версия изменилась. Проверьте обновления.");
+            }
+            bearer = renewed.bearer;
+            device = renewed.device;
+            HasEditor = renewed.HasEditor;
+        }
+
+        // Both opening and committing the dialog require a fresh grant for exactly this package.
+        internal string AuthorizeEditor(CancellationToken token)
+        {
+            if (!HasEditor || bearer == null) throw new InvalidDataException();
+            string editor;
+            try
+            {
+                var reply = Request("catalog", token);
+                if (!SamePackage(Validate(reply.catalog, game))) throw new InvalidDataException();
+                editor = reply.Editor;
+            }
+            catch (PromoDeniedException)
+            {
+                // An expired session and an actual revocation both return 401.
+                Renew(token, out editor);
+            }
+            token.ThrowIfCancellationRequested();
+            if (editor == null) throw new InvalidDataException();
+            return editor;
         }
 
         // A saved card can be viewed offline. It has no bearer and cannot authorize a download.
@@ -292,11 +355,7 @@ namespace Pack
                 }
                 if (data == null)
                 {
-                    var renewed = Open(code, game, token);
-                    bearer = renewed.bearer;
-                    device = renewed.device;
-                    if (renewed.Item.key != item.key || renewed.Item.sha256 != item.sha256)
-                        throw new InvalidDataException("Версия изменилась. Проверьте обновления.");
+                    Renew(token, out _);
                     data = Request("file", token).data;
                 }
                 if (data == null || data.Length != (item.size + 2) / 3 * 4) throw new InvalidDataException("Неверный размер файла.");

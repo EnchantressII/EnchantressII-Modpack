@@ -44,7 +44,7 @@ if args.inventory is not None:
 
 os.chdir(Path(__file__).resolve().parents[1])
 c=json.loads(Path("catalog/catalog.json").read_bytes())
-previous='v1.2.7'
+previous='v1.2.9'
 baseline=subprocess.check_output(['git', 'show', previous + ':catalog/catalog.json'])
 old={i['key']:i['version'] for i in json.loads(baseline)['items']}
 updates = {}
@@ -106,14 +106,17 @@ dialog section{display:flex;justify-content:space-between;align-items:center;gap
 </style></head>
 <body><main><header><a href="https://eu.wargaming.net/clans/wot/500185545/" target="_blank" rel="noopener noreferrer" title="GF1R3"><img src="../src/assets/brand.png?v=__ICON__" alt=""><b>Wot Modpack by <span>EnchantressII</span></b></a><mark>Пакеты</mark></header>
 <div class="hero"><h1>EnchantressII<em>_v__VERSION__</em></h1>
-<p>WoT EU 2.4.2.2 · Изменения по сравнению с версией __PREVIOUS__</p>
+<p>WoT EU 2.4.2.2 · Настройки модов и вкладка «Буст»</p>
 <ul>
-<li>Добавлены одноразовые бонускоды и очистка старых модов. Все 48 пакетов сохранили свои версии.</li>
+<li>У 13 модов после установки доступна шестерёнка под переключателем. Через неё можно выбрать цвет, изменить громкость и другие параметры мода.</li>
+<li>На вкладке «Буст» можно включить BoostFPS для Ryzen 9 9950X3D. Изменение лимита FPS в NVIDIA требует отдельного подтверждения.</li>
+<li>В «Новинках» используются обычные карточки. В «Обновлениях» остались версии, размер и предпросмотр без шестерёнки.</li>
+<li>Все __COUNT__ пакетов уже доступны в обновлённом каталоге __PREVIOUS__. Если они актуальны, установщик сохранит их без повторной загрузки.</li>
 </ul>
 <a href="../docs/delete-old-versions.png">Удаление старых версий</a>　<a href="../docs/mods-full.png">Все моды</a>　<a href="../docs/styles-full.png">Камуфляжи</a>　<a href="../docs/objects.png">3D-объекты</a>　<a href="../docs/TESTS.md">Проверки</a></div>
 <h2>Предпросмотр <em id="count">__COUNT__</em></h2>
 <p class="muted">Откройте карточку, чтобы запустить GIF с диска. Для модов показаны рисованные примеры. Esc закрывает просмотр.</p>
-<nav><button data-tab="Новинки">Новинки версии · __NEW__</button><button aria-pressed="true" data-tab="Все">Все</button><button data-tab="Обновления">Обновления__UPDATES__</button><button data-tab="Изменения">Изменения · __CHANGES__</button><button data-tab="Моды">Моды</button><button data-tab="Камуфляжи">Камуфляжи</button><button data-tab="3D-объекты">3D-объекты</button><input id="query" type="search" placeholder="Поиск" aria-label="Поиск"></nav>
+<nav><button data-tab="Новинки">Новинки каталога · __NEW__</button><button aria-pressed="true" data-tab="Все">Все</button><button data-tab="Обновления">Обновления__UPDATES__</button><button data-tab="Изменения">Изменения · __CHANGES__</button><button data-tab="Моды">Моды</button><button data-tab="Камуфляжи">Камуфляжи</button><button data-tab="3D-объекты">3D-объекты</button><input id="query" type="search" placeholder="Поиск" aria-label="Поиск"></nav>
 <p id="scope" class="muted" hidden></p>
 <section id="cards">""" +cards+ """</section><p id="empty" hidden>По вашему запросу ничего не найдено.</p>
 <dialog aria-labelledby="heading"><section><h2 id="heading"></h2><button id="close" autofocus>Закрыть</button></section><img id="film" alt=""><p id="caption"></p></dialog></main>
@@ -125,7 +128,7 @@ let group='Все';
 function filter(){let n=0; const q=$('#query').value.toLowerCase().trim();
 const updating=group==='Обновления';
 $('#cards').classList.toggle('updates',updating);
-$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение пакетов __PREVIOUS__ и __VERSION__':'';
+$('#scope').textContent=updating&&updateCount>0?'Ваша версия → доступная версия':group==='Изменения'?'Сравнение с исходным каталогом __PREVIOUS__. Эти обновления уже вышли в __PREVIOUS__.':'';
 $('#scope').hidden=!$('#scope').textContent;
 for(const card of cards){
     const data=card.dataset;

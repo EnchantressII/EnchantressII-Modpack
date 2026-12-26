@@ -187,6 +187,7 @@ namespace Pack
             public Item Item { get; }
             public string Version { get; }
             public int Count => files.Count;
+            internal string SinglePath => Count == 1 ? files.Keys.Single() : null;
             readonly (string id, string key, bool restricted) identity;
             readonly Dictionary<string, (string id, string version, long size, long created, long written)> files;
 
@@ -298,7 +299,11 @@ namespace Pack
 
         static bool Matches(string path, Item item)
         {
-            using (var stream = File.OpenRead(path))
+            using (var stream = File.OpenRead(path)) return Matches(stream,item);
+        }
+
+        static bool Matches(Stream stream, Item item)
+        {
             using (var hash = SHA256.Create())
                 return stream.Length == item.size &&
                     Names.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), item.sha256);
@@ -329,11 +334,16 @@ namespace Pack
         {
             var requests = removals?.ToArray() ?? Array.Empty<Removal>();
             if (selected.Count == 0 && requests.Length == 0) return "";
+            return WithInstallLock(() => ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions, requests, commit));
+        }
+
+        internal static T WithInstallLock<T>(Func<T> action)
+        {
             using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
             {
                 try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
                 catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
-                try { return ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions, requests, commit); }
+                try { return action(); }
                 finally { mutex.ReleaseMutex(); }
             }
         }

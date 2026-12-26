@@ -83,6 +83,208 @@
         </ControlTemplate></Setter.Value>
       </Setter>
     </Style>
+    <LinearGradientBrush x:Key="CardFade" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#343FC49C" Offset="0"/>
+      <GradientStop Color="#003FC49C" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="CardInstallAccent" Color="#91D884"/>
+    <LinearGradientBrush x:Key="CardInstallFade" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#2491D884" Offset="0"/>
+      <GradientStop Color="#0091D884" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CardRemovalFade" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#24FF546B" Offset="0"/>
+      <GradientStop Color="#00FF546B" Offset="1"/>
+    </LinearGradientBrush>
+    <Style x:Key="CardSwitch" TargetType="CheckBox">
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Border x:Name="Focus" Background="Transparent" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent">
+            <Grid Width="34" Height="22" UseLayoutRounding="False">
+              <Border x:Name="Track" Background="#202230" BorderBrush="#52556A" BorderThickness="1"
+                      CornerRadius="6" Height="12" VerticalAlignment="Center"/>
+              <Border x:Name="Thumb" Width="21" Height="21" CornerRadius="11" Background="#777A92"
+                      HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Path x:Name="Tick" Data="M1 6 L5.3 10.3 14.5 1" Stroke="#133E30" StrokeThickness="1.85"
+                      Width="12.5" Height="10" Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+              </Border>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="Thumb" Property="Background" Value="#74EFBE"/>
+              <Setter TargetName="Track" Property="Background" Value="#357762"/>
+              <Setter TargetName="Track" Property="BorderThickness" Value="0"/>
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="Tag" Value="Install">
+              <Setter TargetName="Thumb" Property="Background" Value="{StaticResource CardInstallAccent}"/>
+              <Setter TargetName="Track" Property="Background" Value="#497343"/>
+              <Setter TargetName="Tick" Property="Stroke" Value="#1C391B"/>
+            </Trigger>
+            <Trigger Property="Tag" Value="Removal">
+              <Setter TargetName="Thumb" Property="Background" Value="#FF7082"/>
+              <Setter TargetName="Track" Property="Background" Value="#87394B"/>
+              <Setter TargetName="Track" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Focus" Property="Background" Value="#14FFFFFF"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="#CABFFF"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Thumb" Property="Opacity" Value=".75"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="Arrow"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CardGear" TargetType="Button">
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#ADDBD2"/>
+      <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="Transparent">
+            <Border x:Name="Key" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+              <Viewbox Width="19.5" Height="19.5" UseLayoutRounding="False">
+                <Canvas Width="24" Height="24">
+                  <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                    Data="M10.3,1.5 H13.7 L14.4,4 16,4.7 18.3,3.4 20.6,5.7 19.3,8 20,9.6 22.5,10.3 V13.7 L20,14.4 19.3,16 20.6,18.3 18.3,20.6 16,19.3 14.4,20 13.7,22.5 H10.3 L9.6,20 8,19.3 5.7,20.6 3.4,18.3 4.7,16 4,14.4 1.5,13.7 V10.3 L4,9.6 4.7,8 3.4,5.7 5.7,3.4 8,4.7 9.6,4 Z"/>
+                  <Ellipse Canvas.Left="8.5" Canvas.Top="8.5" Width="7" Height="7" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/>
+                </Canvas>
+              </Viewbox>
+            </Border>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Key" Property="Background" Value="#27403F"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Key" Property="BorderBrush" Value="#CABFFF"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Key" Property="Background" Value="#6B4DFF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Cursor" Value="Arrow"/>
+              <Setter Property="Foreground" Value="#5E6177"/>
+              <Setter TargetName="Key" Property="Background" Value="Transparent"/>
+              <Setter TargetName="Key" Property="BorderBrush" Value="Transparent"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="EditorSwitch" TargetType="ToggleButton">
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border Background="Transparent" Padding="3,7">
+            <Border x:Name="Switch" Background="#464957" CornerRadius="12" Width="42" Height="24">
+              <Ellipse x:Name="Thumb" Height="18" Width="18" Fill="#F8F8FF" HorizontalAlignment="Left" Margin="3"/>
+            </Border>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Switch" Property="Background" Value="#795AF3"/>
+              <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Switch" Property="Opacity" Value=".83"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Thumb" Property="Stroke" Value="#54458C"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="EditorSlider" TargetType="Slider">
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="IsMoveToPointEnabled" Value="True"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Slider">
+          <Grid Background="Transparent">
+            <Border Height="5" CornerRadius="3" Margin="6,0" Background="#393D51"/>
+            <Track Name="PART_Track" VerticalAlignment="Center">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command="Slider.DecreaseLarge">
+                  <RepeatButton.Template><ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent" Height="24"><Border Background="#967EFF" Height="5" CornerRadius="3" Margin="6,0,-8,0"/></Border>
+                  </ControlTemplate></RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb Width="18" Height="18">
+                  <Thumb.Template><ControlTemplate TargetType="Thumb">
+                    <Ellipse Fill="#FAF9FF" Stroke="#9176FF" StrokeThickness="3"/>
+                  </ControlTemplate></Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command="Slider.IncreaseLarge">
+                  <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Height="24" Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+                </RepeatButton>
+              </Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="EditorSelect" TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#F2F1F9"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="MaxDropDownHeight" Value="260"/>
+      <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+      <Setter Property="ItemContainerStyle"><Setter.Value>
+        <Style TargetType="ComboBoxItem">
+          <Setter Property="Foreground" Value="#E3E4F3"/>
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ComboBoxItem">
+              <Border x:Name="Option" CornerRadius="5" Background="Transparent" Padding="10,6">
+                <ContentPresenter/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Option" Property="Background" Value="#413767"/></Trigger>
+                <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#524787"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+      </Setter.Value></Setter>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <Border x:Name="Field" Background="#252734" BorderBrush="#393B4C" BorderThickness="1" CornerRadius="8">
+              <Grid>
+                <ContentPresenter Margin="12,0,32,0" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}"/>
+                <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0" Data="M0,0 L4,4 8,0"
+                      Stroke="#B8BBCE" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Grid>
+            </Border>
+            <ToggleButton IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}"
+                          Focusable="False" ClickMode="Press" Cursor="Hand">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+              <Border MinWidth="{Binding ActualWidth,ElementName=Field}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                      Margin="0,3" Background="#222433" BorderBrush="#48475F" BorderThickness="1" CornerRadius="9" Padding="4">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#8074BF"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#AB98FF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style TargetType="RadioButton">
       <Setter Property="Foreground" Value="#B4B5CB"/><Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontSize" Value="15"/><Setter Property="Height" Value="49"/>
@@ -419,6 +621,12 @@
               <TextBlock Text="3D-объекты"/><TextBlock x:Name="ObjectCount" Style="{StaticResource Counter}"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton x:Name="Boost" AutomationProperties.Name="Буст">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource LineIcon}" Data="M14,1 L4,14 H11 L10,23 L21,9 H14 Z" />
+              <TextBlock Text="Буст"/>
+            </StackPanel>
+          </RadioButton>
           <RadioButton x:Name="Updates" AutomationProperties.Name="Обновления">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource LineIcon}" Data="M2,12 A9,9 0 1 0 6,4 L2,8 M2,2 V8 H8 M11,7 V15 M7.5,11.5 L11,15 14.5,11.5"/>
@@ -573,11 +781,102 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
         </Grid>
       </ScrollViewer>
+      <ScrollViewer x:Name="BoostView" Visibility="Collapsed" Grid.Row="1" Background="#101119" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+        <StackPanel Margin="24,23,24,18" MaxWidth="1250">
+          <DockPanel Margin="0,0,0,21">
+            <Button DockPanel.Dock="Right" Name="BoostDetect" Content="Проверить ещё раз" VerticalAlignment="Center" Margin="12,0,0,0"/>
+            <StackPanel>
+              <TextBlock Text="Ускорение игры" FontSize="26" FontWeight="SemiBold"/>
+              <TextBlock Name="BoostDevice" Margin="0,6,0,0" Text="Определяю оборудование…" Foreground="{StaticResource Sub}" FontSize="15" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DockPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Background="#181A26" CornerRadius="12" BorderBrush="#36394C" BorderThickness="1">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Border CornerRadius="11,11,0,0" ClipToBounds="True">
+                <Border.Background>
+                  <RadialGradientBrush RadiusX=".57" RadiusY="1.2">
+                    <GradientStop Color="#3A2C6A" Offset="0"/>
+                    <GradientStop Color="#201C38" Offset="1"/>
+                  </RadialGradientBrush>
+                </Border.Background>
+                <Viewbox Stretch="Uniform" IsHitTestVisible="False"><Canvas Width="520" Height="132">
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 30 H175 L153 12 H78 M319 30 H345 L367 12 H442" /><Ellipse Canvas.Left="150" Canvas.Top="9" Width="6" Height="6" Fill="#B59AFF"/><Ellipse Canvas.Left="364" Canvas.Top="9" Width="6" Height="6" Fill="#6050A4"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 42 H130 L108 30 H33 M319 42 H390 L412 30 H487" /><Ellipse Canvas.Left="105" Canvas.Top="27" Width="6" Height="6" Fill="#6050A4"/><Ellipse Canvas.Left="409" Canvas.Top="27" Width="6" Height="6" Fill="#B59AFF"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 54 H158 L136 48 H61 M319 54 H362 L384 48 H459" /><Ellipse Canvas.Left="133" Canvas.Top="45" Width="6" Height="6" Fill="#6050A4"/><Ellipse Canvas.Left="381" Canvas.Top="45" Width="6" Height="6" Fill="#6050A4"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 66 H104 L82 66 H7 M319 66 H416 L438 66 H513" /><Ellipse Canvas.Left="79" Canvas.Top="63" Width="6" Height="6" Fill="#B59AFF"/><Ellipse Canvas.Left="435" Canvas.Top="63" Width="6" Height="6" Fill="#6050A4"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 78 H148 L126 84 H51 M319 78 H372 L394 84 H469" /><Ellipse Canvas.Left="123" Canvas.Top="81" Width="6" Height="6" Fill="#6050A4"/><Ellipse Canvas.Left="391" Canvas.Top="81" Width="6" Height="6" Fill="#B59AFF"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 90 H175 L153 102 H78 M319 90 H345 L367 102 H442" /><Ellipse Canvas.Left="150" Canvas.Top="99" Width="6" Height="6" Fill="#6050A4"/><Ellipse Canvas.Left="364" Canvas.Top="99" Width="6" Height="6" Fill="#6050A4"/>
+                  <Path Stroke="#6050A4" Opacity=".86" StrokeThickness="1.3" Data="M201 102 H117 L95 120 H20 M319 102 H403 L425 120 H500" /><Ellipse Canvas.Left="92" Canvas.Top="117" Width="6" Height="6" Fill="#B59AFF"/><Ellipse Canvas.Left="422" Canvas.Top="117" Width="6" Height="6" Fill="#6050A4"/>
+                  <Path Fill="#261C4C" Stroke="#785ACD" StrokeThickness="2" Data="M213 21 H307 L314 28 V104 L307 111 H213 L206 104 V28 Z" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M224 14 v7 M224 111 v7 M199 31 h7 M314 31 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M232 14 v7 M232 111 v7 M199 39 h7 M314 39 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M240 14 v7 M240 111 v7 M199 47 h7 M314 47 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M248 14 v7 M248 111 v7 M199 55 h7 M314 55 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M256 14 v7 M256 111 v7 M199 63 h7 M314 63 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M264 14 v7 M264 111 v7 M199 71 h7 M314 71 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M272 14 v7 M272 111 v7 M199 79 h7 M314 79 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M280 14 v7 M280 111 v7 M199 87 h7 M314 87 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M288 14 v7 M288 111 v7 M199 95 h7 M314 95 h7" /><Path Stroke="#9B83EC" StrokeThickness="3" Data="M296 14 v7 M296 111 v7 M199 103 h7 M314 103 h7" /><Border Canvas.Left="218" Canvas.Top="32" Width="84" Height="68" CornerRadius="7" Background="#43357D" BorderThickness="1" BorderBrush="#C4B6FF"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" FontSize="26" Foreground="#E8DFFF" Text="L3"/></Border>
+                </Canvas></Viewbox>
+              </Border>
+              <Grid Grid.Row="1" Margin="21,17,21,21">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel>
+                  <TextBlock Name="BoostCpuStatus" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Mint}" Text="Проверка…" VerticalAlignment="Center"/>
+                  <TextBlock Text="Профиль процессора" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <TextBlock Grid.Row="1" Name="BoostCpuFile" Foreground="{StaticResource Sub}" FontSize="13" Margin="0,5,0,0"/>
+                <TextBlock Grid.Row="2" Text="Переносит игру на ядра с большим общим кэшем L3. Профиль действует, пока модпак открыт или свёрнут в трей." TextWrapping="Wrap" Foreground="#CDD1E0" FontSize="15" MinHeight="64" Margin="0,15,0,10"/>
+                <Border Grid.Row="3" CornerRadius="6" Background="#10121B" Padding="13,10" MinHeight="65">
+                  <TextBlock Name="BoostCpuInfo" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" Foreground="#D2D6EA"/>
+                </Border>
+                <Button Grid.Row="4" Name="BoostCpuAction" Margin="0,18,0,0" MinHeight="45" Tag="Primary" Background="{StaticResource Primary}" Foreground="White" BorderBrush="#9176FF" FontSize="15" IsEnabled="False" Content="Проверка…"/>
+              </Grid>
+            </Grid>
+          </Border>
+          <Border Grid.Column="2" Background="#181A26" CornerRadius="12" BorderBrush="#36394C" BorderThickness="1">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Border CornerRadius="11,11,0,0" ClipToBounds="True">
+                <Border.Background>
+                  <RadialGradientBrush RadiusX=".57" RadiusY="1.2">
+                    <GradientStop Color="#153D3A" Offset="0"/>
+                    <GradientStop Color="#12252C" Offset="1"/>
+                  </RadialGradientBrush>
+                </Border.Background>
+                <Viewbox Stretch="Uniform" IsHitTestVisible="False"><Canvas Width="520" Height="132">
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 30 H175 L153 12 H78 M319 30 H345 L367 12 H442" /><Ellipse Canvas.Left="150" Canvas.Top="9" Width="6" Height="6" Fill="#55E2BD"/><Ellipse Canvas.Left="364" Canvas.Top="9" Width="6" Height="6" Fill="#21615A"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 42 H130 L108 30 H33 M319 42 H390 L412 30 H487" /><Ellipse Canvas.Left="105" Canvas.Top="27" Width="6" Height="6" Fill="#21615A"/><Ellipse Canvas.Left="409" Canvas.Top="27" Width="6" Height="6" Fill="#55E2BD"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 54 H158 L136 48 H61 M319 54 H362 L384 48 H459" /><Ellipse Canvas.Left="133" Canvas.Top="45" Width="6" Height="6" Fill="#21615A"/><Ellipse Canvas.Left="381" Canvas.Top="45" Width="6" Height="6" Fill="#21615A"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 66 H104 L82 66 H7 M319 66 H416 L438 66 H513" /><Ellipse Canvas.Left="79" Canvas.Top="63" Width="6" Height="6" Fill="#55E2BD"/><Ellipse Canvas.Left="435" Canvas.Top="63" Width="6" Height="6" Fill="#21615A"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 78 H148 L126 84 H51 M319 78 H372 L394 84 H469" /><Ellipse Canvas.Left="123" Canvas.Top="81" Width="6" Height="6" Fill="#21615A"/><Ellipse Canvas.Left="391" Canvas.Top="81" Width="6" Height="6" Fill="#55E2BD"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 90 H175 L153 102 H78 M319 90 H345 L367 102 H442" /><Ellipse Canvas.Left="150" Canvas.Top="99" Width="6" Height="6" Fill="#21615A"/><Ellipse Canvas.Left="364" Canvas.Top="99" Width="6" Height="6" Fill="#21615A"/>
+                  <Path Stroke="#21615A" Opacity=".86" StrokeThickness="1.3" Data="M201 102 H117 L95 120 H20 M319 102 H403 L425 120 H500" /><Ellipse Canvas.Left="92" Canvas.Top="117" Width="6" Height="6" Fill="#55E2BD"/><Ellipse Canvas.Left="422" Canvas.Top="117" Width="6" Height="6" Fill="#21615A"/>
+                  <Path Stroke="#285752" StrokeThickness="11" Data="M208 95 A54 54 0 1 1 312 95"/><Path Stroke="#55E2BD" StrokeThickness="11" Data="M208 95 A54 54 0 0 1 298 42"/><Path Fill="#9BFFE3" Data="M254 73 L301 40 L262 82 Z"/><Ellipse Canvas.Left="252" Canvas.Top="70" Fill="#E8FFF8" Width="16" Height="16"/><TextBlock Canvas.Left="241" Canvas.Top="93" Foreground="#B4F7E5" FontSize="19" FontWeight="Bold" Text="FPS"/>
+                </Canvas></Viewbox>
+              </Border>
+              <Grid Grid.Row="1" Margin="21,17,21,21">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel>
+                  <TextBlock Name="BoostGpuStatus" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Mint}" Text="Проверка…" VerticalAlignment="Center"/>
+                  <TextBlock Text="Лимит FPS в NVIDIA" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <TextBlock Grid.Row="1" Name="BoostGpuFile" Foreground="{StaticResource Sub}" FontSize="13" Margin="0,5,0,0"/>
+                <TextBlock Grid.Row="2" Text="Снимает ограничение кадров в профиле World of Tanks. Изменение действует для всех копий игры и сохраняется после выхода." TextWrapping="Wrap" Foreground="#CDD1E0" FontSize="15" MinHeight="64" Margin="0,15,0,10"/>
+                <Border Grid.Row="3" CornerRadius="6" Background="#10121B" Padding="13,10" MinHeight="65">
+                  <TextBlock Name="BoostGpuInfo" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" Foreground="#D2D6EA"/>
+                </Border>
+                <Button Grid.Row="4" Name="BoostGpuAction" Margin="0,18,0,0" MinHeight="45" Tag="Primary" Background="{StaticResource Primary}" Foreground="White" BorderBrush="#9176FF" FontSize="15" IsEnabled="False" Content="Проверка…"/>
+              </Grid>
+            </Grid>
+          </Border>
+          </Grid>
+          <TextBlock x:Name="BoostFeedback" TextWrapping="Wrap" Visibility="Collapsed" FontWeight="SemiBold" Foreground="{StaticResource Cyan}" Margin="0,15,0,0" FontSize="15"/>
+          <DockPanel Margin="0,16,0,0">
+            <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0" Stroke="#959DB8" StrokeThickness="1.5" Data="M10,1 L18,4 V10 Q18,16 10,20 Q2,16 2,10 V4 Z M6,10 L9,13 L14,7"/>
+            <TextBlock Text="Модпак скачает программу с GitHub только по нажатию и проверит её контрольную сумму перед запуском." Foreground="{StaticResource Sub}" FontSize="14" TextWrapping="Wrap"/>
+          </DockPanel>
+        </StackPanel>
+      </ScrollViewer>
       <Border Name="EmptyPanel" Grid.Row="1" VerticalAlignment="Top" Margin="24,16,24,0" Visibility="Collapsed">
         <TextBlock x:Name="Empty" TextWrapping="Wrap" Foreground="{StaticResource Sub}"/>
       </Border>
     </Grid>
-    <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#30323D" Background="#0C0D14">
+    <Border x:Name="PackageActions" Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#30323D" Background="#0C0D14">
       <Grid>
         <Border x:Name="Progress" Height="3" VerticalAlignment="Top" Background="{StaticResource Mint}"/>
         <Grid Margin="24,15,24,16">

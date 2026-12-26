@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -14,7 +13,6 @@ namespace Pack
 {
     internal sealed partial class MainWindow
     {
-        readonly Dictionary<string, Border> posterSlots = new Dictionary<string, Border>();
         readonly Dictionary<string, byte[]> media = new Dictionary<string, byte[]>();
         readonly Queue<string> order = new Queue<string>();
         int mediaBytes;
@@ -114,18 +112,6 @@ namespace Pack
             catch { if (!disposed && previewRequest == request) MediaError(); }
         }
 
-        async Task LoadPoster(Item item)
-        {
-            string key = item.MediaKey(false);
-            if (!thumbnails.TryGetValue(key, out var task))
-                thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token, mediaFolder);
-            var png = await task;
-            if (disposed) return;
-            if (png == null) { thumbnails.Remove(key); return; }
-            if (posterSlots.TryGetValue(key, out var tile))
-                tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill };
-        }
-
         Button Preview(Item item, bool art)
         {
             var tile = new Border {
@@ -147,13 +133,7 @@ namespace Pack
                     catch (Exception) { /* Keep the play icon if the poster cannot be decoded. */ }
                 }
             }
-            else if (art) PaintPreview(tile, item);
-            else if (!item.camo && !item.IsObject)
-            {
-                string key = item.MediaKey(false);
-                posterSlots[key] = tile;
-                if (thumbnails.ContainsKey(key)) _ = LoadPoster(item);
-            }
+            else if (art || (!item.camo && !item.IsObject)) PaintPreview(tile, item);
             var control = new Button {
                 Padding = new Thickness(0), Content = tile, ToolTip = "Предпросмотр",
                 Margin = new Thickness(6,5,12,5), Cursor = Cursors.Hand, BorderThickness = new Thickness(0),

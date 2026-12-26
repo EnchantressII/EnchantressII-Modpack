@@ -14,6 +14,13 @@ from mirror import check_requests, mirror
 PREVIOUS, CURRENT = "1.0.2", "1.0.3"
 
 
+def empty_client(test, game):
+    client = test / "sandbox/Client"
+    (client / "mods" / game).mkdir(parents=True)
+    shutil.copyfile(ROOT / "out/sandbox/Client/version.xml", client / "version.xml")
+    return client
+
+
 def verify_upgrade(work, source, release, catalog, rows):
     """Run the actual updater against the two previous packages on loopback."""
     with tempfile.TemporaryDirectory(dir=work / "out", prefix="upgrade-") as directory:
@@ -21,8 +28,7 @@ def verify_upgrade(work, source, release, catalog, rows):
         (test / "isolated-test").touch()
         for name in ("Snapshot.exe", "Patch.exe"):
             shutil.copyfile(work / "out" / name, test / name)
-        client = test / "sandbox/Client"
-        shutil.copytree(work / "out/sandbox/Client", client)
+        client = empty_client(test, catalog["game"])
         target = client / "mods" / catalog["game"]
         (test / catalog["tag"]).mkdir()
         shutil.copyfile(release / "catalog.json", test / catalog["tag"] / "catalog.json")
@@ -75,7 +81,7 @@ def exercise(release, source):
             test = Path(directory)
             (test / "isolated-test").touch()
             shutil.copyfile(work / "out" / exe, test / "Discovery.exe")
-            shutil.copytree(work / "out/sandbox/Client", test / "sandbox/Client")
+            empty_client(test, catalog["game"])
             (test / tag / "previews/mods").mkdir(parents=True)
             shutil.copyfile(release / "catalog.json", test / tag / "catalog.json")
             for row in rows:

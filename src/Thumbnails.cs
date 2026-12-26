@@ -13,7 +13,9 @@ namespace Pack
     {
         const int Limit = 512 * 1024;
         const int TimeoutMs = 10000;
-        static readonly SemaphoreSlim Slots = new SemaphoreSlim(2);
+        static readonly SemaphoreSlim PosterSlots = new SemaphoreSlim(2);
+        // A click must not wait for every poster on a newly opened tab.
+        static readonly SemaphoreSlim MovieSlot = new SemaphoreSlim(1);
         static readonly Lazy<string> Repository = new Lazy<string>(() => Catalog.BuiltIn().repo);
 
         internal static Task<BitmapImage> Load(Catalog catalog, Item item, bool demo, CancellationToken token, string cache = null)
@@ -78,7 +80,8 @@ namespace Pack
             int limit = movie ? MovieLimit : Limit;
             try
             {
-                await Slots.WaitAsync(token).ConfigureAwait(false);
+                var slots = movie ? MovieSlot : PosterSlots;
+                await slots.WaitAsync(token).ConfigureAwait(false);
                 try
                 {
                     return await Task.Run(() => {
@@ -136,7 +139,7 @@ namespace Pack
                         }
                     }, token).ConfigureAwait(false);
                 }
-                finally { Slots.Release(); }
+                finally { slots.Release(); }
             }
             catch (WebException ex) { ex.Response?.Close(); return null; }
             catch (Exception) { return null; }

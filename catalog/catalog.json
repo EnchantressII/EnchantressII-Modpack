@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "EnchantressII/EnchantressII-Modpack",
-  "tag": "v1.2.9",
+  "tag": "v1.2.10",
   "game": "2.4.2.2",
   "newIds": [
     "enchantressii.equipment_transfer",
@@ -22,14 +22,14 @@
       "preview": "previews/Agate.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "45be027dce0db19caadf13af882489fa64e757ba0e999fe084c450c72f3e760f",
-      "pngSha256": "1f5229491a2c72f9d3f127517ef5b115aa59667d8e174a62768a17ca5911e9bd",
       "archive": {
         "file": "__EnchantressII_Camouflage_Agate_3.0.7.wotmod.zip",
         "tag": "v1.2.9",
         "size": 90573066,
         "sha256": "7e559f9e98e1e1fd75ca84b60589d20513f44b9293c2468ea4b97640411987a1"
-      }
+      },
+      "gifSha256": "45be027dce0db19caadf13af882489fa64e757ba0e999fe084c450c72f3e760f",
+      "pngSha256": "1f5229491a2c72f9d3f127517ef5b115aa59667d8e174a62768a17ca5911e9bd"
     },
     {
       "id": "enchantressii.camouflage.amberarmor",
@@ -45,14 +45,14 @@
       "preview": "previews/AmberArmor.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "541bc611ce75d5afc8d8453c2e8b4c51deac80ef23697b7c92fb4775b567679c",
-      "pngSha256": "00d5a2311ba0e2a314db69a511a67dbf0ff15096ad7accfbcd771a08e22605d8",
       "archive": {
         "file": "__EnchantressII_Camouflage_AmberArmor_1.0.14.wotmod.zip",
         "tag": "v1.2.9",
         "size": 290711748,
         "sha256": "2552958f144df5bab5ec40ec7322ea1b5c0544d9852b3137874a091d1540c236"
-      }
+      },
+      "gifSha256": "541bc611ce75d5afc8d8453c2e8b4c51deac80ef23697b7c92fb4775b567679c",
+      "pngSha256": "00d5a2311ba0e2a314db69a511a67dbf0ff15096ad7accfbcd771a08e22605d8"
     },
     {
       "id": "enchantressii.camouflage.anomalyscars",
@@ -85,14 +85,14 @@
       "preview": "previews/Conventional.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "fdd9bac7c736b513015553479492b3c8477a064e200ca263418caa57a299e409",
-      "pngSha256": "96202a4a8cb3fe62df0faab816df7a2adbf13842f50bed407d85ccea323522cf",
       "archive": {
         "file": "__EnchantressII_Camouflage_Conventional_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 90585217,
         "sha256": "c0bb36a1434c7ce6670ce1cf04d5c681b70e56a2f5bdcfbcd972fd0fc027eeb2"
-      }
+      },
+      "gifSha256": "fdd9bac7c736b513015553479492b3c8477a064e200ca263418caa57a299e409",
+      "pngSha256": "96202a4a8cb3fe62df0faab816df7a2adbf13842f50bed407d85ccea323522cf"
     },
     {
       "id": "enchantressii.camouflage.cunning",
@@ -108,14 +108,14 @@
       "preview": "previews/Cunning.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "39684fcf5017153219431471a7a0f72727e1b6e6d200cff546ebae3fe457eb99",
-      "pngSha256": "0c6046d94a78ca175c0882d4d8cb42fc6c4eb26ad8428c2dba8755c989b57518",
       "archive": {
         "file": "__EnchantressII_Camouflage_Cunning_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 198474450,
         "sha256": "69d537a17710f168af154098ae0613215ceb421451cc136cc70d2a3ae58a4db8"
-      }
+      },
+      "gifSha256": "39684fcf5017153219431471a7a0f72727e1b6e6d200cff546ebae3fe457eb99",
+      "pngSha256": "0c6046d94a78ca175c0882d4d8cb42fc6c4eb26ad8428c2dba8755c989b57518"
     },
     {
       "id": "enchantressii.camouflage.enlightenment",
@@ -131,14 +131,14 @@
       "preview": "previews/Enlightenment.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "56293f5d14433923b31a056789a56ac9217b2a192e9dd1b62692e145cbaedd6b",
-      "pngSha256": "e7b8fdd5c7dc72aa52e2c3d9cd27a44742f0e72ca279554e861baa8229e02b72",
       "archive": {
         "file": "__EnchantressII_Camouflage_Enlightenment_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 106459732,
         "sha256": "10bbd45c74e02d62e0dd4e4594106660ad46b8b8e7651e110086dfab2b23e33a"
-      }
+      },
+      "gifSha256": "56293f5d14433923b31a056789a56ac9217b2a192e9dd1b62692e145cbaedd6b",
+      "pngSha256": "e7b8fdd5c7dc72aa52e2c3d9cd27a44742f0e72ca279554e861baa8229e02b72"
     },
     {
       "id": "enchantressii.festivegarland.preview",
@@ -154,14 +154,14 @@
       "preview": "previews/FestiveGarland.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "1a02428c3107985d508de976a1a3f1513de2931d17f1f1608e89c867974fac07",
-      "pngSha256": "b296b2db09d7a859e90f8026aa2f2b475475f9ce3510dbffb6f2e36a20a1953b",
       "archive": {
         "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 259133389,
         "sha256": "f7c799b5916f9eb894554680b1db2f3e161fb1a847ff629036152325cd3d23af"
-      }
+      },
+      "gifSha256": "1a02428c3107985d508de976a1a3f1513de2931d17f1f1608e89c867974fac07",
+      "pngSha256": "b296b2db09d7a859e90f8026aa2f2b475475f9ce3510dbffb6f2e36a20a1953b"
     },
     {
       "id": "enchantressii.camouflage.glacier_pulse",
@@ -177,14 +177,14 @@
       "preview": "previews/GlacierPulse.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "796d974121fb8216e9a0a9fdfe7354e129e2c4a58acde696b4d3c1ff30ddaed4",
-      "pngSha256": "61f40ff39fdb67935a85f238cca31b20c30570dff6a757c30cfb22e22623cfaa",
       "archive": {
         "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 13974676,
         "sha256": "1f3df099218766a63eb73d30cb06cab1da2df0f10b449068f2393f61e2abb0cb"
-      }
+      },
+      "gifSha256": "796d974121fb8216e9a0a9fdfe7354e129e2c4a58acde696b4d3c1ff30ddaed4",
+      "pngSha256": "61f40ff39fdb67935a85f238cca31b20c30570dff6a757c30cfb22e22623cfaa"
     },
     {
       "id": "enchantressii.camouflage.light",
@@ -200,14 +200,14 @@
       "preview": "previews/Light.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "33278efde15e8f11328db1dd3127873797afe63f4a825104829f1f189496a27b",
-      "pngSha256": "9f8c2a930fc66c189c311613194712522fb9f5bfbef944286e8088b8bd1c7bca",
       "archive": {
         "file": "__EnchantressII_Camouflage_Light_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 90078591,
         "sha256": "cb5f76c2275f3f4eda6bd1ff1b0c0bc2d3e7f25c242a6533570806fc66f5f9b9"
-      }
+      },
+      "gifSha256": "33278efde15e8f11328db1dd3127873797afe63f4a825104829f1f189496a27b",
+      "pngSha256": "9f8c2a930fc66c189c311613194712522fb9f5bfbef944286e8088b8bd1c7bca"
     },
     {
       "id": "enchantressii.camouflage.lightning",
@@ -223,14 +223,14 @@
       "preview": "previews/Lightning.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "c35c5c50fae874f2e35eb2da368b82951f653fcf90e0c6bba08ee0730f59635e",
-      "pngSha256": "b649b1f413c536f13a562ecbaadf5dde2f49b92eaf2740196b543a9b607ca2f3",
       "archive": {
         "file": "__EnchantressII_Camouflage_Lightning_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 54132771,
         "sha256": "555c59e6fa80a062c384b604eac1d69e65609bff5cc30d752eeaa38b9c71a406"
-      }
+      },
+      "gifSha256": "c35c5c50fae874f2e35eb2da368b82951f653fcf90e0c6bba08ee0730f59635e",
+      "pngSha256": "b649b1f413c536f13a562ecbaadf5dde2f49b92eaf2740196b543a9b607ca2f3"
     },
     {
       "id": "mirium.speed_glow",
@@ -246,14 +246,14 @@
       "preview": "previews/Mirium.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "ff28f642d99b8b109ecc0375be85553727940b83792132029bccfa9523f702fd",
-      "pngSha256": "cab36024470f5401408205a140c4611ce037152dac3e2c635ab18dcc43161fa4",
       "archive": {
         "file": "__EnchantressII_Camouflage_Mirium_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 70330787,
         "sha256": "e792b162674085c6846b83bc12c9888148c6276cf189a5cd43602ff1172d2958"
-      }
+      },
+      "gifSha256": "ff28f642d99b8b109ecc0375be85553727940b83792132029bccfa9523f702fd",
+      "pngSha256": "cab36024470f5401408205a140c4611ce037152dac3e2c635ab18dcc43161fa4"
     },
     {
       "id": "enchantressii.camouflage.party_popper",
@@ -269,14 +269,14 @@
       "preview": "previews/PartyPopper.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "dca22e28e9f816768b1231e034f3be764dd15bc55e2589c2820a6ad6ab29ae66",
-      "pngSha256": "291b4d9921e2390de0101aeeb4694d4e859ca7f9744aceb23612e56452bcce20",
       "archive": {
         "file": "__EnchantressII_Camouflage_PartyPopper_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 52487028,
         "sha256": "6a2b9d547824cc5c4fff2eacf921b9b8d30bff0275b24440193b8bb01a7ada89"
-      }
+      },
+      "gifSha256": "dca22e28e9f816768b1231e034f3be764dd15bc55e2589c2820a6ad6ab29ae66",
+      "pngSha256": "291b4d9921e2390de0101aeeb4694d4e859ca7f9744aceb23612e56452bcce20"
     },
     {
       "id": "enchantressii.camouflage.phoenix",
@@ -292,14 +292,14 @@
       "preview": "previews/Phoenix.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "d62721d3b4f84b3ed7e118684f6192866901d9fddbbe1947cb806ef1d4d25677",
-      "pngSha256": "2c259299872803111cc329f5433a7f50aea7eb5f356d5e7bedd298fa19e3d201",
       "archive": {
         "file": "__EnchantressII_Camouflage_Phoenix_3.0.6.wotmod.zip",
         "tag": "v1.2.9",
         "size": 35942154,
         "sha256": "657162333b42abb3f1bb3e294bea9c701916c79cca95016f642268c93639840c"
-      }
+      },
+      "gifSha256": "d62721d3b4f84b3ed7e118684f6192866901d9fddbbe1947cb806ef1d4d25677",
+      "pngSha256": "2c259299872803111cc329f5433a7f50aea7eb5f356d5e7bedd298fa19e3d201"
     },
     {
       "id": "enchantressii.camouflage.plamen",
@@ -315,14 +315,14 @@
       "preview": "previews/Plamen.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "aabbe8c3b4bb5b77df9ad558238ad883beb18c753e685774ed723017ad9ebdda",
-      "pngSha256": "38de5bd32eaccdb6dde7ae7929a864d10d057198fcea3f780d3c7754ebd76c18",
       "archive": {
         "file": "__EnchantressII_Camouflage_Plamen_1.0.13.wotmod.zip",
         "tag": "v1.2.9",
         "size": 269230053,
         "sha256": "ed7b6d48572dd2e13c7c5f58258cf0b7840a61e6b29911dfa10088b7ebc03a38"
-      }
+      },
+      "gifSha256": "aabbe8c3b4bb5b77df9ad558238ad883beb18c753e685774ed723017ad9ebdda",
+      "pngSha256": "38de5bd32eaccdb6dde7ae7929a864d10d057198fcea3f780d3c7754ebd76c18"
     },
     {
       "id": "enchantressii.camouflage.predvestnik",
@@ -338,14 +338,14 @@
       "preview": "previews/Predvestnik.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "9339c59205b4dc638bd52afad665dda4961364046cb17a4632205b27d0b8a64c",
-      "pngSha256": "1a561b2e47cfb01f0a4dcc790e7834b560c16369009e7a61d426710b6581dcfa",
       "archive": {
         "file": "__EnchantressII_Camouflage_Predvestnik_1.0.11.wotmod.zip",
         "tag": "v1.2.9",
         "size": 228747058,
         "sha256": "8abedc7476eac1316791357e08e4848f67b538a2db5b1f3b5fc98024b97a4cdd"
-      }
+      },
+      "gifSha256": "9339c59205b4dc638bd52afad665dda4961364046cb17a4632205b27d0b8a64c",
+      "pngSha256": "1a561b2e47cfb01f0a4dcc790e7834b560c16369009e7a61d426710b6581dcfa"
     },
     {
       "id": "enchantressii.camouflage.reaper",
@@ -361,14 +361,14 @@
       "preview": "previews/Reaper.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "d9b513289e0ec590bc3c29a42e98b8eae72899cbc9b278d90d1b7c24425f319d",
-      "pngSha256": "440b2f26fd39e4c58e48baa6a1d808469fe9f9b97b0d224603b1d7557443e7f8",
       "archive": {
         "file": "__EnchantressII_Camouflage_Reaper_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 181482549,
         "sha256": "c06d25ec338f07e77fd3b46e375598b8a729056c0e4458e7f70651273f0c58c6"
-      }
+      },
+      "gifSha256": "d9b513289e0ec590bc3c29a42e98b8eae72899cbc9b278d90d1b7c24425f319d",
+      "pngSha256": "440b2f26fd39e4c58e48baa6a1d808469fe9f9b97b0d224603b1d7557443e7f8"
     },
     {
       "id": "enchantressii.camouflage.rubyarmor",
@@ -384,14 +384,14 @@
       "preview": "previews/RubyArmor.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "cfa8979eaa073c0300096db3f457f9565830d992437cb75276fcb509cc16ec33",
-      "pngSha256": "244fea2493f63a3632899753dc1ec63f99d615720b3d78952c4c4dd1641a43fb",
       "archive": {
         "file": "__EnchantressII_Camouflage_RubyArmor_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 182177173,
         "sha256": "6d5ec32d4f1c40ae7a37a8d508ae99e624da89ae0398ca6a8adce498b6ecea34"
-      }
+      },
+      "gifSha256": "cfa8979eaa073c0300096db3f457f9565830d992437cb75276fcb509cc16ec33",
+      "pngSha256": "244fea2493f63a3632899753dc1ec63f99d615720b3d78952c4c4dd1641a43fb"
     },
     {
       "id": "enchantressii.camouflage.shamrock",
@@ -407,14 +407,14 @@
       "preview": "previews/Shamrock.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "04f77b1bc66a7f719147b103e44cbb3118d5e5ed0abf35b13550be86f788a902",
-      "pngSha256": "9ca15fd7a8c4758641daac6d3ffc7cdd0507b2bca3466290439523330210dffe",
       "archive": {
         "file": "__EnchantressII_Camouflage_Shamrock_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 235484827,
         "sha256": "b4f8ba09f56b5c2ed362443feeeb21a876c46956b12d9b457cbd932515fe1bcd"
-      }
+      },
+      "gifSha256": "04f77b1bc66a7f719147b103e44cbb3118d5e5ed0abf35b13550be86f788a902",
+      "pngSha256": "9ca15fd7a8c4758641daac6d3ffc7cdd0507b2bca3466290439523330210dffe"
     },
     {
       "id": "enchantressii.camouflage.steelstilllife",
@@ -430,14 +430,14 @@
       "preview": "previews/SteelStillLife.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "3141e4489de5bf4dcecc097e9adce75260731e9e5addb966f508174c778d3809",
-      "pngSha256": "5db8290ac5f3f6fa059ad81d566ac65c610867f55faf16b130c3512078b0f6ca",
       "archive": {
         "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.7.wotmod.zip",
         "tag": "v1.2.9",
         "size": 114393964,
         "sha256": "65c9a3cd1cdb17e76439d945939bafa74dc87427e8030406414c380abc0344c1"
-      }
+      },
+      "gifSha256": "3141e4489de5bf4dcecc097e9adce75260731e9e5addb966f508174c778d3809",
+      "pngSha256": "5db8290ac5f3f6fa059ad81d566ac65c610867f55faf16b130c3512078b0f6ca"
     },
     {
       "id": "enchantressii.camouflage.tankman",
@@ -470,14 +470,14 @@
       "preview": "previews/ToxicEnvironment.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "6549d22a2a5a1dd7ecbc49c36d5d9fddef62ed794777a7d4fd336368b7ff35e0",
-      "pngSha256": "1c6faec1ecc128dd3e88b00a8a6fde58d1de8ba51c833d78813ccebad9f09aa2",
       "archive": {
         "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.8.wotmod.zip",
         "tag": "v1.2.9",
         "size": 82835705,
         "sha256": "49e259a08e81912e12fbc6f315f1ebddf8756ee4407c98e9c67907c4485031ba"
-      }
+      },
+      "gifSha256": "6549d22a2a5a1dd7ecbc49c36d5d9fddef62ed794777a7d4fd336368b7ff35e0",
+      "pngSha256": "1c6faec1ecc128dd3e88b00a8a6fde58d1de8ba51c833d78813ccebad9f09aa2"
     },
     {
       "id": "enchantressii.camouflage.update",
@@ -493,14 +493,14 @@
       "preview": "previews/Update.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "f5b85b483e2fe86cb04f5f1c6a8d62612eaaac55b4153f777f8489f356773619",
-      "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5",
       "archive": {
         "file": "__EnchantressII_Camouflage_Update_1.0.11.wotmod.zip",
         "tag": "v1.2.9",
         "size": 170662674,
         "sha256": "cf29a1fb906947b550d873715f9a2ca8b31ee00d6f3c3b1c292ced38877a0b4c"
-      }
+      },
+      "gifSha256": "f5b85b483e2fe86cb04f5f1c6a8d62612eaaac55b4153f777f8489f356773619",
+      "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5"
     },
     {
       "id": "enchantressii.camouflage.vozdayanie",
@@ -516,14 +516,14 @@
       "preview": "previews/Vozdayanie.png",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "85b0f846b2ef0be8e326d5321b614a0b020d866b19760a17ca21b02f8a5c196b",
-      "pngSha256": "1345677cb35ba713a73493c3c1863a340b406cbae090bea080e2dc17f18c6ddc",
       "archive": {
         "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.24.wotmod.zip",
         "tag": "v1.2.9",
         "size": 193445181,
         "sha256": "e4be4fa9f53c297429730301eee6f70fe0ff701090eac4c7f9b82f2c3b21dcb4"
-      }
+      },
+      "gifSha256": "85b0f846b2ef0be8e326d5321b614a0b020d866b19760a17ca21b02f8a5c196b",
+      "pngSha256": "1345677cb35ba713a73493c3c1863a340b406cbae090bea080e2dc17f18c6ddc"
     },
     {
       "id": "sergey.enchantress.settings",
@@ -878,13 +878,13 @@
       "preview": "",
       "bundled": false,
       "packageTag": "v1.2.9",
-      "gifSha256": "7d24186fdb87aa9ceccf4d4bc954df08af7f6b9f13caffff25e0bc009576bb84",
       "archive": {
         "file": "__EnchantressII_Update_Camera_1.0.4.wotmod.zip",
         "tag": "v1.2.9",
         "size": 1367230,
         "sha256": "c439355a22bfc947b0996eddbf14966536eaa7f6b7f83f293ace33beb6a2591d"
-      }
+      },
+      "gifSha256": "7d24186fdb87aa9ceccf4d4bc954df08af7f6b9f13caffff25e0bc009576bb84"
     },
     {
       "id": "sergey.enchantress.loot",

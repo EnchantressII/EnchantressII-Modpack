@@ -13,11 +13,32 @@ using System.Windows.Threading;
 
 namespace Pack
 {
-    // This partial is compiled into Snapshot.exe only. Check both in-flight and cached previews.
+    // This partial is compiled into Snapshot.exe only.
     internal sealed partial class MainWindow
     {
         internal bool PreviewRequested(Item item) =>
-            previewRequest != null || media.ContainsKey(item.Release + "/" + item.key);
+            previewRequest != null || media.ContainsKey(item.MediaKey(true));
+
+        // The isolated update fixture contains only a camouflage. Also render a configurable
+        // mod on Updates without installing another package or changing the test inventory.
+        internal Border TestUpdateCard(Item item)
+        {
+            if (page != Updates || installed.ContainsKey(item.id) || refresh.ContainsKey(item.id))
+                throw new InvalidOperationException("Unexpected update fixture for " + item.key);
+            installed.Add(item.id, "1.0.0");
+            try
+            {
+                if (!HasUpdate(item)) throw new InvalidOperationException("Expected a newer " + item.key);
+                var card = Card(item);
+                refresh[item.id]();
+                return card;
+            }
+            finally
+            {
+                refresh.Remove(item.id);
+                installed.Remove(item.id);
+            }
+        }
     }
 
     internal static class Snapshot
@@ -25,6 +46,21 @@ namespace Pack
         static void Check(bool success, string error)
         {
             if (!success) throw new Exception(error);
+        }
+
+        static CheckBox CardCheckBox(Border card)
+        {
+            return LogicalTreeHelper.FindLogicalNode(card, "CardCheck") as CheckBox
+                ?? throw new InvalidOperationException("Missing CardCheck for " + card.Tag);
+        }
+
+        static Button CardPreview(Border card) => (Button)LogicalTreeHelper.FindLogicalNode(card,"CardPreview");
+
+        static void CheckUpdateCard(Border card)
+        {
+            Check(LogicalTreeHelper.FindLogicalNode(card, "CardGear") == null &&
+                  CardCheckBox(card).Visibility == Visibility.Visible && CardPreview(card)?.Visibility == Visibility.Visible,
+                  "Updates must keep selection and preview without a settings button: " + card.Tag);
         }
 
         static void Pump()
@@ -93,6 +129,23 @@ namespace Pack
                 var list = Get<Grid>("List");
                 Check(w.FindName("Search") == null && w.FindName("Hint") == null, "Search controls still present");
                 Border Card(Item item) => list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
+                bool HasModPoster(Item item)
+                {
+                    if (item.Restricted || item.camo || item.IsObject) return false;
+                    // Demo media can be staged per release, beside the exe, or in the source tree.
+                    string path = Path.Combine("previews", "mods", item.key + ".png");
+                    if (File.Exists(Path.Combine(hereRoot, item.Release, path))) return true;
+                    if (item.Release != catalog.tag) return false;
+                    return File.Exists(Path.Combine(hereRoot, path)) ||
+                           new DirectoryInfo(hereRoot).Name == "out" && File.Exists(Path.Combine(hereRoot, "..", path));
+                }
+                void WaitForPoster(Item item, Button preview)
+                {
+                    var tile = (Border)preview.Content;
+                    Wait(() => tile.Background is ImageBrush brush && brush.ImageSource is BitmapImage &&
+                               brush.ImageSource != w.Icon, "Missing mod poster before selection " + item.key);
+                    Check(!ui.PreviewRequested(item) && !ui.Downloading, "Poster triggered a GIF or package download " + item.key);
+                }
                 var all = Get<CheckBox>("All");
                 Check(Get<Image>("Crest").Effect is System.Windows.Media.Effects.BlurEffect blur && blur.Radius > 0 &&
                       Get<Grid>("Panel").Effect == null, "Blur must be confined to the background crest");
@@ -112,6 +165,7 @@ namespace Pack
                     var before = CachedPackages();
                     Get<RadioButton>("Updates").IsChecked = true;
                     Wait(() => Get<Button>("Check").IsEnabled, "Update scan did not finish");
+                    foreach (var card in list.Children.OfType<Border>()) CheckUpdateCard(card);
                     var actual = list.Children.OfType<Border>().Select(b => (string)b.Tag).ToArray();
                     Check(actual.OrderBy(f => f).SequenceEqual(expected) &&
                           Get<TextBlock>("UpdateCount").Text == expected.Length.ToString(), "Missing or unexpected update");
@@ -136,7 +190,7 @@ namespace Pack
                     var settings = catalog.items.Single(i => i.key == "Enchantress_Settings");
                     Get<RadioButton>("Mods").IsChecked = true;
                     var entry = Card(settings);
-                    var choice = (CheckBox)((DockPanel)entry.Child).Children[0];
+                    var choice = CardCheckBox(entry);
                     Check(choice.IsEnabled && choice.IsChecked == true && ui.ReadyToInstall && !ui.Downloading &&
                           Get<TextBlock>("Summary").Text == "Выбрано 1", "Expected only Settings selected by default");
                     if (!args.Contains("--update-test"))
@@ -221,6 +275,7 @@ namespace Pack
                     {
                         Get<RadioButton>("Updates").IsChecked = true;
                         Wait(() => Get<Button>("Check").IsEnabled, "Update check has not finished");
+                        foreach (var card in list.Children.OfType<Border>()) CheckUpdateCard(card);
                     }
                     void SelectUpdate()
                     {
@@ -233,7 +288,7 @@ namespace Pack
                         var card = (Border)list.Children[0];
                         Check((string)card.Tag == item.file, "Expected TankMan update");
                         var cache = CachedPackages();
-                        Click((CheckBox)((DockPanel)card.Child).Children[0]);
+                        Click(CardCheckBox(card));
                         Pump();
                         Check(deletion.Visibility == Visibility.Visible && deletion.IsEnabled && deletion.IsChecked == false,
                               "Missing opt-in deletion on upgrade");
@@ -302,6 +357,12 @@ namespace Pack
                               Get<TextBlock>("ApplyLabel").Text != "Отменить", "Cancellation lost state or resumed");
                         Unchanged();
                     }
+                    var configurable = catalog.items.Single(i => i.key == "EnchantressII_GunHighlight");
+                    Get<RadioButton>("Mods").IsChecked = true;
+                    Check(LogicalTreeHelper.FindLogicalNode(Card(configurable), "CardGear") is Button,
+                          "Configurable mod missing settings on Mods");
+                    OpenUpdates();
+                    CheckUpdateCard(ui.TestUpdateCard(configurable));
                     SelectUpdate();
                     Check(CachedPackages().Length == 0, "Default or update selection fetched a package");
                     int asked = 0;
@@ -445,15 +506,14 @@ namespace Pack
                         var mod = catalog.items.Single(i => i.key == "EnchantressII_" + key);
                         Check(!mod.camo && !mod.IsObject, "Expected mod " + key);
                         var entry = Card(mod);
-                        var body = (DockPanel)entry.Child;
-                        var pick = (CheckBox)body.Children[0];
-                        var preview = (Button)body.Children[1];
+                        var pick = CardCheckBox(entry);
+                        var preview = CardPreview(entry);
                         Check(pick.IsEnabled && pick.IsChecked == false, "Expected selectable mod " + key);
+                        if (key == "Rancorous") WaitForPoster(mod, preview);
                         pick.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                         Check(pick.IsChecked == true, "Selection failed " + key);
                         if (key == "Rancorous")
                         {
-                            Wait(() => ((Border)preview.Content).Background is ImageBrush, "Static mod poster not loaded");
                             var overlay = Get<Border>("PreviewOverlay");
                             Check(!ui.PreviewRequested(mod) && !ui.Downloading && overlay.Visibility == Visibility.Collapsed &&
                                   installedCache.SequenceEqual(CachedPackages()), "Selecting a mod fetched more than its poster");
@@ -498,6 +558,16 @@ namespace Pack
                         Check(autoUpdate.IsChecked == enabled, "Automatic update option lost after changing tabs");
                     }
                     Console.WriteLine("OK  Automatic update enabled and disabled in isolated preview");
+                    ui.RequestExit();
+                    // Start with an empty in-memory cache and an already installed mod.
+                    Reopen();
+                    Get<RadioButton>("Mods").IsChecked = true;
+                    var installedMod = catalog.items.Single(i => i.key == "EnchantressII_Rancorous");
+                    var installedCard = Card(installedMod);
+                    WaitForPoster(installedMod, CardPreview(installedCard));
+                    Check(CardCheckBox(installedCard).IsChecked == true && !ui.ReadyToInstall,
+                          "Expected installed mod without a pending selection");
+                    Console.WriteLine("OK  Installed mod poster visible before interaction after restart");
                     ui.RequestExit();
                     Installer.TestClientRunning = null;
                     Console.WriteLine("OK  Update selected and installed in WPF");
@@ -552,11 +622,11 @@ namespace Pack
                     foreach (var item in items)
                     {
                         var entry = Card(item);
-                        var body = (DockPanel)entry.Child;
-                        var box = (CheckBox)body.Children[0];
+                        var box = CardCheckBox(entry);
                         var selected = box.IsChecked;
-                        var preview = (Button)body.Children[1];
+                        var preview = CardPreview(entry);
                         var poster = (Border)preview.Content;
+                        if (HasModPoster(item)) WaitForPoster(item, preview);
                         preview.UpdateLayout();
                         var playIcon = (Border)poster.Child;
                         var center = playIcon.TranslatePoint(new Point(playIcon.ActualWidth / 2, playIcon.ActualHeight / 2), poster);
@@ -631,7 +701,7 @@ namespace Pack
                 void ToggleAll(bool expected)
                 {
                     Click(all);
-                    var boxes = list.Children.OfType<Border>().Select(b => (CheckBox)((DockPanel)b.Child).Children[0])
+                    var boxes = list.Children.OfType<Border>().Select(CardCheckBox)
                         .Where(box => box.IsEnabled).ToArray();
                     Check(boxes.Length > 0 && all.IsChecked == expected && boxes.All(box => box.IsChecked == expected),
                           "Select or clear all missed a card");
@@ -645,7 +715,7 @@ namespace Pack
                 ToggleAll(false);
                 Check(fullMarks != emptyMarks && marks.Data.ToString() == emptyMarks, "Select-all icon did not reset");
                 Pump();
-                var first = (CheckBox)((DockPanel)((Border)list.Children[0]).Child).Children[0];
+                var first = CardCheckBox((Border)list.Children[0]);
                 first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Check(marks.Data.ToString() != fullMarks && marks.Data.ToString() != emptyMarks, "Missing partial selection icon");
                 Check(first.IsChecked == true && all.IsChecked == null && Get<Button>("Apply").IsEnabled &&
@@ -674,7 +744,7 @@ namespace Pack
                     additions.Any(k => ((string)b.Tag).StartsWith("EnchantressII_" + k + "_"))).ToArray();
                 Check(cards.Length == additions.Length, "New mods missing from the list");
                 foreach (var card in cards)
-                    ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Click(CardCheckBox(card));
                 Check(ui.ReadyToInstall && !ui.Downloading, "Mod selection not ready");
                 Get<ScrollViewer>("Scroll").ScrollToVerticalOffset(cards[0].TranslatePoint(new Point(), list).Y);
                 Pump();
@@ -682,6 +752,7 @@ namespace Pack
                 Get<Button>("Reset").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Get<RadioButton>("Updates").IsChecked = true;
                 for (int j=0; j<200 && !Get<Button>("Check").IsEnabled; j++) { Thread.Sleep(10); Pump(); }
+                foreach (var card in list.Children.OfType<Border>()) CheckUpdateCard(card);
                 Check(autoUpdate.Visibility == Visibility.Visible && autoUpdate.IsChecked == false,
                       "Automatic updates not offered as opt-in on Updates");
                 Save("updates-idle");
@@ -734,7 +805,7 @@ namespace Pack
                 var pending = list.Children.OfType<Border>().Where(b =>
                     additions.Any(k => ((string)b.Tag).StartsWith("EnchantressII_" + k + "_"))).ToArray();
                 foreach (var card in pending)
-                    ((CheckBox)((DockPanel)card.Child).Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Click(CardCheckBox(card));
                 Check(pending.Length == 0 || (ui.ReadyToInstall && Get<TextBlock>("ApplyLabel").Text == "Обновить"), "Update selection");
                 SaveList("updates", int.Parse(Get<TextBlock>("UpdateCount").Text), 840);
                 var styles = catalog.items.Where(i => i.camo).Select(i => i.file).ToArray();

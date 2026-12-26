@@ -49,7 +49,7 @@ namespace Pack
         readonly TextBlock status;
         readonly RadioButton[] tabs;
         readonly Brush mint, sub, cyan;
-        const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4, Danger = 5;
+        const int News = 0, Mods = 1, Camo = 2, Objects = 3, Updates = 4, Danger = 5, Boost = 6;
         string target, clientRoot, clientGame, feedGame, autoRoot;
         DateTime profileTime, nextPreviewCheck, nextCatalogCheck;
         bool Compatible => clientGame == null || feedGame == clientGame;
@@ -112,7 +112,8 @@ namespace Pack
             choose = Find<Button>("Choose");
             check = Find<Button>("Check");
             tabs = new[] { Find<RadioButton>("News"), Find<RadioButton>("Mods"), Find<RadioButton>("Camo"),
-                Find<RadioButton>("Objects"), Find<RadioButton>("Updates"), Find<RadioButton>("Danger") };
+                Find<RadioButton>("Objects"), Find<RadioButton>("Updates"), Find<RadioButton>("Danger"), Find<RadioButton>("Boost") };
+            InitBoost();
             InitPromo();
             StartNews(home, utcNow ?? (() => DateTime.UtcNow));
             window.Title = (demo ? "Предпросмотр • " : "") + window.Title + "_" + catalog.InstallerTag;
@@ -233,10 +234,10 @@ namespace Pack
                     window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(HideToTray));
                     return;
                 }
-                if (applying || changingOptions)
+                if (applying || changingOptions || boostBusy)
                 {
                     e.Cancel = true;
-                    if (updatingProgram) lifetime.Cancel();
+                    if (updatingProgram || boostBusy) lifetime.Cancel();
                     transfer?.Cancel();
                 }
             };
@@ -246,6 +247,7 @@ namespace Pack
                 waiting = false;
                 ReleaseTray();
                 monitor.Stop();
+                DisposeBoost();
                 newsTimer.Stop();
                 crestClock?.Controller.Remove();
                 disposed = true;
@@ -340,6 +342,7 @@ namespace Pack
                     if (!contents.TryGetValue(row.Key, out var saved) || new Version(saved) < new Version(row.Value))
                         contents[row.Key] = row.Value;
 #endif
+            if (!sameTarget) ChangeBoostTarget();
             clientRoot = Directory.GetParent(next).Parent.FullName;
             clientGame = game;
             if (!Compatible) checkedFeed = false;
@@ -594,7 +597,6 @@ namespace Pack
             if (!on) { selected.Remove(item.id); return; }
             if (!CanSelect(item) || selected.ContainsKey(item.id)) return;
             selected[item.id] = new Choice { item = item, preset = preset };
-            if (!preset && !item.Restricted && !item.camo && !item.IsObject) _ = LoadPoster(item);
         }
 
         DispatcherTimer TrackDownloads(Choice[] jobs)
@@ -1088,6 +1090,7 @@ namespace Pack
             Text("Summary").ToolTip = removing ? RemovalNames(removals.Values) : null;
             Text("Total").Text = active.Count > 0 ? Size(total) : "";
             UpdateProgress(total, broken);
+            UpdateBoost();
         }
 
         void UpdateProgress(long total, Choice broken)
@@ -1122,7 +1125,7 @@ namespace Pack
             Text("CheckResult").Text = current ? "Все моды обновлены" : "Проверяю обновления…";
             Text("CheckResult").Foreground = current ? mint : sub;
 
-            Find<Border>("EmptyPanel").Visibility = Show(empty && !inline);
+            Find<Border>("EmptyPanel").Visibility = Show(empty && !inline && page != Boost);
             Text("Empty").Text = checking ? "Проверяю обновления…" : !Compatible ? "Ожидается сборка для WoT EU " + clientGame :
                 target == null ? "Укажите папку игры" : !checkedFeed ? "Проверьте обновления" : "В этом разделе пока пусто";
         }
@@ -1132,7 +1135,6 @@ namespace Pack
             list.Children.Clear();
             list.RowDefinitions.Clear();
             refresh.Clear();
-            posterSlots.Clear();
             RenderNews();
             if (page == Danger)
             {
@@ -1148,15 +1150,19 @@ namespace Pack
             Text("ObjectCount").Text = available.Values.Count(i => i.IsObject).ToString();
             automatic.Visibility = Find<DockPanel>("UpdateOptions").Visibility = Show(page == Updates);
             Find<ScrollViewer>("Scroll").ScrollToHome();
-            int columns = page == Updates || page == Objects || page == News || page == Danger ? 1 : 2;
-            for (int i = 0; i < items.Count; i++)
+            int cell = 0;
+            foreach (var item in items)
             {
-                if (i % columns == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var row = Card(items[i]);
-                Grid.SetColumn(row, i % columns);
-                Grid.SetColumnSpan(row, 2 / columns);
-                Grid.SetRow(row, i / columns);
+                // A mixed News feed uses the same widths as the corresponding catalog tabs.
+                int span = page == Updates || page == Danger || item.IsObject ? 2 : 1;
+                if (span == 2 && cell % 2 != 0) cell++;
+                if (cell % 2 == 0) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var row = Card(item);
+                Grid.SetColumn(row, cell % 2);
+                Grid.SetColumnSpan(row, span);
+                Grid.SetRow(row, cell / 2);
                 list.Children.Add(row);
+                cell += span;
             }
             Update();
         }
@@ -1168,6 +1174,7 @@ namespace Pack
         readonly Brush hover = Surface("#E42D2846", "#B2212033");
         readonly Brush edge = Paint("#37384A");
         readonly Brush chosenEdge = Paint("#398465");
+        readonly Brush cardAccent = Paint("#66E7B8"), cardRemovalAccent = Paint("#FF687C"), cardInstalled = Paint("#91EBC8");
         readonly Brush textSoft = Paint("#B8BDD2");
         readonly Brush warning = Paint("#FFA08F");
 
@@ -1181,7 +1188,7 @@ namespace Pack
         {
             var icon = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8),
                 VerticalAlignment = VerticalAlignment.Center, Background = Paint("#322D4D"), Margin = new Thickness(0,0,16,0) };
-            if (item.camo && page != News)
+            if (item.camo)
             {
                 PaintPreview(icon, item);
                 return icon;
@@ -1205,13 +1212,8 @@ namespace Pack
                 default:
                     data = "M1,6 L11,1 21,6 11,11 Z M1,11 L11,16 21,11 M1,16 L11,21 21,16"; break;
             }
-            if (page == News) {
-                icon.Background = Surface("#56313A","#41295D");
-                if (item.IsObject) data = "M2,6 L12,1 22,6 22,18 12,23 2,18 Z M2,6 L12,11 22,6 M12,11 V23 M7,3.5 L17,8.5";
-                if (item.camo) data = "M2,2 L9,2 9,18 A3.5,3.5 0 0 1 2,18 Z M9,8 L14,3 19,8 9,18 M15,13 H21 V21 H6 M2,8 H9 M2,14 H9 M5.4,17.5 H5.6";
-            }
             icon.Child = new System.Windows.Shapes.Path {
-                Data = Geometry.Parse(data), Stroke = page == News ? tangerine : Paint("#B4A3FF"), StrokeThickness = 1.7, Stretch = Stretch.Uniform,
+                Data = Geometry.Parse(data), Stroke = Paint("#B4A3FF"), StrokeThickness = 1.7, Stretch = Stretch.Uniform,
                 Width = 24, Height = 24, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
             };
@@ -1220,28 +1222,50 @@ namespace Pack
 
         Border Card(Item item)
         {
-            bool news = page == News;
             bool allowed = CanToggle(item), updateRow = page == Updates, art = item.camo && !updateRow;
             bool present = installed.ContainsKey(item.id);
             bool offerUpdate = present && !updateRow && CanSelect(item);
             var border = new Border {
                 Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
-                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : news || art ? 110 : 92,
+                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : art ? 110 : 92,
                 Cursor = allowed ? Cursors.Hand : Cursors.Arrow
             };
-            var body = new DockPanel();
-            var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(16,0,15,0), Tag = news ? "News" : null, IsEnabled = allowed, IsHitTestVisible = allowed };
+            const int controlWidth = 60;
+            var frame = new Grid();
+            frame.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(controlWidth) });
+            frame.ColumnDefinitions.Add(new ColumnDefinition());
+            frame.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var stripe = new Border { Width=2, Margin=new Thickness(0,9,0,9), CornerRadius=new CornerRadius(1),
+                HorizontalAlignment=HorizontalAlignment.Left };
+            var glow = new Border { Child=stripe, CornerRadius=new CornerRadius(6,0,0,6), IsHitTestVisible=false };
+            frame.Children.Add(glow);
+            var box = new CheckBox { Name="CardCheck", Style=(Style)window.FindResource("CardSwitch"),
+                IsEnabled=allowed, IsHitTestVisible=allowed };
             AutomationProperties.SetName(box, item.Label);
-            DockPanel.SetDock(box,Dock.Left);
-            body.Children.Add(box);
+            var gear = updateRow ? null : SettingsGear(item);
+            bool canEdit = gear?.IsEnabled == true;
             var illustration = item.Restricted && item.BonusPreview == null ? new Button { Visibility = Visibility.Collapsed } : Preview(item, art);
-            DockPanel.SetDock(illustration,Dock.Right);
-            body.Children.Add(illustration);
+            illustration.Name="CardPreview";
+            Grid.SetColumn(illustration,2);
+            frame.Children.Add(illustration);
             var detail = Label("", 13, cyan, true);
+            detail.Name="CardStatus";
             var title = Label(item.title, 17, Paint("#F4F4FA"), true);
+            title.Name="CardTitle";
             Button upgrade = null;
-            if (updateRow || item.IsObject || news)
+            bool compact = updateRow || item.IsObject || art;
+            DockPanel body = null;
+            if (compact)
+            {
+                var controls = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
+                controls.Children.Add(box);
+                if (gear != null) controls.Children.Add(gear);
+                frame.Children.Add(controls);
+                body = new DockPanel();
+                Grid.SetColumn(body,1);
+                frame.Children.Add(body);
+            }
+            if (updateRow || item.IsObject)
             {
                 var icon = ItemIcon(item);
                 DockPanel.SetDock(icon, Dock.Left);
@@ -1270,24 +1294,7 @@ namespace Pack
             }
             else
             {
-                var fields = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,10,art ? 1 : 16,10) };
-                if (news)
-                {
-                    var type = Label(item.camo ? "Камуфляж" : item.IsObject ? "3D-объект" : "Мод", 12, tangerine, true);
-                    type.Margin = new Thickness(0,0,0,2);
-                    fields.Children.Add(type);
-                    detail.Margin = new Thickness(14,0,24,0);
-                    DockPanel.SetDock(detail, Dock.Right);
-                    body.Children.Add(detail);
-                }
-                fields.Children.Add(title);
-                var description = Label(item.description, 13.5, news ? Paint("#D0C2DB") : textSoft);
-                description.Margin = new Thickness(0,3,0,0);
-                fields.Children.Add(description);
-                if (!news) {
-                    detail.Margin = new Thickness(0,6,0,0);
-                    fields.Children.Add(detail);
-                }
+                var description = Label(item.description, 13.5, textSoft);
                 if (offerUpdate)
                 {
                     // The checkbox controls presence. An update is a separate choice.
@@ -1302,11 +1309,45 @@ namespace Pack
                         Select(item, !selected.ContainsKey(item.id));
                         Update();
                     };
-                    fields.Children.Add(upgrade);
                 }
-                body.Children.Add(fields);
+                if (!compact)
+                {
+                    // Share rows so wrapping the name or description never separates an icon from its label.
+                    var fields = new Grid { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,16,0) };
+                    fields.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(controlWidth) });
+                    fields.ColumnDefinitions.Add(new ColumnDefinition());
+                    for (int i=0;i<4;i++) fields.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+                    fields.RowDefinitions[2].MinHeight=36;
+                    void InRow(FrameworkElement element, int col, int row, double top, double bottom)
+                    {
+                        Grid.SetColumn(element,col);
+                        Grid.SetRow(element,row);
+                        element.Margin=new Thickness(0,top,0,bottom);
+                        fields.Children.Add(element);
+                    }
+                    // Segoe UI text sits one pixel below the line box centre.
+                    InRow(box,0,0,9,0);
+                    InRow(title,1,0,7,0);
+                    InRow(description,1,1,0,0);
+                    if (gear!=null) InRow(gear,0,2,0,6);
+                    InRow(detail,1,2,0,8);
+                    if (upgrade!=null) InRow(upgrade,1,3,0,10);
+                    Grid.SetColumnSpan(fields,2);
+                    frame.Children.Add(fields);
+                }
+                else
+                {
+                    var fields = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,10,art ? 1 : 16,10) };
+                    fields.Children.Add(title);
+                    description.Margin = new Thickness(0,3,0,0);
+                    fields.Children.Add(description);
+                    detail.Margin = new Thickness(0,6,0,0);
+                    fields.Children.Add(detail);
+                    if (upgrade!=null) fields.Children.Add(upgrade);
+                    body.Children.Add(fields);
+                }
             }
-            border.Child = body;
+            border.Child = frame;
             string label = present && !updateRow ? "Установлено" : Size(item.DownloadSize);
             if (offerUpdate && HasUpdate(item)) label += "  ·  " + Size(item.DownloadSize);
             if (item.Restricted)
@@ -1315,14 +1356,25 @@ namespace Pack
                     ? HasUpdate(item) ? current + " → " + item.version : current : item.version;
                 label = version + "  ·  " + label;
             }
-            bool isNew = recent.Contains(item.id);
-            if (!news && isNew && !installed.ContainsKey(item.id)) label = "Новинка  ·  " + label;
+            bool showNew = page != News && !present && recent.Contains(item.id);
+            if (showNew) label = "Новинка  ·  " + label;
             if (duplicates.Contains(item.id) && !updateRow) label = "Есть дубликаты";
             if (item.key == "Mirium" && (item.version == "3.0.2" || item.version == "3.0.3") && !updateRow && !present) label += "  ·  Тестовая версия";
+            string installLabel = "К установке · " + label;
+            var installAccent = (Brush)window.FindResource("CardInstallAccent");
             refresh[item.id] = () => {
                 bool on = selected.TryGetValue(item.id, out var choice);
-                bool remove = removals.ContainsKey(item.id);
+                bool pendingInstall = on && !present;
+                bool pendingUpdate = on && present;
+                bool remove = present && removals.ContainsKey(item.id);
+                bool installedCard = present && !updateRow && !remove && !pendingUpdate;
+                box.Tag = remove ? "Removal" : pendingInstall ? "Install" : null;
+                if (gear != null) gear.IsEnabled = canEdit && !remove && !applying && !waiting && !checking;
                 box.IsChecked = IsChecked(item);
+                glow.Visibility=Show(remove || (box.IsChecked==true && !(pendingUpdate && item.Restricted)));
+                glow.Background=(Brush)window.FindResource(remove ? "CardRemovalFade" : pendingInstall ? "CardInstallFade" : "CardFade");
+                stripe.Width=present && !remove ? 3 : 2;
+                stripe.Background=remove ? cardRemovalAccent : pendingInstall ? installAccent : cardAccent;
                 box.ToolTip = updateRow ? "Обновить установленную версию" : remove ? "Отменить удаление" :
                     present && allowed ? "Снять галочку, чтобы удалить при применении" : null;
                 if (upgrade != null)
@@ -1330,31 +1382,34 @@ namespace Pack
                     upgrade.Visibility = Show(!remove);
                     upgrade.Content = on ? "Отменить обновление" : HasUpdate(item) ? "Обновить" : "Заменить дубликаты";
                 }
-                border.Background = on ? marked : border.IsMouseOver && allowed ? hover : normal;
-                border.BorderBrush = on ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
-                detail.Foreground = choice?.error != null ? warning : on ? mint : present && !updateRow ? sub : cyan;
-                if (item.Restricted)
+                if (installedCard)
                 {
-                    border.Background = on ? redMarked : border.IsMouseOver && allowed ? redHover : normal;
-                    border.BorderBrush = on ? redEdge : border.IsMouseOver && allowed ? red : edge;
-                    detail.Foreground = !allowed ? sub : red;
+                    border.Background = marked;
+                    border.BorderBrush = chosenEdge;
                 }
-                else if (news)
+                else if (!remove && item.Restricted)
                 {
-                    border.Background = on ? newsMarked : border.IsMouseOver && allowed ? newsHover : newsSurface;
-                    border.BorderBrush = on ? tangerine : border.IsMouseOver && allowed ? newsFocus : newsEdge;
-                    if (choice?.error == null) detail.Foreground = on ? tangerine : newsLight;
+                    border.Background = pendingUpdate ? redMarked : border.IsMouseOver && allowed ? redHover : normal;
+                    border.BorderBrush = pendingUpdate ? redEdge : border.IsMouseOver && allowed ? red : edge;
                 }
-                else if (isNew && !installed.ContainsKey(item.id) && !on) detail.Foreground = tangerine;
-                if (remove)
+                else
                 {
-                    border.Background = redMarked;
-                    border.BorderBrush = redEdge;
-                    detail.Foreground = red;
+                    border.Background = pendingUpdate ? marked : border.IsMouseOver && allowed ? hover : normal;
+                    border.BorderBrush = pendingUpdate ? chosenEdge : border.IsMouseOver && allowed ? (Brush)window.Resources["Lilac"] : edge;
                 }
-                detail.Text = remove ? "К удалению" : !on ? label : choice.error != null ? choice.failure ?? "Ошибка загрузки" : !Downloading || choice.path != null ? label :
-                    item.archive != null && choice.received == item.DownloadSize ? "Распаковка…" :
-                    (100L * choice.received / item.DownloadSize) + " %";
+                if (remove) detail.Foreground = red;
+                else if (choice?.error != null) detail.Foreground = warning;
+                else if (pendingInstall) detail.Foreground = installAccent;
+                else if (installedCard) detail.Foreground = cardInstalled;
+                else if (item.Restricted) detail.Foreground = !allowed ? sub : red;
+                else detail.Foreground = on ? mint : showNew ? tangerine : cyan;
+                if (remove) detail.Text = "К удалению";
+                else if (!on) detail.Text = label;
+                else if (choice.error != null) detail.Text = choice.failure ?? "Ошибка загрузки";
+                else if (Downloading && choice.path == null)
+                    detail.Text = item.archive != null && choice.received == item.DownloadSize ? "Распаковка…" :
+                        (100L * choice.received / item.DownloadSize) + " %";
+                else detail.Text = pendingInstall ? installLabel : label;
                 detail.Visibility = Show(detail.Text.Length > 0);
             };
             border.ToolTip = updateRow ? item.description : item.title + "  ·  " + item.version;
@@ -1369,6 +1424,8 @@ namespace Pack
             }
             box.Click += (s,e) => Toggle();
             border.MouseLeftButtonUp += (s,e) => {
+                // A disabled button routes pointer events to its parent. Keep this area out of card selection.
+                if (gear != null && new Rect(gear.RenderSize).Contains(e.GetPosition(gear))) return;
                 if (!box.IsMouseOver && !illustration.IsMouseOver && upgrade?.IsMouseOver != true && !(e.OriginalSource is Button)) Toggle();
             };
             return border;
@@ -1409,21 +1466,28 @@ namespace Pack
         async void PaintPreview(Border tile, Item item)
         {
             BitmapImage png = null;
-            if (resources.Contains(item.preview))
+            if (item.Restricted) return;
+            if (item.camo && resources.Contains(item.preview))
             {
                 if (!previews.TryGetValue(item.key, out png)) previews[item.key] = png = ReadImage(item.preview);
                 tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
                 if (builtInArt.TryGetValue(item.key, out var original) && original == item.pngSha256) return;
             }
-            else
+            else if (item.camo)
                 tile.Background = new ImageBrush(window.Icon) { Stretch = Stretch.Uniform, Opacity = .52 };
             string key = item.MediaKey(false);
             if (!thumbnails.TryGetValue(key, out var task))
                 thumbnails[key] = task = Thumbnails.Load(catalog, item, demo, lifetime.Token, mediaFolder);
             png = await task;
-            if (disposed) return;
-            if (png == null) { thumbnails.Remove(key); return; }
-            tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Left };
+            void ShowPoster()
+            {
+                if (disposed || !thumbnails.TryGetValue(key, out var current) || current != task) return;
+                if (png == null) { thumbnails.Remove(key); return; }
+                tile.Background = new ImageBrush(png) { Stretch = Stretch.UniformToFill, AlignmentX = item.camo ? AlignmentX.Left : AlignmentX.Center };
+            }
+            // The first cards can be created before Application.Run sets the WPF context.
+            if (tile.Dispatcher.CheckAccess()) ShowPoster();
+            else await tile.Dispatcher.InvokeAsync(ShowPoster);
         }
 
     }

@@ -11,12 +11,7 @@ namespace Pack
 {
     internal sealed partial class MainWindow
     {
-        readonly Brush newsSurface = Surface("#E3352330", "#D5231E3D");
-        readonly Brush newsHover = Surface("#F4482931", "#EF36285B");
-        readonly Brush newsMarked = Surface("#F1552F2A", "#EB402969");
-        readonly Brush newsEdge = Surface("#814738", "#523A78");
         readonly Brush newsFocus = Surface("#FF9358", "#AF8AFF");
-        readonly Brush newsLight = Paint("#CCB4FF");
         readonly Brush tangerine = Paint("#FFB16A");
         readonly Brush newsButton = Surface("#BC522D", "#7641C4");
         readonly Brush newsPanel = new LinearGradientBrush(new GradientStopCollection {

@@ -129,7 +129,9 @@ namespace Pack
             {
                 token.ThrowIfCancellationRequested();
                 // Timeouts and unavailable builds do not invalidate an activation.
-                return sessions.FirstOrDefault(s => s.Code == grant.code && s.Item.key == grant.key && promoGame == game);
+                var previous = sessions.FirstOrDefault(s => s.Code == grant.code && s.Item.key == grant.key && promoGame == game);
+                previous?.DisableEditor();
+                return previous;
             }
         }
 

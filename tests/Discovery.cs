@@ -19,6 +19,12 @@ namespace Pack
             if (!success) throw new InvalidOperationException(message);
         }
 
+        static CheckBox CardCheckBox(Border card)
+        {
+            return LogicalTreeHelper.FindLogicalNode(card, "CardCheck") as CheckBox
+                ?? throw new InvalidOperationException("Missing CardCheck for " + card.Tag);
+        }
+
         static void Pump()
         {
             var frame = new DispatcherFrame();
@@ -92,6 +98,10 @@ namespace Pack
                 {
                     Get<RadioButton>(name).IsChecked = true;
                     Pump();
+                    if (name == "Updates")
+                        foreach (var card in list.Children.OfType<Border>())
+                            Check(LogicalTreeHelper.FindLogicalNode(card, "CardGear") == null,
+                                  "Settings button on Updates: " + card.Tag);
                 }
                 void Save(string name)
                 {
@@ -132,11 +142,29 @@ namespace Pack
                           "Wrong news at " + (now - firstSeen) + ": " + string.Join(", ", files));
                     Check(count == expected.Length.ToString(),
                           "Wrong news count at " + (now - firstSeen) + ": " + count);
+                    Check(list.ColumnDefinitions.Count == 2, "News needs two catalog columns");
+                    int cell = 0;
+                    foreach (var card in list.Children.OfType<Border>())
+                    {
+                        var item = expected.Single(i => i.file == (string)card.Tag);
+                        int span = item.IsObject ? 2 : 1;
+                        if (item.IsObject && cell % 2 != 0) cell++;
+                        Check(Grid.GetRow(card) == cell / 2 && Grid.GetColumn(card) == cell % 2 &&
+                              Grid.GetColumnSpan(card) == span, "Wrong News card placement: " + item.key);
+                        cell += span;
+                        var title = LogicalTreeHelper.FindLogicalNode(card, "CardTitle") as TextBlock;
+                        var status = LogicalTreeHelper.FindLogicalNode(card, "CardStatus") as TextBlock;
+                        var preview = LogicalTreeHelper.FindLogicalNode(card, "CardPreview") as Button;
+                        Check(card.Child is Grid && title != null && status != null && title.Parent == status.Parent &&
+                              preview?.Content is Border && preview.Visibility == Visibility.Visible &&
+                              CardCheckBox(card).Visibility == Visibility.Visible,
+                              "News must use the catalog title, status and preview: " + item.key);
+                    }
                 }
                 void PreviewLoaded(Item item)
                 {
                     var row = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
-                    var preview = (Button)((DockPanel)row.Child).Children[1];
+                    var preview = (Button)LogicalTreeHelper.FindLogicalNode(row,"CardPreview");
                     Wait(() => preview.Content is Border tile && tile.Background is ImageBrush brush &&
                              brush.Opacity == 1 && brush.ImageSource != window.Icon,
                          "New PNG was not loaded from the release");
@@ -160,7 +188,7 @@ namespace Pack
                 {
                     Tab(tab);
                     var row = list.Children.OfType<Border>().Single(b => (string)b.Tag == item.file);
-                    return ((DockPanel)row.Child).Children.OfType<CheckBox>().Single();
+                    return CardCheckBox(row);
                 }
                 void Pick(string tab, Item item)
                 {
