@@ -27,7 +27,7 @@ WoT EU 2.4.2.2 · Файлов в каталоге 25 · Загрузка 715.81
 | **[Рейтинг Эло](../previews/EnchantressII_EloCalc.gif)**<br>EloCalc | Прогноз изменения Эло клана за бой в Укрепрайоне. | 2.3.6 | 0.25 | 0.25 |
 | **[Сбор наград](../previews/Enchantress_Loot.gif)**<br>Loot | Автосбор наград и ресурсов. Тратит все жетоны автомата и ваучеры Боевого пропуска. | 1.4.0 | 0.062 | 0.062 |
 | **[Смена ствола](../previews/EnchantressII_InstantCameraSwitch.gif)**<br>InstantCameraSwitch | Сразу переводит камеру на второй ствол после выстрела. | 1.0.0 | 0.004 | 0.004 |
-| **[Статистика игроков](../previews/EnchantressII_Statistics.gif)**<br>Statistics | Показатели команд и шанс победы. В Alt+K можно скрыть прогноз в центре экрана или изменить его размер. | 2.5.24 | 0.65 | 0.65 |
+| **[Статистика игроков](../previews/EnchantressII_Statistics.gif)**<br>Statistics | Показатели команд и шанс победы. В Alt+K можно скрыть прогноз в центре экрана или изменить его размер. | 2.5.25 | 0.65 | 0.65 |
 | **[Турнирная карта](../previews/EnchantressII_TournamentMap.gif)**<br>TournamentMap | Базы и точки старта в турнирной комнате. | 2.0 | 0.085 | 0.085 |
 | **[Угадай место (WotGuesser)](../previews/EnchantressII_WotGuesser.gif)**<br>WotGuesser | Поиск места по снимку. Рейтинг получает ID, ник и результат. | 1.2.1 | 705.78 | 713.90 |
 | **[Чувствительность мыши](../previews/EnchantressII_SensitivityEditor.gif)**<br>SensitivityEditor | Позволяет ввести чувствительность мыши числом. | 1.1.2 | 0.020 | 0.020 |
