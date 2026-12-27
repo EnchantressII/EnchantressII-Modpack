@@ -14,6 +14,12 @@
     <SolidColorBrush x:Key="Lilac" Color="#9A89FF"/>
     <SolidColorBrush x:Key="Cyan" Color="#45D8E6"/>
     <SolidColorBrush x:Key="Primary" Color="#6B4DFF"/>
+    <Style x:Key="FooterBar" TargetType="Border">
+      <Setter Property="Background" Value="#0C0D14"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="TextElement.FontSize" Value="15"/>
+    </Style>
     <Style x:Key="CaptionButton" TargetType="Button">
       <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
       <Setter Property="Width" Value="36"/>
@@ -735,7 +741,7 @@
       </Grid>
     </Border>
     <Grid x:Name="Panel" Grid.Row="2" ClipToBounds="True">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
           <GradientStop Color="#12111C" Offset="0"/>
@@ -937,17 +943,20 @@
           </Border>
           </Grid>
           <TextBlock x:Name="BoostFeedback" TextWrapping="Wrap" Visibility="Collapsed" FontWeight="SemiBold" Foreground="{StaticResource Cyan}" Margin="0,15,0,0" FontSize="15"/>
-          <DockPanel Margin="0,16,0,0">
-            <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0" Stroke="#959DB8" StrokeThickness="1.5" Data="M10,1 L18,4 V10 Q18,16 10,20 Q2,16 2,10 V4 Z M6,10 L9,13 L14,7"/>
-            <TextBlock Text="Модпак скачает программу с GitHub только по нажатию и проверит её контрольную сумму перед запуском." Foreground="{StaticResource Sub}" FontSize="14" TextWrapping="Wrap"/>
-          </DockPanel>
         </StackPanel>
       </ScrollViewer>
+      <Border x:Name="BoostFooter" Grid.Row="2" Style="{StaticResource FooterBar}"
+              Visibility="{Binding Visibility, ElementName=BoostView}" Padding="24,15,24,16">
+        <DockPanel MaxWidth="1250">
+          <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0" Stroke="#959DB8" StrokeThickness="1.5" Data="M10,1 L18,4 V10 Q18,16 10,20 Q2,16 2,10 V4 Z M6,10 L9,13 L14,7"/>
+          <TextBlock Name="BoostNotice" Text="Модпак скачает программу с GitHub только по нажатию и проверит её контрольную сумму перед запуском." Foreground="{StaticResource Sub}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
       <Border Name="EmptyPanel" Grid.Row="1" VerticalAlignment="Top" Margin="24,16,24,0" Visibility="Collapsed">
         <TextBlock x:Name="Empty" TextWrapping="Wrap" Foreground="{StaticResource Sub}"/>
       </Border>
     </Grid>
-    <Border x:Name="PackageActions" Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#30323D" Background="#0C0D14">
+    <Border x:Name="PackageActions" Grid.Row="3" Style="{StaticResource FooterBar}">
       <Grid>
         <Border x:Name="Progress" Height="3" VerticalAlignment="Top" Background="{StaticResource Mint}"/>
         <Grid Margin="24,15,24,16">
@@ -955,10 +964,10 @@
           <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
             <StackPanel Orientation="Horizontal">
               <Path x:Name="BoxIcon" Style="{StaticResource LineIcon}" Stroke="{StaticResource Mint}" Data="M1,6 L11,1 21,6 21,17 11,22 1,17 Z M1,6 L11,11 21,6 M11,11 V22 M6,3.5 L16,8.5"/>
-              <TextBlock Name="Summary" FontSize="15" VerticalAlignment="Center" FontWeight="SemiBold"/>
-              <TextBlock Name="Total" Margin="12,0,0,0" Foreground="{StaticResource Mint}" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock Name="Summary" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              <TextBlock Name="Total" Margin="12,0,0,0" Foreground="{StaticResource Mint}" FontWeight="SemiBold"/>
             </StackPanel>
-            <TextBlock Name="Status" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Sub}" FontSize="13"/>
+            <TextBlock Name="Status" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource Sub}"/>
           </StackPanel>
           <CheckBox x:Name="DeleteOldVersions" Grid.Column="1" Content="Удалить старые версии" Tag="DeleteOld"
                     Foreground="#FF7884" VerticalAlignment="Center" Padding="9,0,0,0" Margin="0,0,14,0"
@@ -968,7 +977,7 @@
                   Padding="14,10" Margin="0,0,12,0" Foreground="#FF9DA7" Background="#211720" BorderBrush="#60404C"
                   ToolTip="Найти моды в папках прошлых патчей и резервных копиях. Перед удалением можно проверить список."/>
           <Button x:Name="Reset" Grid.Column="2" Content="Сбросить" Background="Transparent" BorderBrush="Transparent" Foreground="#B4B5CB" Margin="0,0,9,0"/>
-          <Button x:Name="Apply" Grid.Column="4" MinWidth="170" FontSize="15" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
+          <Button x:Name="Apply" Grid.Column="4" MinWidth="170" FontWeight="Bold" Tag="Primary" BorderBrush="#9A83FF" Background="{StaticResource Primary}" Foreground="#FFFFFF" Padding="20,11">
             <StackPanel Orientation="Horizontal">
               <Path x:Name="ApplyIcon" Style="{StaticResource LineIcon}" Width="17" Height="17" Data="M11,1 V14 M5.5,9 L11,14.5 16.5,9 M2,14 V20 H20 V14"/>
               <TextBlock x:Name="ApplyLabel" Text="Установить" VerticalAlignment="Center"/>

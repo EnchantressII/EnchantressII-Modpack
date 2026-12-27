@@ -35,8 +35,9 @@ PACKAGE_RELEASE = "v1.2.9"
 GUN_RELEASE = "v1.3.2"
 # The tag embeds GunHighlight 1.8.4. The published v1.3.2 catalog includes 1.8.6.
 GUN_REFRESH = "8d06e376b71f9e7889f8ce74663f37527caf59fe"
-INSTALLER_RELEASE = "v1.3.4"
-PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE)
+LAST_INSTALLER = "v1.3.4"
+INSTALLER_RELEASE = "v1.3.5"
+PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE, LAST_INSTALLER)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
 WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS)
@@ -266,7 +267,13 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
           "Installer-only update changed packages, media, catalog order or news since published v1.3.2")
     prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
              if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
-    if installer_only and tag == GUN_RELEASE:
+    if tag == LAST_INSTALLER:
+        # This installer already includes the published GunHighlight refresh.
+        check(prior["tag"] == tag and len(prior["items"]) == 48 and prior["newIds"] == list(ADDED)
+              and current == dict(prior, tag=INSTALLER_RELEASE),
+              f"{tag} -> {INSTALLER_RELEASE} must preserve all 48 packages, their sources and news")
+        changed = set()
+    elif installer_only and tag == GUN_RELEASE:
         check(prior == published, "Local v1.3.2 catalog differs from the published GunHighlight refresh")
         revision = GUN_REFRESH
         changed = set()
@@ -458,7 +465,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, action="append", default=[],
                         help="Additional folder with previously published packages, verified by SHA-256")
-    parser.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
+    scope.add_argument("--latest", action="store_true", help=f"Run only the full {LAST_INSTALLER} -> {INSTALLER_RELEASE} migration")
     parser.add_argument("--catalog-only", action="store_true", help="Verify catalog deltas without installing packages")
     args = parser.parse_args()
     previous = released_catalog(TRANSFER_RELEASE)
@@ -473,6 +482,9 @@ def main():
         with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
             exercise(Path(directory), source, fixtures=args.fixtures, **options)
 
+    if args.latest:
+        run(LAST_INSTALLER, installer_only=True, full=True)
+        return
     for refreshed in (False, True):
         run(PACKAGE_RELEASE, refreshed=refreshed, full=True)
     run(GUN_RELEASE, full=True)  # Original tag, before the in-place GunHighlight refresh.

@@ -48,6 +48,7 @@ namespace Pack
             var work=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"eii-test-uninstall-"+Guid.NewGuid().ToString("N"))).FullName;
             string home=Directory.CreateDirectory(Path.Combine(work,"Modpack")).FullName;
             string folder=Directory.CreateDirectory(Path.Combine(work,"Downloads")).FullName;
+            var previousCheck=Installer.TestClientRunning;
             try
             {
                 CheckUninstallBackground.Run();
@@ -61,8 +62,11 @@ namespace Pack
                 InstalledApp.Register(home);
                 Check(File.GetLastWriteTimeUtc(tool)==stamp,"Tool needlessly rewritten");
                 var output=AppDomain.CurrentDomain.BaseDirectory;
-                var tag=Catalog.BuiltIn().InstallerTag;
+                var catalog=Catalog.BuiltIn();
+                var tag=catalog.InstallerTag;
                 string latest=Path.Combine(output,tag,Feed.InstallerName(tag));
+                if (tag!=catalog.tag && !File.Exists(latest))
+                    latest=Path.Combine(output,"local-only",tag,Feed.InstallerName(tag));
                 File.Copy(latest,Path.Combine(folder,Path.GetFileName(latest)));
                 var old=Path.Combine(output,"v1.3.2","EnchantressII_v1.3.2.exe");
                 string worker=Directory.CreateDirectory(Path.Combine(home,"worker","v1.3.2")).FullName;
@@ -71,8 +75,9 @@ namespace Pack
                 File.Copy(old,Path.Combine(folder,Path.GetFileName(old)));
                 string cache=Directory.CreateDirectory(Path.Combine(home,"installer","v1.3.2")).FullName;
                 File.Copy(old,Path.Combine(cache,"EnchantressII.exe"));
-                foreach (string v in new[]{"1.1.1","1.2.0","1.2.9","1.3.0","1.3.1"})
+                foreach (string v in new[]{"1.1.1","1.2.0","1.2.9","1.3.0","1.3.1","1.3.4"})
                 {
+                    if ("v"+v==tag) continue;
                     string name="EnchantressII_v"+v+".exe";
                     string source=Path.Combine(output,"v"+v,name);
                     if (File.Exists(source)) File.Copy(source,Path.Combine(folder,name));
@@ -111,9 +116,41 @@ namespace Pack
                 File.Copy(old,Path.Combine(folder,"EnchantressII_v1.3.2 (2).exe"));
                 files=UninstallFiles.Find(home,new[]{folder});
                 selected=files.Where(f=>!keep.Contains(f.Path)).ToList();
-                Uninstaller.Remove(home,files,selected,false);
+
+                // Reuse the same non-empty game plan across both modes, just as when switching
+                // from full removal back to removing only old installers in the dialog.
+                var game=Directory.CreateDirectory(Path.Combine(work,"Client")).FullName;
+                File.WriteAllText(Path.Combine(game,"version.xml"),"<version.xml><version>2.4.2.2</version><meta><realm>EU</realm></meta></version.xml>");
+                var known=catalog.items;
+                var item=known.First(i=>!i.camo && !i.IsObject);
+                var bytes=File.ReadAllBytes(Path.Combine(output,catalog.tag,item.file));
+                string CopyPackage(string parent,string name)
+                {
+                    var path=Path.Combine(Directory.CreateDirectory(Path.Combine(game,parent,name)).FullName,item.file);
+                    File.WriteAllBytes(path,bytes);
+                    return path;
+                }
+                var packages=new[] {
+                    CopyPackage("mods","2.4.2.2"),
+                    CopyPackage("mods","2.4.2.1"),
+                    CopyPackage("EnchantressII_Backups","20261223-001122-123456abcdef")
+                };
+                var plan=Installer.FindForUninstall(game,known);
+                Check(plan.Length==packages.Length && packages.All(p=>plan.Any(row=>row.File==p && row.Backup==(p==packages[2]))),
+                    "Expected the current mod, previous patch and backup in the uninstall plan");
+                bool Intact() => packages.All(p=>File.Exists(p) && File.ReadAllBytes(p).SequenceEqual(bytes)) &&
+                    Directory.GetFiles(game,"*.wotmod",SearchOption.AllDirectories).Length==packages.Length;
+                bool running=true;
+                int checks=0;
+                Installer.TestClientRunning=path=>{
+                    Check(string.Equals(Path.GetFullPath(path),game,StringComparison.OrdinalIgnoreCase),"Unexpected client path");
+                    checks++;
+                    return running;
+                };
+                Uninstaller.Remove(home,files,selected,false,game,known,plan);
                 Check(selected.Count>0 && selected.All(f=>!File.Exists(f.Path)) &&
                     keep.All(File.Exists) && File.Exists(tool) && InstalledApp.Source(home)!=null,"Old-only removal");
+                Check(Intact(),"Old-only removal changed game packages or backups with the client running");
                 Console.WriteLine("OK  Standalone UI, per-user registration, version selection, active worker, replacement protection");
                 string pkg=Path.Combine(Directory.CreateDirectory(Path.Combine(home,"cache")).FullName,new string('d',64)+".pkg");
                 string unknown=Path.Combine(Path.GetDirectoryName(pkg),"personal.pkg");
@@ -121,21 +158,13 @@ namespace Pack
                 string state=Path.Combine(home,"desktop.json");
                 foreach (var path in new[]{pkg,unknown,grant,state}) File.WriteAllText(path,"sample");
                 files=UninstallFiles.Find(home,new[]{folder});
-                var game=Directory.CreateDirectory(Path.Combine(work,"Client")).FullName;
-                File.WriteAllText(Path.Combine(game,"version.xml"),"<version.xml><version>2.4.2.2</version><meta><realm>EU</realm></meta></version.xml>");
-                var active=Directory.CreateDirectory(Path.Combine(game,"mods","2.4.2.2")).FullName;
-                var item=Catalog.BuiltIn().items.First(i=>!i.camo && !i.IsObject);
-                var package=Path.Combine(active,item.file);
-                File.Copy(Path.Combine(output,tag,item.file),package);
-                var known=Catalog.BuiltIn().items;
-                var plan=Installer.FindForUninstall(game,known);
-                Check(plan.Length==1,"Missing public mod in uninstall plan");
-                Installer.TestClientRunning=_=>true;
+                checks=0;
                 Refuse(()=>Uninstaller.Remove(home,files,files,true,game,known,plan));
-                Check(File.Exists(tool) && File.Exists(package) && files.All(f=>File.Exists(f.Path)), "Removed files with open client");
-                Installer.TestClientRunning=_=>false;
+                Check(checks>0 && File.Exists(tool) && Intact() && files.All(f=>File.Exists(f.Path)),
+                    "Full removal must wait for the game to close without changing files");
+                running=false;
                 Uninstaller.Remove(home,files,files,true,game,known,plan);
-                Check(!File.Exists(package),"Full uninstall left game package");
+                Check(packages.All(p=>!File.Exists(p)),"Full uninstall left a game package or backup");
                 Check(files.All(f=>!File.Exists(f.Path)) && !File.Exists(tool) && !File.Exists(pkg) && !File.Exists(state)
                     && InstalledApp.Source(home)==null,"Incomplete uninstall: "+string.Join(", ",Directory.GetFiles(home,"*",SearchOption.AllDirectories).Select(Path.GetFileName)));
                 Check(new[]{mod,unknown,grant,foreign,wrongName}.All(File.Exists),"Foreign files removed");
@@ -145,6 +174,7 @@ namespace Pack
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
             finally
             {
+                Installer.TestClientRunning=previousCheck;
                 Registry.CurrentUser.DeleteSubKey(InstalledApp.Key,false);
                 Directory.Delete(work,true);
             }

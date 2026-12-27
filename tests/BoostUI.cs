@@ -56,6 +56,55 @@ namespace Pack
                         "A hidden Boost tab took over navigation");
         }
 
+        internal static void TestBoostFooter()
+        {
+            var ui=new MainWindow(()=>true);
+            try {
+                Spin(()=>ui.boostSupported.HasValue);
+                // Supply both cards without reading driver settings or running either utility.
+                ui.devices=new Devices { cpu=true, target=ui.BoostTarget, limit=144,
+                    processor="AMD Ryzen 9 7950X3D", adapter="NVIDIA GeForce RTX 4080" };
+                ui.boostVisible=true;
+                ui.tabs[Boost].IsChecked=true;
+                var root=(FrameworkElement)ui.window.Content;
+                var view=ui.Find<ScrollViewer>("BoostView");
+                var footer=ui.Find<Border>("BoostFooter");
+                var actions=ui.Find<Border>("PackageActions");
+                var notice=ui.Text("BoostNotice");
+                double Top(FrameworkElement element) => element.TranslatePoint(new Point(),root).Y;
+                void CheckLayout()
+                {
+                    root.UpdateLayout();
+                    AssertBoost(footer.Visibility==Visibility.Visible && notice.ActualHeight>0 &&
+                        notice.ActualHeight<=footer.ActualHeight && notice.FontSize==15 &&
+                        new[]{"Summary","Status","Total","ApplyLabel"}.All(k=>ui.Text(k).FontSize==notice.FontSize),
+                        "Footer text size or visibility");
+                    AssertBoost(Math.Abs(Top(view)+view.ActualHeight-Top(footer))<1 &&
+                        Math.Abs(Top(footer)+footer.ActualHeight+actions.ActualHeight-root.ActualHeight)<1,
+                        "Footer must follow the viewport and leave room for pending actions");
+                }
+                ui.CaptureBoost("BoostWide",1336,861);
+                CheckLayout();
+                ui.CaptureBoost("BoostCompact",960,560);
+                CheckLayout();
+                double before=Top(footer);
+                view.ScrollToEnd();
+                CheckLayout();
+                AssertBoost(view.VerticalOffset>0 && Top(footer)==before &&
+                    Top(ui.BoostButton(true))+ui.BoostButton(true).ActualHeight<=before,"Scroll obscured boost controls");
+                ui.waiting=true;
+                ui.Update();
+                CheckLayout();
+                AssertBoost(actions.ActualHeight>0 && Top(actions)>=Top(footer)+footer.ActualHeight-1,"Pending actions covered");
+                ui.waiting=false;
+                ui.tabs[Mods].IsChecked=true;
+                root.UpdateLayout();
+                AssertBoost(footer.Visibility==Visibility.Collapsed && actions.Visibility==Visibility.Visible,
+                    "Boost notice leaked to mods");
+                Console.WriteLine("OK  Boost footer, shared type size, scrolling, pending actions and tab change");
+            } finally { ui.waiting=false; ui.RequestExit(); }
+        }
+
         internal static void TestBoostVisibility()
         {
             foreach (Func<bool> probe in new Func<bool>[] { () => false, () => throw new UnauthorizedAccessException() })
@@ -197,12 +246,14 @@ namespace Pack
 
     internal static class BoostUI
     {
-        [STAThread] static int Main()
+        [STAThread] static int Main(string[] args)
         {
             try {
                 var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 MainWindow.TestBoostVisibility();
+                MainWindow.TestBoostFooter();
+                if (args.SequenceEqual(new[]{"--layout"})) return 0;
                 var ui=new MainWindow(true);
                 ui.CheckBoostWindow();
                 ui.RequestExit();
