@@ -35,9 +35,9 @@ PACKAGE_RELEASE = "v1.2.9"
 GUN_RELEASE = "v1.3.2"
 # The tag embeds GunHighlight 1.8.4. The published v1.3.2 catalog includes 1.8.6.
 GUN_REFRESH = "8d06e376b71f9e7889f8ce74663f37527caf59fe"
-POST_REFRESH_INSTALLERS = ("v1.3.4", "v1.3.5")
+POST_REFRESH_INSTALLERS = ("v1.3.4", "v1.3.5", "v1.3.6")
 LAST_INSTALLER = POST_REFRESH_INSTALLERS[-1]
-INSTALLER_RELEASE = "v1.3.6"
+INSTALLER_RELEASE = "v1.3.7"
 PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE, *POST_REFRESH_INSTALLERS)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"

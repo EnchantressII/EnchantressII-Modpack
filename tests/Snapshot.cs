@@ -1026,16 +1026,35 @@ namespace Pack
                 }
                 var previousCache = CachedPackages();
                 Save("news",1120,620);
-                var brand = Get<Button>("BrandLink");
-                var blue = (Image)brand.Template.FindName("Blue", brand);
-                var normal = (ContentPresenter)brand.Template.FindName("Normal", brand);
-                Check(blue.Source is BitmapSource && blue.Source != w.Icon && blue.Visibility == Visibility.Hidden,
-                      "Missing hover artwork for the logo");
-                normal.Visibility = Visibility.Hidden;
-                blue.Visibility = Visibility.Visible;
+                var fire = Get<System.Windows.Shapes.Rectangle>("BrandFire");
+                var mask = (BitmapSource)((ImageBrush)fire.OpacityMask).ImageSource;
+                var bytes = new byte[mask.PixelWidth * mask.PixelHeight * 4];
+                mask.CopyPixels(bytes,mask.PixelWidth * 4,0);
+                byte Alpha(int x,int y) => bytes[4*(y*mask.PixelWidth+x)+3];
+                Check(fire.Opacity==0 && Alpha(40,42)>240 && Alpha(67,63)>240 &&
+                      Alpha(1,63)==0 && Alpha(53,53)==0 && Alpha(80,90)==0 && Alpha(96,70)==0,
+                      "Logo mask must cover only the violet letter");
+                var nickname = ((LinearGradientBrush)clan.Foreground).GradientStops;
+                var idle = nickname[0].Color;
+                void Hover(MainWindow.BrandTarget target, bool smooth=false) =>
+                    MainWindow.SetBrandHover(fire,clan,idle,target,smooth);
+                Check(idle==Color.FromRgb(0x8B,0x6D,0xFF) && nickname.All(s=>s.Color==idle),"Wrong resting colour");
+                Hover(MainWindow.BrandTarget.Logo);
+                Check(fire.Opacity==1 && nickname.All(s=>s.Color==idle),"Logo hover changed nickname");
                 Save("brand-hover",1120,620);
-                blue.ClearValue(UIElement.VisibilityProperty);
-                normal.ClearValue(UIElement.VisibilityProperty);
+                Hover(MainWindow.BrandTarget.None,true);
+                Hover(MainWindow.BrandTarget.Nickname,true);
+                Check(fire.Opacity==0,"Logo still lit while crossing to nickname");
+                Wait(()=>nickname.All(s=>s.Color.R>s.Color.G && s.Color.G>s.Color.B),"Nickname did not turn orange");
+                Save("nickname-hover",1120,620);
+                Hover(MainWindow.BrandTarget.Logo,true);
+                Check(nickname.All(s=>s.Color==idle),"Nickname still lit while crossing to logo");
+                Hover(MainWindow.BrandTarget.None);
+                Check(fire.Opacity==0 && nickname.All(s=>s.Color==idle),"Deactivation left a hover colour");
+                Hover(MainWindow.BrandTarget.Logo);
+                Hover(MainWindow.BrandTarget.None,true);
+                Wait(()=>fire.Opacity==0 && nickname.All(s=>s.Color==idle),"Pointer left but brand did not reset");
+                Console.WriteLine("OK  Independent logo and nickname hover, intact gear, interrupted transitions and reset");
                 CheckPreviews("Mods", catalog.items.Where(i => !i.camo && !i.IsObject).ToArray());
                 CheckPreviews("Objects", objects);
                 CheckPreviews("Camo", catalog.items.Where(i => i.camo).ToArray());
@@ -1079,6 +1098,13 @@ namespace Pack
                 Get<RadioButton>("Objects").IsChecked = true;
                 CheckTab(objects);
                 Save("objects", 1120, 620);
+                foreach (var item in objects)
+                {
+                    var card=Card(item);
+                    var title=(TextBlock)LogicalTreeHelper.FindLogicalNode(card,"CardTitle");
+                    Check(Math.Abs(title.TranslatePoint(new Point(),card).X-61)<1.5 &&
+                          CardPreview(card).ActualWidth>0, "Unexpected icon gap or missing 3D preview");
+                }
                 var camera = objects.Single(i => i.key == "__EnchantressII_Update_Camera");
                 Check(Card(camera) != Card(doom), "Expected separate Update Camera and DOOM cards");
                 Check(all.IsEnabled && all.IsChecked == false, "Objects selection should start empty");

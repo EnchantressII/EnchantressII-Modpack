@@ -2,7 +2,11 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 
 namespace Pack
@@ -25,6 +29,82 @@ namespace Pack
 
         [DllImport("user32.dll")]
         static extern bool DeleteMenu(IntPtr menu, int command, int flags);
+
+        // The icon also serves as the window icon. Mask only the violet E inside
+        // the frame, leaving the gear, background and outer stroke untouched.
+        static ImageBrush LetterMask(BitmapSource icon)
+        {
+            var source = new FormatConvertedBitmap(icon, PixelFormats.Bgra32, null, 0);
+            int width = source.PixelWidth, height = source.PixelHeight;
+            var pixels = new byte[width * height * 4];
+            source.CopyPixels(pixels, width * 4, 0);
+            var mask = new byte[pixels.Length];
+            for (int y = height / 5; y < height * 4 / 5; y++)
+            for (int x = width / 5; x < width * 4 / 5; x++)
+            {
+                int i = y * width + x, p = 4 * i;
+                int blue = pixels[p];
+                if (blue - Math.Max(pixels[p+1], pixels[p+2]) < 22) continue;
+                // The glyph's blue channel rises from 32 (tile) to about 246.
+                mask[p+3] = (byte)Math.Min(255, Math.Max(0, blue - 32) * 255 / 214);
+            }
+            var brush = new ImageBrush(BitmapSource.Create(width,height,96,96,PixelFormats.Pbgra32,
+                null,mask,width*4));
+            brush.Freeze();
+            return brush;
+        }
+
+        internal enum BrandTarget { None, Logo, Nickname }
+
+        void InitBrandHover(BitmapSource icon, Hyperlink clan)
+        {
+            var logo = Find<Button>("BrandLink");
+            var fire = Find<System.Windows.Shapes.Rectangle>("BrandFire");
+            fire.OpacityMask = LetterMask(icon);
+            var idle = ((SolidColorBrush)clan.Foreground).Color;
+            clan.Foreground = new LinearGradientBrush(idle, idle, 90);
+
+            void Refresh(bool active)
+            {
+                bool enabled = active && window.IsVisible && window.WindowState != WindowState.Minimized;
+                var target = !enabled ? BrandTarget.None :
+                    logo.IsMouseOver ? BrandTarget.Logo :
+                    clan.IsMouseOver ? BrandTarget.Nickname : BrandTarget.None;
+                SetBrandHover(fire, clan, idle, target, enabled && SystemParameters.ClientAreaAnimation);
+            }
+            void PointerChanged(object sender, EventArgs args) => Refresh(window.IsActive);
+            logo.MouseEnter += PointerChanged;
+            logo.MouseLeave += PointerChanged;
+            clan.MouseEnter += PointerChanged;
+            clan.MouseLeave += PointerChanged;
+            window.Activated += PointerChanged;
+            window.Deactivated += (s,e) => Refresh(false);
+            window.IsVisibleChanged += (s,e) => Refresh(window.IsActive);
+            window.StateChanged += PointerChanged;
+        }
+
+        // Keep the intended colour as the base value. An interrupted transition
+        // starts at the displayed value and cannot hold the old colour on exit.
+        internal static void SetBrandHover(System.Windows.Shapes.Rectangle fire, Hyperlink clan, Color idle,
+            BrandTarget target, bool smooth)
+        {
+            var duration = new Duration(TimeSpan.FromMilliseconds(120));
+            double from = fire.Opacity;
+            // Cancel any remaining fade on the other link when crossing directly between them.
+            fire.Opacity = target == BrandTarget.Logo ? 1 : 0;
+            fire.BeginAnimation(UIElement.OpacityProperty, smooth && target != BrandTarget.Nickname ?
+                new DoubleAnimation { From=from, Duration=duration, FillBehavior=FillBehavior.Stop } : null);
+            var colors = ((LinearGradientBrush)fire.Fill).GradientStops;
+            var nickname = ((LinearGradientBrush)clan.Foreground).GradientStops;
+            for (int i=0; i<nickname.Count; i++)
+            {
+                var stop = nickname[i];
+                var before = stop.Color;
+                stop.Color = target == BrandTarget.Nickname ? colors[i].Color : idle;
+                stop.BeginAnimation(GradientStop.ColorProperty, smooth && target != BrandTarget.Logo ?
+                    new ColorAnimation { From=before, Duration=duration, FillBehavior=FillBehavior.Stop } : null);
+            }
+        }
 
         void InitTitleBar()
         {

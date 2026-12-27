@@ -10,7 +10,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Forms = System.Windows.Forms;
 
 namespace Pack
@@ -144,6 +146,70 @@ namespace Pack
 
         void ClickCaption(string name) =>
             Find<Button>(name).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        void CheckPreviewFocus()
+        {
+            var preview = list.Children.OfType<Border>()
+                .Select(card => LogicalTreeHelper.FindLogicalNode(card, "CardPreview") as Button)
+                .First(b => b?.IsVisible == true && b.IsEnabled);
+            var close = Find<Button>("PreviewClose");
+            var logo = Find<Button>("BrandLink");
+            var fire = Find<System.Windows.Shapes.Rectangle>("BrandFire");
+            var clan = (Hyperlink)window.FindName("Clan");
+            // Mouse clicks also set IsKeyboardFocused. Only keyboard navigation should draw an adorner.
+            void CheckTriggers(TriggerCollection triggers, string name)
+            {
+                bool Focus(DependencyProperty p) => p == UIElement.IsKeyboardFocusedProperty ||
+                    p == UIElement.IsKeyboardFocusWithinProperty || p == UIElement.IsFocusedProperty;
+                if (triggers.OfType<Trigger>().Any(t => Focus(t.Property)) ||
+                    triggers.OfType<MultiTrigger>().Any(t => t.Conditions.Cast<Condition>().Any(c => Focus(c.Property))))
+                    throw new InvalidOperationException("Focus changes the appearance of " + name);
+            }
+            foreach (var button in new[] { preview, close, logo })
+            {
+                if (!button.Focusable || !button.IsTabStop || button.FocusVisualStyle != window.FindResource("CardKeyboardFocus"))
+                    throw new InvalidOperationException("Missing keyboard-only focus on " + button.Name);
+                CheckTriggers(button.Template.Triggers, button.Name);
+                CheckTriggers(button.Style.Triggers, button.Name);
+            }
+            CheckTriggers(clan.Style.Triggers, "Clan");
+            void CheckBrand()
+            {
+                // Inspect the destination colors even while a pointer-leave animation is finishing.
+                if (!logo.IsMouseOver && ((double)fire.GetAnimationBaseValue(UIElement.OpacityProperty) != 0 ||
+                    Find<Image>("Brand").Source != window.Icon))
+                    throw new InvalidOperationException("Logo recolored without hover");
+                if (!clan.IsMouseOver && (!(clan.Foreground is LinearGradientBrush brush) ||
+                    brush.GradientStops.Count < 2 || brush.GradientStops.Any(stop =>
+                        (Color)stop.GetAnimationBaseValue(GradientStop.ColorProperty) != Color.FromRgb(0x8B,0x6D,0xFF))))
+                    throw new InvalidOperationException("Nickname recolored without hover");
+            }
+            // This window is normally shown without activation. Never take focus from another app.
+            bool ownsFocus = window.IsActive && window.IsKeyboardFocusWithin;
+            if (ownsFocus)
+            {
+                if (!logo.Focus()) throw new InvalidOperationException("Cannot focus logo");
+                CheckBrand();
+                if (!clan.Focus()) throw new InvalidOperationException("Cannot focus nickname");
+                CheckBrand();
+                if (!preview.Focus()) throw new InvalidOperationException("Cannot focus preview");
+            }
+            else close.Focusable = false;
+            try
+            {
+                preview.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                if (!overlay.IsVisible || (ownsFocus && (previousFocus != preview || !close.IsKeyboardFocused)))
+                    throw new InvalidOperationException("Preview did not open with the expected return target");
+                close.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                if (overlay.IsVisible || (ownsFocus && !preview.IsKeyboardFocused))
+                    throw new InvalidOperationException("Closing preview lost the originating button");
+            }
+            finally { if (!ownsFocus) close.ClearValue(UIElement.FocusableProperty); }
+            var frame = (Border)preview.Template.FindName("B", preview);
+            if (frame.BorderBrush is SolidColorBrush edge && edge.Color == ((SolidColorBrush)cyan).Color)
+                throw new InvalidOperationException("Cyan focus border remained after preview");
+            CheckBrand();
+        }
 
         async Task<Forms.NotifyIcon> CloseToTray(bool caption = false)
         {
@@ -307,6 +373,7 @@ namespace Pack
             CheckTitleBar();
             ExpectAction("Choose");
             ExpectAction("PromoOpen");
+            CheckPreviewFocus();
             void ExpectAction(string name)
             {
                 var button = Find<Button>(name);

@@ -123,8 +123,8 @@ namespace Pack
             InitTitleBar();
             var brand = ReadImage("brand.png");
             window.Icon = Find<Image>("Brand").Source = brand;
-            Find<Button>("BrandLink").Tag = HoverIcon(brand);
             var clan = (Hyperlink)window.FindName("Clan");
+            InitBrandHover(brand,clan);
             void VisitClan()
             {
                 try {
@@ -1368,10 +1368,6 @@ namespace Pack
             }
             string data;
             switch (item.key) {
-                case "__EnchantressII_Update_Camera":
-                    data = "M2,6 H15 V17 H2 Z M15,10 L22,6 V17 L15,13 M5,6 V3 H11 V6 M6,10 H9 M8,17 V21 M5,21 H11"; break;
-                case "__EnchantressII_DOOM_Collection":
-                    data = "M2,6 L12,1 22,6 22,18 12,23 2,18 Z M2,6 L12,11 22,6 M12,11 V23 M7,3.5 L17,8.5"; break;
                 case "EnchantressII_Statistics":
                     data = "M2,21 V12 H6 V21 Z M10,21 V4 H14 V21 Z M18,21 V9 H22 V21 Z"; break;
                 case "EnchantressII_Rancorous":
@@ -1469,16 +1465,13 @@ namespace Pack
             title.VerticalAlignment = box.VerticalAlignment = VerticalAlignment.Top;
             box.RenderTransform = new TranslateTransform(0, .75);
             InRow(box,0,0,titleTop,0);
-            if (updateRow || item.IsObject)
+            if (updateRow && !item.IsObject)
             {
                 var icon = ItemIcon(item);
                 Grid.SetColumn(icon,1);
                 Grid.SetRowSpan(icon,4);
-                if (updateRow)
-                {
-                    icon.VerticalAlignment=VerticalAlignment.Top;
-                    icon.Margin=new Thickness(0,14,16,0);
-                }
+                icon.VerticalAlignment=VerticalAlignment.Top;
+                icon.Margin=new Thickness(0,14,16,0);
                 fields.Children.Add(icon);
             }
             if (updateRow)
@@ -1612,25 +1605,6 @@ namespace Pack
                 if (!box.IsMouseOver && !illustration.IsMouseOver && upgrade?.IsMouseOver != true && !(e.OriginalSource is Button)) Toggle();
             };
             return border;
-        }
-
-        // Tint the same artwork on hover so the outline and gear stay perfectly aligned.
-        static BitmapSource HoverIcon(BitmapSource icon)
-        {
-            var bgra = new FormatConvertedBitmap(icon, PixelFormats.Bgra32, null, 0);
-            int stride = bgra.PixelWidth * 4;
-            var pixels = new byte[stride * bgra.PixelHeight];
-            bgra.CopyPixels(pixels, stride, 0);
-            for (int p = 0; p < pixels.Length; p += 4)
-            {
-                var blue = pixels[p];
-                pixels[p + 1] = (byte)Math.Round(blue * .79);
-                pixels[p + 2] = (byte)Math.Round(blue * .36);
-            }
-            var result = BitmapSource.Create(bgra.PixelWidth, bgra.PixelHeight, 96, 96,
-                                             PixelFormats.Bgra32, null, pixels, stride);
-            result.Freeze();
-            return result;
         }
 
         static BitmapImage ReadImage(string resource)

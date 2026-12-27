@@ -62,6 +62,7 @@
       <Setter Property="UseLayoutRounding" Value="False"/>
     </Style>
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource CardKeyboardFocus}"/>
       <Setter Property="Background" Value="#1A1C25"/>
       <Setter Property="BorderBrush" Value="#30323D"/>
       <Setter Property="Foreground" Value="#D2D3E1"/>
@@ -87,7 +88,6 @@
               </MultiTrigger.Conditions>
               <Setter TargetName="B" Property="Background" Value="#8B6DFF"/>
             </MultiTrigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Cyan}"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value=".75"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".48"/></Trigger>
           </ControlTemplate.Triggers>
@@ -516,32 +516,22 @@
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="BrandLink" shell:WindowChrome.IsHitTestVisibleInChrome="True" Width="40" Height="40" ToolTip="GF1R3 · Galaxy on Fire" AutomationProperties.Name="Открыть страницу клана GF1R3" Padding="0">
             <Button.Template>
-              <ControlTemplate TargetType="Button">
-                <Grid>
-                  <ContentPresenter x:Name="Normal"/>
-                  <Image x:Name="Blue" Source="{TemplateBinding Tag}" Width="40" Height="40"
-                         RenderOptions.BitmapScalingMode="HighQuality" Visibility="Hidden"/>
-                </Grid>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Normal" Property="Visibility" Value="Hidden"/>
-                    <Setter TargetName="Blue" Property="Visibility" Value="Visible"/>
-                  </Trigger>
-                  <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="Normal" Property="Visibility" Value="Hidden"/>
-                    <Setter TargetName="Blue" Property="Visibility" Value="Visible"/>
-                  </Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
+              <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
             </Button.Template>
-            <Image x:Name="Brand" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Grid Background="Transparent">
+              <Image x:Name="Brand" RenderOptions.BitmapScalingMode="HighQuality"/>
+              <Rectangle x:Name="BrandFire" Opacity="0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality">
+                <Rectangle.Fill>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#FFB54C" Offset=".22"/>
+                    <GradientStop Color="#FF6426" Offset=".78"/>
+                  </LinearGradientBrush>
+                </Rectangle.Fill>
+              </Rectangle>
+            </Grid>
           </Button>
           <TextBlock x:Name="BrandTitle" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,1">Wot Modpack by <Hyperlink x:Name="Clan" shell:WindowChrome.IsHitTestVisibleInChrome="True" NavigateUri="https://eu.wargaming.net/clans/wot/500185545/" ToolTip="GF1R3 · Galaxy on Fire"><Hyperlink.Style><Style TargetType="Hyperlink">
             <Setter Property="Foreground" Value="#8B6DFF"/><Setter Property="TextDecorations" Value="{x:Null}"/>
-            <Style.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{StaticResource Cyan}"/></Trigger>
-            </Style.Triggers>
           </Style></Hyperlink.Style>EnchantressII</Hyperlink></TextBlock>
           <TextBlock x:Name="TitleVersion" Foreground="#9092A3" FontSize="13" FontWeight="SemiBold"
                      Margin="10,3,0,0" VerticalAlignment="Center"/>
