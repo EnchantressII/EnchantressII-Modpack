@@ -257,20 +257,26 @@ def verify_gun_refresh(embedded, current):
     return uid
 
 
-def verify_statistics_refresh(embedded, current):
-    """The published installer still embeds the original v1.3.7 catalog."""
-    uid = "sergey.enchantress.statistics"
-    before, = (i for i in embedded["items"] if i["id"] == uid)
-    after, = (i for i in current["items"] if i["id"] == uid)
+def verify_installer_refresh(embedded, current):
+    """Only Statistics and Marks have changed since the v1.3.7 installer shipped."""
+    statistics_id = "sergey.enchantress.statistics"
+    before, = (i for i in embedded["items"] if i["id"] == statistics_id)
     check(before["version"] == "2.5.17" and before["packageTag"] == PACKAGE_RELEASE,
           "Unexpected embedded Statistics version")
-    expected = dict(before, file="EnchantressII_Statistics_2.5.25.wotmod", version="2.5.25",
-                    packageTag=INSTALLER_RELEASE, size=645284,
-                    sha256="0255d53828949cba8a1dc4093362fdd5931fa4ed34820e71d96793341ded4e35")
-    check(after == expected and current == dict(embedded, items=[
-        expected if row["id"] == uid else row for row in embedded["items"]]),
-        "Wrong Statistics package or unrelated catalog changes in v1.3.7")
-    return uid
+    statistics = dict(before, file="EnchantressII_Statistics_2.5.25.wotmod", version="2.5.25",
+                      packageTag=INSTALLER_RELEASE, size=645284,
+                      sha256="0255d53828949cba8a1dc4093362fdd5931fa4ed34820e71d96793341ded4e35")
+    marks_id = "sergey.enchantressii.marks"
+    prior, = (i for i in embedded["items"] if i["id"] == marks_id)
+    check(prior["key"] == MARKS and prior["version"] == "1.0.17" and prior["packageTag"] == PACKAGE_RELEASE,
+          "Unexpected embedded Marks version")
+    marks = dict(prior, file=MARKS + "_1.0.18.wotmod", version="1.0.18",
+                 packageTag=INSTALLER_RELEASE, size=326376,
+                 sha256="c668559764fdfdaf0ac17702552a1f02cd9708b3713d4355966cb5f6b9c8cdac")
+    expected = {statistics_id: statistics, marks_id: marks}
+    check(current == dict(embedded, items=[expected.get(row["id"], row) for row in embedded["items"]]),
+          "Wrong Statistics or Marks package or unrelated catalog changes in v1.3.7")
+    return set(expected)
 
 
 def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=False,
@@ -283,7 +289,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     original = released_catalog(INSTALLER_RELEASE)
     check(original == dict(published, tag=INSTALLER_RELEASE),
           "Installer-only update changed packages, media, catalog order or news since published v1.3.2")
-    statistics_id = verify_statistics_refresh(original, current)
+    refresh_ids = verify_installer_refresh(original, current)
     prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
              if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
     if tag in (*POST_REFRESH_INSTALLERS, INSTALLER_RELEASE):
@@ -299,7 +305,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         changed = verify_catalog(prior, embedded, tag, revision, installer_only or tag == GUN_RELEASE)
         changed.add(gun_id)
-    changed.add(statistics_id)
+    changed.update(refresh_ids)
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
