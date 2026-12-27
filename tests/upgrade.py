@@ -270,9 +270,9 @@ def verify_installer_refresh(embedded, current):
     prior, = (i for i in embedded["items"] if i["id"] == marks_id)
     check(prior["key"] == MARKS and prior["version"] == "1.0.17" and prior["packageTag"] == PACKAGE_RELEASE,
           "Unexpected embedded Marks version")
-    marks = dict(prior, file=MARKS + "_1.0.18.wotmod", version="1.0.18",
-                 packageTag=INSTALLER_RELEASE, size=326376,
-                 sha256="c668559764fdfdaf0ac17702552a1f02cd9708b3713d4355966cb5f6b9c8cdac")
+    marks = dict(prior, file=MARKS + "_1.0.19.wotmod", version="1.0.19",
+                 packageTag=INSTALLER_RELEASE, size=327575,
+                 sha256="721c418cfb70320031d2ac12d245b591b2756239d78f52b65526107a1b9f39c6")
     expected = {statistics_id: statistics, marks_id: marks}
     check(current == dict(embedded, items=[expected.get(row["id"], row) for row in embedded["items"]]),
           "Wrong Statistics or Marks package or unrelated catalog changes in v1.3.7")
