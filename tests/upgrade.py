@@ -264,9 +264,9 @@ def verify_statistics_refresh(embedded, current):
     after, = (i for i in current["items"] if i["id"] == uid)
     check(before["version"] == "2.5.17" and before["packageTag"] == PACKAGE_RELEASE,
           "Unexpected embedded Statistics version")
-    expected = dict(before, file="EnchantressII_Statistics_2.5.22.wotmod", version="2.5.22",
-                    packageTag=INSTALLER_RELEASE, size=621064,
-                    sha256="c528d36d7ed71c86b87b5fd7edba369ee8859fe650123f64e1b9ad59416cbc41")
+    expected = dict(before, file="EnchantressII_Statistics_2.5.23.wotmod", version="2.5.23",
+                    packageTag=INSTALLER_RELEASE, size=626888,
+                    sha256="466621c94f622e391467cd5b6d9d2c54b7618306133f47f1d897fd9a4817f5d8")
     check(after == expected and current == dict(embedded, items=[
         expected if row["id"] == uid else row for row in embedded["items"]]),
         "Wrong Statistics package or unrelated catalog changes in v1.3.7")
