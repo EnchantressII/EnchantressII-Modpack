@@ -21,6 +21,12 @@ namespace Pack
         internal SemaphoreSlim TestSlots => slots;
     }
 
+    internal static partial class ResidentTray
+    {
+        internal static bool TestCancelWaiting(string home) =>
+            IsSet(Channel(home) + "_Waiting") && Send(Channel(home) + "_Cancel");
+    }
+
     // Exercise WPF and the actual NotifyIcon in a disposable demo profile.
     // No OS startup task or real game is involved.
     internal sealed partial class MainWindow
@@ -109,13 +115,71 @@ namespace Pack
             else window.Close();
             await Until(() => HiddenToTray && !window.IsVisible && Tray?.Visible == true, "Close to tray");
             if (crestClock != null) await Until(() => crestClock.IsPaused, "Pause crest in tray");
+            return CurrentIcon();
+        }
+
+        Forms.NotifyIcon CurrentIcon()
+        {
+            if (Closed || Tray?.Visible != true) throw new InvalidOperationException("Missing local tray icon");
             var field = typeof(WaitTray).GetFields(IconFlags).Single(f => f.FieldType == typeof(Forms.NotifyIcon));
             var icon = (Forms.NotifyIcon)field.GetValue(Tray);
-            if (Closed || !icon.Visible || testIcons.Any(i => i.Visible))
+            if (!icon.Visible || testIcons.Any(i => i != icon && i.Visible) || windowSession?.ResidentVisible == true)
                 throw new InvalidOperationException("Expected exactly one visible tray icon");
             ResidentTray.CheckDpi(icon);
-            testIcons.Add(icon);
+            if (!testIcons.Contains(icon)) testIcons.Add(icon);
             return icon;
+        }
+
+        async Task CheckTrayHandoff()
+        {
+            // Opening after Exit: the saved preference is on but no resident is running.
+            await Until(() => Tray?.Visible == true && !checking, "Missing tray on manual reopen");
+            var fallback = CurrentIcon();
+            using var worker = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--resident-test") {
+                WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory, UseShellExecute = false, CreateNoWindow = true
+            });
+            try
+            {
+                await Until(() => worker.HasExited || windowSession.ResidentVisible, "Resident did not take over");
+                if (worker.HasExited || fallback.Visible || Tray != null || !window.IsVisible || HiddenToTray)
+                    throw new InvalidOperationException("Duplicate icon or lost window during tray handoff");
+                HideToTray();
+                if (!HiddenToTray || window.IsVisible || Tray != null || !windowSession.ResidentVisible)
+                    throw new InvalidOperationException("Hiding created a second icon");
+                ActivateWindow();
+                if (HiddenToTray || !window.IsVisible || Tray != null || !windowSession.ResidentVisible)
+                    throw new InvalidOperationException("Restoring lost the resident icon");
+
+                // The sandbox has no game process, so suspend its exit timer until cancellation.
+                var item = catalog.items.Single(i => i.key == "EnchantressII_Rancorous");
+                Select(item, true);
+                WaitForExit();
+                EndGameWatch();
+                if (!ResidentTray.TestCancelWaiting(desktopHome))
+                    throw new InvalidOperationException("The resident cannot cancel the pending operation");
+                await Until(() => !Waiting, "Resident cancellation did not reach the window");
+                if (!ReadyToInstall || Tray != null || ResidentTray.TestCancelWaiting(desktopHome))
+                    throw new InvalidOperationException("Resident cancellation lost the selection or left a stale command");
+
+                // Repeat the wait and let the resident disappear before cancellation.
+                WaitForExit();
+                EndGameWatch();
+                await Task.Run(() => ResidentTray.Stop(desktopHome));
+                await Until(() => worker.HasExited && Tray?.Visible == true, "Visible window lost its tray after resident stopped");
+                var recovered = CurrentIcon();
+                if (worker.ExitCode != 0 || !Waiting || !window.IsVisible || HiddenToTray || !DesktopOptions.Read(desktopHome).tray)
+                    throw new InvalidOperationException("Tray recovery changed preference, window or pending operation");
+                InvokeMenu(recovered, "Отменить установку");
+                if (Waiting || applying || Downloading || !ReadyToInstall || CurrentIcon() != recovered)
+                    throw new InvalidOperationException("Fallback cancellation lost selection or tray icon");
+                reset.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+            finally
+            {
+                if (!worker.HasExited) await Task.Run(() => ResidentTray.Stop(desktopHome));
+                await Until(() => worker.HasExited, "Sandbox resident did not stop");
+            }
+            Console.WriteLine("OK  Manual reopen, single icon handoff, visible window recovery and pending cancellation");
         }
 
         async Task ExitDuringDownload()
@@ -179,10 +243,23 @@ namespace Pack
                 await Until(() => !HiddenToTray && window.IsVisible && window.WindowState != WindowState.Minimized,
                     "Restore through the tray icon");
                 if (crestClock != null) await Until(() => !crestClock.IsPaused, "Resume crest after tray restore");
-                if (Closed || Tray?.Visible == true || testIcons.Any(i => i.Visible))
-                    throw new InvalidOperationException("A previous icon survived restore");
+                if (Closed || (desktop.tray ? CurrentIcon() != icon : Tray != null || testIcons.Any(i => i.Visible)))
+                    throw new InvalidOperationException("Unexpected tray icon after restore");
             }
 
+            await CheckTrayHandoff();
+            async Task SetStartup(bool enabled)
+            {
+                if (startTray.IsChecked != enabled)
+                {
+                    startTray.IsChecked = enabled;
+                    startTray.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                }
+                await Until(() => desktop.tray == enabled && startTray.IsEnabled &&
+                    (enabled ? Tray?.Visible == true : Tray == null && !testIcons.Any(i => i.Visible)),
+                    "Visible window tray after changing startup preference");
+            }
+            await SetStartup(false);
             // The first window remains open so we can inspect the second after its natural close.
             await new MainWindow(true).ExitDuringDownload();
             Console.WriteLine("OK  One tray exit canceled the in-flight download without installing");
@@ -219,19 +296,15 @@ namespace Pack
 
             foreach (bool startup in new[] { false, true, false })
             {
-                if (startTray.IsChecked != startup)
-                {
-                    startTray.IsChecked = startup;
-                    startTray.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    await Until(() => desktop.tray == startup && startTray.IsEnabled, "Demo startup preference");
-                }
+                await SetStartup(startup);
+                var existing = startup ? CurrentIcon() : null;
                 bool taskbar = window.ShowInTaskbar;
                 ClickCaption("MinimizeWindow");
                 await Until(() => window.WindowState == WindowState.Minimized, "Minimize caption button");
                 if (crestClock != null) await Until(() => crestClock.IsPaused, "Pause crest when minimized");
                 CheckNativeFrame();
                 if (window.WindowState != WindowState.Minimized || !window.IsVisible || HiddenToTray ||
-                    window.ShowInTaskbar != taskbar || Tray != null || !visualsPaused)
+                    window.ShowInTaskbar != taskbar || (startup ? CurrentIcon() != existing : Tray != null) || !visualsPaused)
                     throw new InvalidOperationException("Minimize should keep the window on the taskbar");
                 ActivateWindow();
                 await Until(() => window.WindowState == WindowState.Normal && !visualsPaused, "Restore minimized window");
@@ -291,12 +364,22 @@ namespace Pack
     internal static class TraySmoke
     {
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
             var here = AppDomain.CurrentDomain.BaseDirectory;
             if (!File.Exists(Path.Combine(here, "isolated-test"))) return 2;
+            var home = Path.Combine(here, "sandbox");
+            if (args.Length != 0)
+                return args.Length == 1 && args[0] == "--resident-test" ? ResidentTray.Run(home) : 2;
+            new DesktopOptions { tray = true }.Save(home);
             var app = new Application();
-            var ui = new MainWindow(true);
+            MainWindow ui = null;
+            void Post(Action<MainWindow> command) =>
+                app.Dispatcher.BeginInvoke(new Action(() => { if (ui != null && !ui.Closed) command(ui); }));
+            using var session = ResidentTray.WindowSession.TryOpen(home,
+                () => Post(w => w.ActivateWindow()), () => Post(w => w.RequestExit()), () => Post(w => w.CancelWaiting()));
+            if (session == null) return 2;
+            ui = new MainWindow(true, session: session);
             var window = ui.window;
             window.ShowActivated = false;
             window.ShowInTaskbar = false;

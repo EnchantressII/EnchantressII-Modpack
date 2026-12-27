@@ -110,6 +110,12 @@ namespace Pack
                     completed = true;
                     return;
                 }
+                if (mode == "--unexpected-stop")
+                {
+                    // Abandon the mutex and the visibility events without leaving a stale shell icon.
+                    icon.Visible = false;
+                    Environment.Exit(0);
+                }
                 Check(mode == "--test", "Duplicate tray opened");
                 Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a =>
                     a.GetName().Name == "PresentationFramework" || a.GetName().Name == "PresentationCore"),
@@ -220,16 +226,26 @@ namespace Pack
             using (var commands = Start("--commands")) Passed(commands, 18000);
             Check(SpinWait.SpinUntil(() => Volatile.Read(ref exits) == 1, 2000), "Exit did not reach the window");
             Check(activations == 3 && cancels == 3 && wrongThread == 0, "Incorrect command delivery");
-            Check(!window.ResidentVisible, "Visible flag survived Exit");
+            Check(!window.ResidentVisible && !ResidentTray.IsRunning(home) && window.TryOwnFallback(),
+                "Exit did not release tray ownership");
             using var owner = Start("--wait");
+            Check(SpinWait.SpinUntil(() => window.ResidentStartingOrRunning, 3000), "No handoff request");
+            Check(!window.ResidentVisible && !other.ResidentStartingOrRunning, "Resident overlapped a fallback icon");
+            window.ReleaseFallback();
             Check(SpinWait.SpinUntil(() => File.Exists(Path.Combine(home, "ready")), 5000), "No tray owner");
-            Check(window.ResidentVisible && !other.ResidentVisible, "Visibility leaked across profiles");
+            Check(window.ResidentVisible && !other.ResidentVisible && !window.TryOwnFallback(),
+                "Visibility leaked across profiles or a second icon could be created");
             using (var duplicate = Start("--duplicate")) Passed(duplicate, 5000);
             ResidentTray.Stop(Path.Combine(home, "other"));
             Check(!owner.WaitForExit(200), "Stopped a different profile");
             ResidentTray.Stop(home.ToUpperInvariant() + "\\");
             Passed(owner, 5000);
             Check(!window.ResidentVisible && exits == 1, "Programmatic stop closed the installer");
+            using (var lost = Start("--unexpected-stop")) Passed(lost, 5000);
+            Check(!window.ResidentVisible && !ResidentTray.IsRunning(home) && window.TryOwnFallback() && exits == 1,
+                "Unexpected resident exit blocked fallback recovery");
+            window.ReleaseFallback();
+            Console.WriteLine("OK  Fallback handoff, no duplicate ownership and recovery after unexpected exit");
             Console.WriteLine("OK  NotifyIcon colours, tooltip, menu, single left-click, right-click, patch debounce, single instance, window commands, stop");
         }
 

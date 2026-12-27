@@ -433,17 +433,66 @@
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".48"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
-    <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="8"/>
+    <Style x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Delay" Value="380"/>
+      <Setter Property="Interval" Value="90"/>
       <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="ScrollBar">
-          <Border Background="#2C273D" CornerRadius="4"><Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
-            <Track.Thumb><Thumb><Thumb.Template>
-              <ControlTemplate TargetType="Thumb"><Border Background="#8B6DFF" Width="6" CornerRadius="3"/></ControlTemplate>
-            </Thumb.Template></Thumb></Track.Thumb>
-          </Track></Border>
-        </ControlTemplate>
+        <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
       </Setter.Value></Setter>
+    </Style>
+    <ControlTemplate x:Key="VerticalScroll" TargetType="ScrollBar">
+      <Grid Background="Transparent" SnapsToDevicePixels="True">
+        <Border x:Name="Rail" Width="4" Background="#36364D" CornerRadius="7" Opacity=".52"/>
+        <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+          <Track.DecreaseRepeatButton>
+            <RepeatButton Style="{StaticResource ScrollPage}" Command="{x:Static ScrollBar.PageUpCommand}"/>
+          </Track.DecreaseRepeatButton>
+          <Track.Thumb>
+            <Thumb Cursor="Hand" Focusable="False">
+              <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                  <!-- The entire track width is draggable even when the handle is at rest. -->
+                  <Grid Background="Transparent">
+                    <Border x:Name="Handle" Width="8" Margin="0,1" CornerRadius="6" Background="#777792"/>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+                      <Setter TargetName="Handle" Property="Width" Value="10"/>
+                      <Setter TargetName="Handle" Property="Background" Value="#9791C2"/>
+                    </DataTrigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Handle" Property="Width" Value="12"/>
+                      <Setter TargetName="Handle" Property="Background" Value="#B2A6FF"/>
+                    </Trigger>
+                    <Trigger Property="IsDragging" Value="True">
+                      <Setter TargetName="Handle" Property="Width" Value="12"/>
+                      <Setter TargetName="Handle" Property="Background" Value="#A28AFF"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Track.Thumb>
+          <Track.IncreaseRepeatButton>
+            <RepeatButton Style="{StaticResource ScrollPage}" Command="{x:Static ScrollBar.PageDownCommand}"/>
+          </Track.IncreaseRepeatButton>
+        </Track>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Rail" Property="Width" Value="14"/>
+          <Setter TargetName="Rail" Property="Opacity" Value=".68"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style TargetType="ScrollBar">
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Vertical">
+          <Setter Property="Width" Value="18"/>
+          <Setter Property="Template" Value="{StaticResource VerticalScroll}"/>
+        </Trigger>
+      </Style.Triggers>
     </Style>
   </Window.Resources>
   <Grid Background="#101119">

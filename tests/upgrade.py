@@ -32,8 +32,11 @@ REFRESHES[MARKS_REFRESH] = "1da26327c03131a6336e797d3ad979c6c0530eaf"
 TRANSFER_RELEASE = "v1.2.7"
 TRAY_RELEASE = "v1.2.8"
 PACKAGE_RELEASE = "v1.2.9"
-INSTALLER_RELEASE = "v1.3.2"
-PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", INSTALLER_RELEASE)
+GUN_RELEASE = "v1.3.2"
+# The tag embeds GunHighlight 1.8.4. The published v1.3.2 catalog includes 1.8.6.
+GUN_REFRESH = "8d06e376b71f9e7889f8ce74663f37527caf59fe"
+INSTALLER_RELEASE = "v1.3.4"
+PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
 WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS)
@@ -112,11 +115,12 @@ def released_catalog(revision):
 
 
 def verify_catalog(prior, current, tag, revision, installer_only):
+    """Verify historical changes through the catalog embedded in the v1.3.2 installer."""
     reviewed = {i["id"]: i for i in released_catalog(REFRESHES[PACKAGE_RELEASE])["items"]}
-    check(prior["tag"] == tag and current["tag"] in (PACKAGE_RELEASE, INSTALLER_RELEASE),
+    check(prior["tag"] == tag and current["tag"] in (PACKAGE_RELEASE, GUN_RELEASE),
           "Unexpected release tag")
     if installer_only:
-        check(tag in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and dict(prior, tag=INSTALLER_RELEASE) == current,
+        check(tag in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and dict(prior, tag=GUN_RELEASE) == current,
               "Installer-only update changed packages, media, catalog order or news")
     check(prior["game"] == current["game"] and prior["repo"] == current["repo"], "Unexpected game or repository")
     old = {i["id"]: i for i in prior["items"]}
@@ -244,7 +248,7 @@ def verify_gun_refresh(embedded, current):
           and 0 < after["size"] <= 20_000_000 and "залпа" in after["description"].casefold()
           and "Alt+K" in after["description"],
           "Invalid GunHighlight digest, size or hint")
-    expected = dict(before, file=GUN + "_1.8.6.wotmod", version="1.8.6", packageTag=INSTALLER_RELEASE,
+    expected = dict(before, file=GUN + "_1.8.6.wotmod", version="1.8.6", packageTag=GUN_RELEASE,
                     size=after["size"], sha256=after["sha256"], description=after["description"])
     check(current == dict(embedded, items=[expected if i["id"] == uid else i for i in embedded["items"]]),
           "Wrong GunHighlight update or unrelated change to the v1.3.2 catalog")
@@ -255,11 +259,20 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
              installer_only=False, fixtures=(), full=False):
     revision = REFRESHES[tag] if refreshed else tag
     current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
-    prior = (json.loads((ROOT / "out" / PACKAGE_RELEASE / "catalog.json").read_bytes())
-             if installer_only and tag == PACKAGE_RELEASE else released_catalog(revision))
-    embedded = released_catalog(INSTALLER_RELEASE)
-    changed = verify_catalog(prior, embedded, tag, revision, installer_only)
-    changed.add(verify_gun_refresh(embedded, current))
+    embedded = released_catalog(GUN_RELEASE)
+    published = released_catalog(GUN_REFRESH)
+    gun_id = verify_gun_refresh(embedded, published)
+    check(current == dict(published, tag=INSTALLER_RELEASE),
+          "Installer-only update changed packages, media, catalog order or news since published v1.3.2")
+    prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
+             if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
+    if installer_only and tag == GUN_RELEASE:
+        check(prior == published, "Local v1.3.2 catalog differs from the published GunHighlight refresh")
+        revision = GUN_REFRESH
+        changed = set()
+    else:
+        changed = verify_catalog(prior, embedded, tag, revision, installer_only or tag == GUN_RELEASE)
+        changed.add(gun_id)
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
@@ -462,9 +475,9 @@ def main():
 
     for refreshed in (False, True):
         run(PACKAGE_RELEASE, refreshed=refreshed, full=True)
-    if json.loads((ROOT / "catalog/catalog.json").read_bytes())["tag"] == INSTALLER_RELEASE:
-        for source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS):
-            run(source, installer_only=True, full=True)
+    run(GUN_RELEASE, full=True)  # Original tag, before the in-place GunHighlight refresh.
+    for source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS):
+        run(source, installer_only=True, full=True)
     if args.current:
         return
     for source in REFRESHES:
@@ -474,7 +487,7 @@ def main():
         for direct in (False, True):
             if (source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and not direct) or (args.catalog_only and direct):
                 continue
-            run(source, direct=direct, installer_only=source in PREVIOUS_INSTALLERS)
+            run(source, direct=direct, installer_only=source in PREVIOUS_INSTALLERS and source != GUN_RELEASE)
     if args.catalog_only:
         return
     for options in ({"custom": True}, {"mods_only": True}):

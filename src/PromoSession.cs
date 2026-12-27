@@ -309,7 +309,7 @@ namespace Pack
                 throw new InvalidDataException("Пакет совпадает с другим модом в каталоге.");
         }
 
-        static bool Identity(Item item)
+        internal static bool Identity(Item item)
         {
             const string prefix = "EnchantressII_";
             if (!Regex.IsMatch(item?.key ?? "", @"\AEnchantressII_[A-Za-z][A-Za-z0-9_]{0,78}\z")) return false;

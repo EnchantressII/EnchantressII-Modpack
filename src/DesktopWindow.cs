@@ -31,7 +31,7 @@ namespace Pack
         {
             changingOptions = false;
             if (exitRequested) window.Close();
-            else if (HiddenToTray) SyncTray();
+            else SyncTray();
         }
 
         async void ChangeDesktop(bool notification)

@@ -14,6 +14,8 @@ namespace Pack
         {
             public string File, Relative, Id, Version;
             public bool Backup;
+            internal string Identity;
+            public bool Legacy;
             public long Size, Written, Created;
 
             internal bool Same(OldPackage other) => File == other.File && Id == other.Id &&

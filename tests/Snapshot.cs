@@ -19,6 +19,11 @@ namespace Pack
         internal bool PreviewRequested(Item item) =>
             previewRequest != null || media.ContainsKey(item.MediaKey(true));
 
+        internal bool DeferredChoice(Item item, bool discard) =>
+            waiting && deleteAfterExit == discard && ChangeCount == 1 &&
+            selected.TryGetValue(item.id, out var job) && job.item.sha256 == item.sha256 &&
+            job.item.version == item.version && job.item.file == item.file;
+
         // The isolated update fixture contains only a camouflage. Also render a configurable
         // mod on Updates without installing another package or changing the test inventory.
         internal Border TestUpdateCard(Item item)
@@ -43,6 +48,8 @@ namespace Pack
 
     internal static class Snapshot
     {
+        const int WideWidth = 1269, WideHeight = 861;
+
         static void Check(bool success, string error)
         {
             if (!success) throw new Exception(error);
@@ -55,6 +62,44 @@ namespace Pack
         }
 
         static Button CardPreview(Border card) => (Button)LogicalTreeHelper.FindLogicalNode(card,"CardPreview");
+
+        // Use the layout boxes only to crop. Find the visible shape in the rendered pixels,
+        // excluding line padding, the switch track and the description below the title.
+        static double InkCenter(BitmapSource image, FrameworkElement root, FrameworkElement element,
+                                Brush brush, int tolerance, out double centroid)
+        {
+            double scale = image.DpiY / 96;
+            var origin = element.TranslatePoint(new Point(), root);
+            int left = (int)Math.Floor(origin.X * scale), top = (int)Math.Floor(origin.Y * scale);
+            int width = (int)Math.Ceiling((origin.X + element.ActualWidth) * scale) - left;
+            int height = (int)Math.Ceiling((origin.Y + element.ActualHeight) * scale) - top;
+            Check(left >= 0 && top >= 0 && left + width <= image.PixelWidth && top + height <= image.PixelHeight,
+                  "Statistics card outside the raster: " + element.Name);
+            var color = ((SolidColorBrush)brush).Color;
+            var pixels = new byte[width * height * 4];
+            image.CopyPixels(new Int32Rect(left, top, width, height), pixels, width * 4, 0);
+            int first = height, last = -1, total = 0;
+            double sum = 0;
+            for (int y = 0; y < height; y++)
+            {
+                int count = 0;
+                for (int x = 0; x < width; x++)
+                {
+                    int i = 4 * (y * width + x);
+                    if (Math.Abs(pixels[i] - color.B) <= tolerance &&
+                        Math.Abs(pixels[i + 1] - color.G) <= tolerance &&
+                        Math.Abs(pixels[i + 2] - color.R) <= tolerance) count++;
+                }
+                if (count < 2) continue;
+                first = Math.Min(first, y);
+                last = y;
+                total += count;
+                sum += count * (y + 0.5);
+            }
+            Check(total > 100 && last - first >= 12, "Insufficient Statistics pixels: " + element.Name);
+            centroid = top + sum / total;
+            return top + (first + last + 1) / 2.0;
+        }
 
         static void CheckUpdateCard(Border card)
         {
@@ -108,7 +153,9 @@ namespace Pack
                     inventory = new System.Web.Script.Serialization.JavaScriptSerializer()
                         .Deserialize<Dictionary<string, string>>(File.ReadAllText(snapshot));
                 Uri opened = null;
-                var ui = new MainWindow(true, uri => opened = uri);
+                int clockReads = 0;
+                DateTime Now() { Interlocked.Increment(ref clockReads); return DateTime.UtcNow; }
+                var ui = new MainWindow(true, uri => opened = uri, Now);
                 var w = ui.window;
                 var clan = (System.Windows.Documents.Hyperlink)w.FindName("Clan");
                 var heading = (TextBlock)w.FindName("BrandTitle");
@@ -180,6 +227,10 @@ namespace Pack
                         Check(Get<TextBlock>("Summary").Text == "Выбрано " + expected.Length,
                               "Update selection includes other packages");
                     }
+                    Get<RadioButton>("Mods").IsChecked = true;
+                    Save("mods-installed", WideWidth, WideHeight);
+                    Get<RadioButton>("Camo").IsChecked = true;
+                    Save("camouflage-installed", WideWidth, WideHeight);
                     Check(!ui.Downloading && before.SequenceEqual(CachedPackages()), "Inventory check fetched a package");
                     Console.WriteLine("OK  " + inventory.Count + " recognized, " + expected.Length + " available updates");
                     ui.RequestExit();
@@ -198,6 +249,7 @@ namespace Pack
                         Directory.CreateDirectory(folder);
                         SaveList("mods-full", catalog.items.Count(i => !i.camo && !i.IsObject));
                         Save("mods");
+                        Save("mods-1269", WideWidth, WideHeight);
                     }
                     Click(Get<Button>("Reset"));
                     Check(!ui.ReadyToInstall && choice.IsChecked == false && !Get<Button>("Apply").IsEnabled,
@@ -245,6 +297,132 @@ namespace Pack
                     // This mode runs from a disposable copy prepared by verify.py.
                     string here = AppDomain.CurrentDomain.BaseDirectory;
                     Check(File.Exists(Path.Combine(here, "isolated-test")), "Expected a temporary test directory");
+                    double expectedWidth = Math.Max(960, Math.Min(SystemParameters.WorkArea.Width - 12,
+                        1136 + 200 / VisualTreeHelper.GetDpi(w).DpiScaleX));
+                    Check(w.MinWidth == 960 && Math.Abs(Math.Max(w.MinWidth, w.Width) - expectedWidth) <= 1,
+                          $"Unexpected startup width {w.Width:F1}, expected {expectedWidth:F1} DIP");
+                    void CheckCardPositions(string tab)
+                    {
+                        Layout(WideWidth, WideHeight);
+                        var entries = list.Children.OfType<Border>().ToArray();
+                        Check(Get<RadioButton>(tab).IsChecked == true && entries.Length > 0, "Empty layout test: " + tab);
+                        TextBlock Title(Border card) => (TextBlock)LogicalTreeHelper.FindLogicalNode(card, "CardTitle");
+                        void CheckPosition(Border card)
+                        {
+                            var title = Title(card);
+                            var box = CardCheckBox(card);
+                            var knob = (Border)box.Template.FindName("Thumb", box);
+                            double top = title.TranslatePoint(new Point(), card).Y;
+                            double expectedTop = card.BorderThickness.Top + (tab == "Updates" ? 26 : 11);
+                            double center = knob.TranslatePoint(new Point(0, knob.ActualHeight / 2), card).Y;
+                            // Segoe UI's visible letters sit slightly below the middle of the line box.
+                            double firstLine = top + Math.Min(title.ActualHeight, 24) / 2 + 2;
+                            Check(title.ActualHeight >= 20 && Math.Abs(top - expectedTop) <= 2,
+                                  $"{tab} {card.Tag}: title starts at {top:F1}, expected {expectedTop:F1} DIP");
+                            Check(knob.ActualHeight > 0 && Math.Abs(center - firstLine) <= 2,
+                                  $"{tab} {card.Tag}: switch at {center:F1}, first line at {firstLine:F1} DIP");
+                            if (tab != "Updates")
+                            {
+                                var size = (TextBlock)LogicalTreeHelper.FindLogicalNode(card, "CardStatus");
+                                double label = size.TranslatePoint(new Point(0, size.ActualHeight/2), card).Y;
+                                double gearLevel = card.ActualHeight - card.BorderThickness.Bottom - 21;
+                                Check(Math.Abs(label - gearLevel) <= 2, $"Misaligned size on {card.Tag}: {label} vs {gearLevel}");
+                            }
+                        }
+                        foreach (var card in entries) CheckPosition(card);
+                        // Force a real word wrap without depending on the current catalog's longest name.
+                        var sample = Title(entries[0]);
+                        string originalText = sample.Text;
+                        double originalWidth = sample.MaxWidth;
+                        try
+                        {
+                            sample.Text = "Настройка индикатора пробития";
+                            sample.MaxWidth = 165;
+                            Layout(WideWidth, WideHeight);
+                            Check(sample.ActualHeight >= 40, "Title did not wrap: " + tab);
+                            CheckPosition(entries[0]);
+                        }
+                        finally
+                        {
+                            sample.Text = originalText;
+                            sample.MaxWidth = originalWidth;
+                            Layout(WideWidth, WideHeight);
+                        }
+                        Console.WriteLine("OK  " + tab + " title inset and first-line switch alignment");
+                    }
+                    void CheckStatisticsPixels()
+                    {
+                        var viewer = Get<ScrollViewer>("Scroll");
+                        var card = Card(catalog.items.Single(i => i.key == "EnchantressII_Statistics"));
+                        var title = (TextBlock)LogicalTreeHelper.FindLogicalNode(card, "CardTitle");
+                        var box = CardCheckBox(card);
+                        var knob = (Border)box.Template.FindName("Thumb", box);
+                        double largest = 0;
+                        foreach (int width in new[] { 960, 1136, WideWidth })
+                        {
+                            Layout(width, WideHeight);
+                            viewer.ScrollToVerticalOffset(Math.Max(0, card.TranslatePoint(new Point(), list).Y - 8));
+                            Layout(width, WideHeight);
+                            Check(title.ActualHeight < 30, "Expected a single-line Statistics title");
+                            var image = new RenderTargetBitmap((int)Math.Ceiling(width * 1.5),
+                                (int)Math.Ceiling(WideHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+                            image.Render(root);
+                            double circle = InkCenter(image, root, knob, knob.Background, 28, out _);
+                            double letters = InkCenter(image, root, title, title.Foreground, 75, out var centroid);
+                            double delta = circle - letters;
+                            Console.WriteLine(FormattableString.Invariant(
+                                $"Statistics 144 DPI {width} DIP: knob={circle:F1} text={letters:F1} delta={delta:+0.0;-0.0;0.0} px, ink centroid delta={circle - centroid:+0.00;-0.00;0.00} px"));
+                            largest = Math.Max(largest, Math.Abs(delta));
+                        }
+                        viewer.ScrollToHome();
+                        Layout(WideWidth, WideHeight);
+                        Check(largest <= 1.5, "Statistics knob and visible title differ by more than 1.5 px at 150%");
+                    }
+                    void CheckScrollbar()
+                    {
+                        var viewer = Get<ScrollViewer>("Scroll");
+                        viewer.ScrollToHome();
+                        Layout(WideWidth, WideHeight);
+                        var bar = (ScrollBar)viewer.Template.FindName("PART_VerticalScrollBar", viewer);
+                        Check(viewer.ScrollableHeight > 0 && bar?.Visibility == Visibility.Visible && bar.ActualWidth >= 16,
+                              "Expected a usable vertical scrollbar on the catalog");
+                        var track = (Track)bar.Template.FindName("PART_Track", bar);
+                        var thumb = track.Thumb;
+                        Check(track.Orientation == Orientation.Vertical && track.IsDirectionReversed &&
+                              thumb.IsHitTestVisible && thumb.ActualHeight > 0 && thumb.ActualWidth >= 16 &&
+                              VisualTreeHelper.GetChild(thumb, 0) is Panel surface && surface.Background != null &&
+                              Math.Abs(surface.ActualWidth - thumb.ActualWidth) <= 1 &&
+                              Math.Abs(thumb.ActualWidth - track.ActualWidth) <= 1,
+                              "Scroll thumb does not fill the track's hit area");
+                        var handle = (Border)thumb.Template.FindName("Handle", thumb);
+                        Check(handle != null && Math.Abs(handle.ActualWidth - 8) <= 0.5 && handle.Opacity == 1 &&
+                              handle.Background is SolidColorBrush fill && fill.Color.A == 255 && fill.Opacity == 1,
+                              "Missing visible scroll handle");
+                        foreach (var state in new[] { UIElement.IsMouseOverProperty, Thumb.IsDraggingProperty })
+                            Check(thumb.Template.Triggers.OfType<Trigger>().Any(t => t.Property == state && Equals(t.Value, true) &&
+                                  t.Setters.OfType<Setter>().Any(s => s.TargetName == handle.Name &&
+                                      s.Property == FrameworkElement.WidthProperty && Equals(s.Value, 12d))),
+                                  "Thumb does not expand on " + state.Name);
+                        void Page(RepeatButton button, int direction)
+                        {
+                            double before = viewer.VerticalOffset;
+                            double y = thumb.TranslatePoint(new Point(), track).Y;
+                            var command = button?.Command as RoutedCommand;
+                            var target = button?.CommandTarget ?? button;
+                            Check(command != null && button.IsHitTestVisible && button.ActualHeight > 0 &&
+                                  command.CanExecute(button.CommandParameter, target), "Missing active page button");
+                            command.Execute(button.CommandParameter, target);
+                            Layout(WideWidth, WideHeight);
+                            Check((viewer.VerticalOffset - before) * direction > 0 &&
+                                  (thumb.TranslatePoint(new Point(), track).Y - y) * direction > 0,
+                                  "Page command did not move both the list and the thumb");
+                        }
+                        Page(track.IncreaseRepeatButton, 1);
+                        Page(track.DecreaseRepeatButton, -1);
+                        viewer.ScrollToHome();
+                        Layout(WideWidth, WideHeight);
+                        Console.WriteLine("OK  Full-width scrollbar thumb and both page commands");
+                    }
                     // Closing one test window must not shut down the dispatcher used by the next one.
                     app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                     var item = catalog.items.Single(i => i.key == "TankMan");
@@ -262,7 +440,7 @@ namespace Pack
                     void Reopen()
                     {
                         Check(ui.Closed, "Previous window still open");
-                        ui = new MainWindow(true, uri => opened = uri);
+                        ui = new MainWindow(true, uri => opened = uri, Now);
                         w = ui.window;
                         root = (FrameworkElement)w.Content;
                         list = Get<Grid>("List");
@@ -311,10 +489,98 @@ namespace Pack
                     void CheckWaiting()
                     {
                         Check(!Get<CheckBox>("DeleteOldVersions").IsEnabled, "Deletion option available while waiting");
-                        Check(!ui.Closed && w.IsEnabled && apply.IsEnabled && ui.ReadyToInstall &&
+                        Check(ui.Waiting && !ui.Closed && w.IsEnabled && apply.IsEnabled && ui.ReadyToInstall &&
                               Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
                               Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
-                              !Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state");
+                              Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state with catalog check enabled");
+                    }
+                    void BeginDeferredCheck()
+                    {
+                        var button = Get<Button>("Check");
+                        Check(ui.Waiting && button.IsEnabled, "Manual check disabled during the wait");
+                        Click(button);
+                        Check(!button.IsEnabled && ui.Waiting && apply.IsEnabled && !list.IsEnabled && !ui.Downloading,
+                              "Checking the catalog should block a repeat check but allow cancelling the wait");
+                    }
+                    void DuringDiscovery(Action action)
+                    {
+                        using (File.Open(Path.Combine(here, "sandbox", "discovery.json.lock"),
+                                         FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        {
+                            int previous = clockReads;
+                            BeginDeferredCheck();
+                            // Discovery timestamps the result after closing the catalog stream.
+                            Wait(() => clockReads > previous, "Catalog read did not reach discovery");
+                            Check(!Get<Button>("Check").IsEnabled, "Expected pending discovery write");
+                            action();
+                        }
+                    }
+                    string newerCatalog = Path.Combine(here, "newer-update.json");
+                    Item newer;
+                    using (var stream = File.OpenRead(newerCatalog))
+                        newer = Catalog.Read(stream).items.Single(i => i.id == item.id);
+                    Check(new Version(newer.version) > new Version(item.version) && newer.sha256 != item.sha256,
+                          "Expected a newer, distinct update package");
+                    void CheckNewerOffered()
+                    {
+                        OpenUpdates();
+                        Check(list.Children.Count == 1 && (string)((Border)list.Children[0]).Tag == newer.file,
+                              "Lost the newer version after a stale catalog response");
+                        var pick = CardCheckBox(Card(newer));
+                        Check(pick.IsEnabled && pick.IsChecked == false && !ui.ReadyToInstall && !apply.IsEnabled,
+                              "The replacement version must require a fresh selection");
+                    }
+                    void RefreshWhileWaiting(bool discard, bool testNews)
+                    {
+                        string mirror = Path.Combine(here, catalog.tag, "catalog.json");
+                        string addition = Path.Combine(here, "with-news.json");
+                        var initial = File.ReadAllBytes(mirror);
+                        var cache = CachedPackages();
+                        var newsTab = Get<RadioButton>("News");
+                        string priorCount = Get<TextBlock>("NewsCount").Text;
+                        void Refresh()
+                        {
+                            BeginDeferredCheck();
+                            Wait(() => Get<Button>("Check").IsEnabled, "Cannot retry a deferred catalog check");
+                            CheckWaiting();
+                            Check(ui.DeferredChoice(item, discard) && Get<CheckBox>("DeleteOldVersions").IsChecked == discard &&
+                                  CardCheckBox(Card(item)).IsChecked == true && cache.SequenceEqual(CachedPackages()) &&
+                                  !ui.Downloading, "Refresh changed the pending package, deletion policy or cache");
+                            Unchanged();
+                        }
+                        void CheckNews()
+                        {
+                            File.WriteAllText(mirror, "{");
+                            Refresh();
+                            Check(Get<TextBlock>("NewsCount").Text == priorCount, "Broken catalog changed News");
+                            File.Copy(addition, mirror, true);
+                            Refresh();
+                            Check(newsTab.Visibility == Visibility.Visible && newsTab.IsEnabled &&
+                                  int.Parse(Get<TextBlock>("NewsCount").Text) == int.Parse(priorCount) + 1,
+                                  "New public mod not discovered while waiting");
+                            newsTab.IsChecked = true;
+                            CheckCardPositions("News");
+                            Item extra;
+                            using (var stream = File.OpenRead(addition))
+                                extra = Catalog.Read(stream).items.Single(i => i.key == "EnchantressII_TestAddon");
+                            var choice = CardCheckBox(Card(extra));
+                            Check(choice.IsChecked == false && !choice.IsEnabled && !ui.PreviewRequested(extra) &&
+                                  ui.DeferredChoice(item, discard), "News changed the confirmed installation");
+                            OpenUpdates();
+                            CheckWaiting();
+                            Check(cache.SequenceEqual(CachedPackages()), "News triggered a package download");
+                            Console.WriteLine("OK  Manual catalog check during wait, failure, retry and unselected news");
+                        }
+                        try
+                        {
+                            if (testNews) CheckNews();
+                            File.Copy(newerCatalog, mirror, true);
+                            Refresh();
+                            // A stale mirror must not erase the replacement discovered above.
+                            File.WriteAllBytes(mirror, initial);
+                            Refresh();
+                        }
+                        finally { File.WriteAllBytes(mirror, initial); }
                     }
                     void SubmitAndWait()
                     {
@@ -361,7 +627,18 @@ namespace Pack
                     Get<RadioButton>("Mods").IsChecked = true;
                     Check(LogicalTreeHelper.FindLogicalNode(Card(configurable), "CardGear") is Button,
                           "Configurable mod missing settings on Mods");
+                    Directory.CreateDirectory(folder);
+                    CheckCardPositions("Mods");
+                    CheckStatisticsPixels();
+                    CheckScrollbar();
+                    Save("mods-1269", WideWidth, WideHeight);
+                    Get<RadioButton>("Camo").IsChecked = true;
+                    CheckCardPositions("Camo");
+                    Save("camouflage-1269", WideWidth, WideHeight);
+                    Get<RadioButton>("Objects").IsChecked = true;
+                    CheckCardPositions("Objects");
                     OpenUpdates();
+                    CheckCardPositions("Updates");
                     CheckUpdateCard(ui.TestUpdateCard(configurable));
                     SelectUpdate();
                     Check(CachedPackages().Length == 0, "Default or update selection fetched a package");
@@ -384,7 +661,12 @@ namespace Pack
                     Check(Get<CheckBox>("DeleteOldVersions").IsChecked == true, "Lost opt-in after file lock");
                     InstallDialog.TestDialog = dialog => Answer(dialog, "После закрытия игры", false);
                     Restore(fallback);
-                    apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    // Hold a real catalog read open past cancellation. Its late completion
+                    // must not change this selection or the next wait.
+                    DuringDiscovery(() => {
+                        Click(apply);
+                        Check(!ui.Waiting && Get<Button>("Check").IsEnabled, "Cancel during check left a pending wait");
+                    });
                     CheckCancelled(fallback, true);
                     var cancelled = SubmitAndHide();
                     // A delayed callback from the previous tray icon must not affect a new wait.
@@ -468,6 +750,45 @@ namespace Pack
 
                     Reopen();
                     SelectUpdate();
+                    SubmitAndWait();
+                    RefreshWhileWaiting(true, testNews: false);
+                    Click(apply);
+                    Wait(() => !ui.Waiting && list.IsEnabled, "Could not cancel after a version change");
+                    CheckNewerOffered();
+                    Click(Get<Button>("Check"));
+                    CheckNewerOffered();
+                    Unchanged();
+                    ui.RequestExit();
+                    Console.WriteLine("OK  Cancelled wait revealed newer update without installing or selecting it");
+
+                    Reopen();
+                    SelectUpdate();
+                    SubmitAndWait();
+                    string liveCatalog = Path.Combine(here, catalog.tag, "catalog.json");
+                    var initialCatalog = File.ReadAllBytes(liveCatalog);
+                    try
+                    {
+                        File.Copy(Path.Combine(here, "withdrawn.json"), liveCatalog, true);
+                        void ExitGame() { gameOpen = false; ui.ResumeAfterExit(); }
+                        if (args.Contains("--delete-old")) DuringDiscovery(ExitGame);
+                        else
+                        {
+                            BeginDeferredCheck();
+                            OpenUpdates();
+                            CheckWaiting();
+                            ExitGame();
+                        }
+                        Check(!ui.Waiting && !ui.Downloading && !ui.ReadyToInstall &&
+                              Get<TextBlock>("Status").Text.Contains("снят с публикации"),
+                              "Withdrawn update must stop the pending installation");
+                        Unchanged();
+                    }
+                    finally { File.WriteAllBytes(liveCatalog, initialCatalog); }
+                    ui.RequestExit();
+                    Console.WriteLine("OK  Withdrawn update stopped before installation");
+
+                    Reopen();
+                    SelectUpdate();
                     bool discard = args.Contains("--delete-old");
                     Get<CheckBox>("DeleteOldVersions").IsChecked = discard;
                     Directory.CreateDirectory(folder);
@@ -481,14 +802,44 @@ namespace Pack
                           square.Background.ToString() == (discard ? "#FFFF6C79" : "#FF25151D"), "Wrong checkbox color");
                     SubmitAndWait();
                     Check(option.IsChecked == discard, "Lost backup policy while waiting");
-                    gameOpen = false;
+                    RefreshWhileWaiting(discard, testNews: true);
+                    if (discard)
+                    {
+                        try
+                        {
+                            File.Copy(newerCatalog, liveCatalog, true);
+                            using (var worker = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
+                            {
+                                Check(worker.WaitOne(0), "Another installer is already running");
+                                try
+                                {
+                                    DuringDiscovery(() => {
+                                        gameOpen = false;
+                                        ui.ResumeAfterExit();
+                                        Check(!ui.Waiting, "Game exit blocked by catalog request");
+                                    });
+                                    Wait(() => !w.IsEnabled, "Deferred queue did not reach the installation phase");
+                                    Thread.Sleep(150);
+                                    Pump();
+                                    Check(!w.IsEnabled && !File.Exists(latest), "Overlapping update lost the queue or wrote a file");
+                                }
+                                finally { worker.ReleaseMutex(); }
+                            }
+                        }
+                        finally { File.WriteAllBytes(liveCatalog, initialCatalog); }
+                    }
+                    else gameOpen = false;
                     Wait(() => !ui.Waiting && !ui.Downloading && w.IsEnabled && list.IsEnabled &&
                          File.Exists(Path.Combine(folderForMods, item.file)), "Timed installation did not finish");
                     Pump();
                     Check(!ui.Closed && !ui.HiddenToTray && ui.Tray?.Visible != true &&
                           !ui.ReadyToInstall && !File.Exists(original), "Deferred install closed or hid the window");
+                    Check(!File.Exists(Path.Combine(folderForMods, newer.file)) &&
+                          File.ReadAllBytes(latest).SequenceEqual(File.ReadAllBytes(source)),
+                          "Deferred installation did not use the confirmed package");
+                    CheckNewerOffered();
                     ui.RequestExit();
-                    Console.WriteLine("OK  Timed resume installed the update and kept the installer open");
+                    Console.WriteLine("OK  Timed resume installed only the confirmed package and offered its replacement");
 
                     Reopen();
                     OpenUpdates();
@@ -692,6 +1043,7 @@ namespace Pack
                 Get<RadioButton>("Camo").IsChecked = true;
                 SaveList("styles-full", catalog.items.Count(i => i.camo));
                 Save("camouflage");
+                Save("camouflage-1269", WideWidth, WideHeight);
                 void CheckTab(IEnumerable<Item> items)
                 {
                     var actual = list.Children.OfType<Border>().Select(b => (string)b.Tag).OrderBy(f => f);

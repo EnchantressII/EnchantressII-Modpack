@@ -23,6 +23,60 @@ namespace Pack
             if (!condition) throw new InvalidOperationException(message);
         }
 
+        // Same-version recovery may inspect and run only the existing tray task.
+        // The stub deliberately cannot register tasks or change their triggers.
+        internal sealed class TrayScheduler
+        {
+            public bool Enabled = true;
+            public int State = 3, Count = 1, Type = 0, Starts;
+            public string Path, Arguments = "--tray";
+            public TrayScheduler GetFolder(string folder) => folder == @"\" ? this : throw new Exception(folder);
+            public TrayScheduler GetTask(string name) =>
+                name.StartsWith("EnchantressII Modpack Tray ", StringComparison.Ordinal) ? this : throw new Exception(name);
+            public TrayScheduler Definition => this;
+            public TrayScheduler Actions => this;
+            public TrayScheduler Item(int index) => index == 1 ? this : throw new Exception("Invalid task index");
+            public void Run(object args) { Starts++; State = 4; }
+        }
+
+        static void CheckTrayRestart(string home, Catalog catalog)
+        {
+            var tag = catalog.InstallerTag;
+            string versionFile = Path.Combine(home, "worker-version.txt");
+            var worker = Path.Combine(Directory.CreateDirectory(Path.Combine(home, "worker", tag)).FullName, Feed.InstallerName(tag));
+            File.Copy(typeof(BackgroundTests).Assembly.Location, worker);
+            File.WriteAllText(versionFile, tag);
+            var opt = new DesktopOptions { tray = true };
+            opt.Save(home);
+            var scheduler = new TrayScheduler { Path = worker };
+            UpdateTask.TestScheduler = () => scheduler;
+            try
+            {
+                UpdateTask.Migrate(home, catalog, opt, true);
+                UpdateTask.Migrate(home, catalog, opt, true);
+                Need(scheduler.Starts == 1, "Reopen did not restore exactly one tray");
+                scheduler.State = 3;
+                scheduler.Arguments = "--auto-update";
+                UpdateTask.EnsureTray(home, tag, CancellationToken.None);
+                scheduler.Arguments = "--tray";
+                scheduler.Enabled = false;
+                UpdateTask.EnsureTray(home, tag, CancellationToken.None);
+                scheduler.Enabled = true;
+                scheduler.Path = worker + ".other";
+                UpdateTask.EnsureTray(home, tag, CancellationToken.None);
+                scheduler.Path = worker;
+                UpdateTask.EnsureTray(home, tag, new CancellationToken(true));
+                File.WriteAllText(versionFile, "v99.0.0");
+                UpdateTask.EnsureTray(home, tag, CancellationToken.None);
+                File.WriteAllText(versionFile, tag);
+                new DesktopOptions().Save(home);
+                UpdateTask.EnsureTray(home, tag, CancellationToken.None);
+                Need(scheduler.Starts == 1, "Restarted a disabled, stale or unrelated task");
+            }
+            finally { UpdateTask.TestScheduler = null; }
+            Console.WriteLine("OK  Manual reopen restores one matching tray task without scheduling an update");
+        }
+
         static void Ui(string home, string root, Catalog catalog)
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -111,10 +165,13 @@ namespace Pack
                 var home = Path.Combine(here, "sandbox");
                 var client = Path.Combine(home, "Client");
                 var catalog = Catalog.BuiltIn();
+                CheckTrayRestart(Path.Combine(here, "tray-recovery"), catalog);
                 var feed = new Feed(catalog, Path.Combine(home, "cache"), testEndpoint: args[0]);
                 var auto = new AutoUpdate(home, catalog, feed, true);
                 bool game = false;
                 Installer.TestClientRunning = requested => { Need(requested == client, "Real client"); return game; };
+                // This profile has seen the built-in news. Only the extra mirror item is new.
+                new DiscoveryHistory(home, catalog).Observe(catalog.items, DateTime.UtcNow.AddDays(-2));
                 Ui(home, client, catalog);
                 File.WriteAllText(Path.Combine(home, "client.txt"), client);
                 var now = DateTime.UtcNow;

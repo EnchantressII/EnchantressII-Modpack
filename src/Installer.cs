@@ -345,8 +345,8 @@ namespace Pack
             Apply(target, selected, deleteOldVersions, null);
 
         public static string Apply(string target, Dictionary<Item, string> selected, bool deleteOldVersions,
-                                   IEnumerable<Removal> removals, Action commit = null) =>
-            WithLock(target, selected, false, deleteOldVersions, removals, commit);
+                                   IEnumerable<Removal> removals, Action commit = null, bool deferred = false) =>
+            WithLock(target, selected, false, deleteOldVersions, removals, commit, deferred);
 
         // Only a one-time choice in the interactive installer can request a live installation.
         // Never persist this option in a profile or pass it to the background worker.
@@ -360,18 +360,21 @@ namespace Pack
             WithLock(target, selected, true, deleteOldVersions, removals, commit);
 
         static string WithLock(string target, Dictionary<Item, string> selected, bool immediate, bool deleteOldVersions,
-                               IEnumerable<Removal> removals, Action commit)
+                               IEnumerable<Removal> removals, Action commit, bool deferred = false)
         {
             var requests = removals?.ToArray() ?? Array.Empty<Removal>();
             if (selected.Count == 0 && requests.Length == 0) return "";
-            return WithInstallLock(() => ApplyExclusive(new DirectoryInfo(target), selected, immediate, deleteOldVersions, requests, commit));
+            // An automatic update and a confirmed queue can wake on the same game exit.
+            // Only the queue waits briefly. ApplyExclusive then rechecks the game and files.
+            return WithInstallLock(() => ApplyExclusive(new DirectoryInfo(target), selected, immediate,
+                deleteOldVersions, requests, commit), deferred ? 5000 : 0);
         }
 
-        internal static T WithInstallLock<T>(Func<T> action)
+        internal static T WithInstallLock<T>(Func<T> action, int timeoutMs = 0)
         {
             using (var mutex = new Mutex(false, @"Local\EnchantressII_Modpack_Install"))
             {
-                try { Require(mutex.WaitOne(0), "Уже выполняется другая установка модов."); }
+                try { Require(mutex.WaitOne(timeoutMs), "Уже выполняется другая установка модов."); }
                 catch (AbandonedMutexException) { /* Acquired after a previous installer exited. */ }
                 try { return action(); }
                 finally { mutex.ReleaseMutex(); }

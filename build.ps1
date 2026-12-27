@@ -62,19 +62,35 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Compilation failed $path" }
         Write-Output "Built $path"
     }
+    $app += 'src/InstalledApp.cs'
+    $toolName = 'EnchantressII_Uninstall.exe'
+    $tool = "out/$toolName"
+    $toolInfo = 'out/UninstallInfo.g.cs'
+    @(
+        'using System.Reflection;'
+        '[assembly: AssemblyTitle("EnchantressII Uninstaller")]'
+        '[assembly: AssemblyProduct("EnchantressII Uninstaller")]'
+        "[assembly: AssemblyVersion(`"$version.0`")]"
+        "[assembly: AssemblyFileVersion(`"$version.0`")]"
+        "[assembly: AssemblyInformationalVersion(`"$version`")]"
+    ) | Set-Content -LiteralPath $toolInfo -Encoding Ascii
+    $toolSources = $engine + @($toolInfo,'src/InstalledApp.cs','src/UninstallFiles.cs','src/UninstallCache.cs',
+        'src/UninstallBackground.cs','src/Uninstaller.cs','src/UninstallMods.cs','src/BoostCatalog.cs','src/BoostDownload.cs',$manifest,
+        '/resource:src/Uninstall.xaml,Uninstall.xaml','/resource:src/assets/brand.png,brand.png','/win32icon:src/assets/brand.ico')
+    Build-Executable $tool ($toolSources + '/target:winexe' + '/main:Pack.Uninstaller')
     $fileName = "EnchantressII_v$version.exe"
     $exe = Join-Path $release $fileName
-    Build-Executable $exe ($app + $ui + '/target:winexe')
+    Build-Executable $exe ($app + $ui + "/resource:$tool,$toolName" + '/target:winexe')
     # 1.0.2 looks up this exact name in the checksum list and release.
     if (!$LocalVersion) { Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe') }
     # Check the final PE, including resources added by any future build steps.
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
     if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'Unexpected installer version.' }
-    $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png') +
+    $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png',$toolName) +
         @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -EQ '.png' | ForEach-Object { "previews/$($_.Name)" })
     if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
-        throw 'Unexpected installer resources. Only the catalog and interface assets are allowed.'
+        throw 'Unexpected installer resources. Only the catalog, interface assets and uninstaller are allowed.'
     }
     Build-Executable 'out/Preview.exe' ($app + $ui + '/target:winexe' + '/define:DEMO')
     $client = 'out/sandbox/Client'
@@ -110,6 +126,8 @@ try {
         Build-Executable 'out/ResidentTray.exe' @($manifest,'src/ResidentTray.cs','tests/TrayDpi.cs','tests/ResidentTray.cs','/resource:src/assets/brand.png,brand.png','/target:exe','/main:Pack.ResidentTrayTests')
         Build-Executable 'out/TraySmoke.exe' ($app + $ui + 'tests/TrayDpi.cs' + 'tests/TraySmoke.cs' + '/target:exe' + '/main:Pack.TraySmoke' + '/define:DEMO')
         $common += '/define:ISOLATED_TESTS'
+        Build-Executable 'out/UninstallTests.exe' ($toolSources + "/resource:$tool,$toolName" +
+            'tests/Uninstall.cs' + 'tests/UninstallBackground.cs' + 'tests/UninstallMods.cs' + '/target:exe' + '/main:Pack.UninstallTests')
         Build-Executable 'out/SettingsTests.exe' ($app + $ui + 'tests/ModSettings.cs' + '/target:exe' + '/main:Pack.SettingsTests')
         Build-Executable 'out/EditorAccess.exe' ($app + $ui + 'tests/EditorAccess.cs' + '/target:exe' + '/main:Pack.EditorAccess')
         Build-Executable 'out/Background.exe' ($app + $ui + 'tests/Background.cs' + '/target:exe' + '/main:Pack.BackgroundTests')

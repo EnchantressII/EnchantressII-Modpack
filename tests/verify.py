@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+from discovery import package
 from mirror import ROOT, check_requests, mirror
 
 
@@ -32,6 +33,22 @@ def check_ui_update(catalog, release, delete_old=False):
         added = [row for row in catalog["items"] if row["key"] in requested]
         for name in (item["file"], "catalog.json", *(row["file"] for row in added)):
             shutil.copyfile(release / name, assets / name)
+        # A same-release public addition appears while the original update is waiting.
+        # Supply the real archive so unintended downloads are caught by the cache checks.
+        extra = package(assets, "EnchantressII_TestAddon", "enchantressii.testaddon", "1.0.0",
+                        "Компас", "Показывает направление движения.", "Интерфейс")
+        extra.update(bundled=False, packageTag=catalog["tag"])
+        refreshed = dict(catalog, items=[*catalog["items"], extra], newIds=[*catalog.get("newIds", []), extra["id"]])
+        (work / "with-news.json").write_text(json.dumps(refreshed, ensure_ascii=False), encoding="utf-8")
+        # A second version of the already confirmed update becomes available before exit.
+        prefix, patch = item["version"].rsplit(".", 1)
+        newer = package(assets, item["key"], item["id"], f"{prefix}.{int(patch) + 1}",
+                        item["title"], item["description"], item["group"])
+        newer.update(packageTag=catalog["tag"])
+        upgraded = dict(catalog, items=[newer if row["id"] == item["id"] else row for row in catalog["items"]])
+        (work / "newer-update.json").write_text(json.dumps(upgraded, ensure_ascii=False), encoding="utf-8")
+        withdrawn = dict(catalog, items=[row for row in catalog["items"] if row["id"] != item["id"]])
+        (work / "withdrawn.json").write_text(json.dumps(withdrawn, ensure_ascii=False), encoding="utf-8")
         # A poster is available, but its GIF is intentionally missing in this fixture.
         posters = work / "previews" / "mods"
         posters.mkdir(parents=True)

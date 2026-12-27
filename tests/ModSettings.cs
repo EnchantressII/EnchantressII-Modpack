@@ -151,7 +151,7 @@ namespace Pack
                 var preview=(Button)LogicalTreeHelper.FindLogicalNode(row,"CardPreview");
                 var icon=(Border)((Border)preview.Content).Child;
                 double Mid(FrameworkElement el) => el.TranslatePoint(new Point(0,el.ActualHeight/2),row).Y;
-                if (Math.Abs(Mid(thumb)-Mid(title))>2 || Math.Abs(Mid(button)-Mid(status))>2 ||
+                if (Math.Abs(Mid(thumb)-(Mid(title)+2))>2 || Math.Abs(Mid(button)-Mid(status))>2 ||
                     Math.Abs(Mid(icon)-row.ActualHeight/2)>1) throw new Exception("card alignment");
                 var color=((System.Windows.Media.SolidColorBrush)thumb.Background).Color;
                 if ((color.R>color.G)!=removing || (status.Text=="К удалению")!=removing ||

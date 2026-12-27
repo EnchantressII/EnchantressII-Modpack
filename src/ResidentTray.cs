@@ -29,6 +29,15 @@ namespace Pack
         // commands local to this Windows session, profile and installer version.
         static string Channel(string home) => Instance(home) + "_v" + Assembly.GetExecutingAssembly().GetName().Version;
 
+        internal static bool IsRunning(string home) => IsSet(Channel(home) + "_Resident");
+        internal static bool HasWindow(string home, Version version)
+        {
+            string channel = Instance(home) + "_v" + version.ToString(3) + ".0";
+            if (!EventWaitHandle.TryOpenExisting(channel + "_Activate", out var signal)) return false;
+            signal.Dispose();
+            return true;
+        }
+
         static bool Send(string name)
         {
             if (!EventWaitHandle.TryOpenExisting(name, out var signal)) return false;
@@ -46,6 +55,7 @@ namespace Pack
             readonly string channel;
             readonly EventWaitHandle activate, exit, cancel, waiting;
             readonly RegisteredWaitHandle onActivate, onExit, onCancel;
+            Mutex fallback;
             int disposed;
 
             internal static WindowSession TryOpen(string home, Action activate, Action exit, Action cancel)
@@ -83,6 +93,27 @@ namespace Pack
                 }, null, Timeout.Infinite, false);
 
             internal bool ResidentVisible => IsSet(channel + "_Visible");
+            internal bool ResidentStartingOrRunning => IsSet(channel + "_Resident");
+
+            // Both the WPF window and the worker own their icons on an STA thread.
+            // Serialize the actual NotifyIcon lifetimes, not just the visibility checks.
+            internal bool TryOwnFallback()
+            {
+                if (ResidentStartingOrRunning) return false;
+                if (fallback != null) return true;
+                var gate = new Mutex(false, channel + "_Icon");
+                if (Acquire(gate, 0)) { fallback = gate; return true; }
+                gate.Dispose();
+                return false;
+            }
+
+            internal void ReleaseFallback()
+            {
+                if (fallback == null) return;
+                fallback.ReleaseMutex();
+                fallback.Dispose();
+                fallback = null;
+            }
 
             internal void SetWaiting(bool waiting)
             {
@@ -93,6 +124,7 @@ namespace Pack
             public void Dispose()
             {
                 if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+                ReleaseFallback();
                 onActivate?.Unregister(null);
                 onExit?.Unregister(null);
                 onCancel?.Unregister(null);
@@ -128,7 +160,23 @@ namespace Pack
                 using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, name + "_Stop");
                 using var gate = new Mutex(false, name);
                 if (!Acquire(gate, 0)) return 0;
-                try { if (enabled == null || enabled()) Show(Directory.CreateDirectory(home).FullName, signal); }
+                try
+                {
+                    if (enabled != null && !enabled()) return 0;
+                    string channel = Channel(home);
+                    // Announce the handoff before waiting for a temporary window icon.
+                    // Only this process holds the signal open between checks, so a crash
+                    // automatically makes the fallback available again.
+                    using var resident = new EventWaitHandle(true, EventResetMode.ManualReset, channel + "_Resident");
+                    using var icon = new Mutex(false, channel + "_Icon");
+                    if (!Acquire(icon, 5000)) return 1;
+                    try
+                    {
+                        if (!signal.WaitOne(0) && (enabled == null || enabled()))
+                            Show(Directory.CreateDirectory(home).FullName, signal);
+                    }
+                    finally { icon.ReleaseMutex(); }
+                }
                 finally { gate.ReleaseMutex(); }
                 return 0;
             }

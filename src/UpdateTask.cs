@@ -11,13 +11,20 @@ namespace Pack
     // One short-lived check and, only if requested, a separate per-session tray icon.
     internal static class UpdateTask
     {
-        static string User => WindowsIdentity.GetCurrent().User.Value;
-        static string Name => "EnchantressII Modpack " + User;
-        static string TrayName => "EnchantressII Modpack Tray " + User;
+        internal static string User => WindowsIdentity.GetCurrent().User.Value;
+        internal static string Name => "EnchantressII Modpack " + User;
+        internal static string TrayName => "EnchantressII Modpack Tray " + User;
         const int InteractiveToken = 3;
 
-        static dynamic Scheduler()
+#if ISOLATED_TESTS
+        internal static Func<dynamic> TestScheduler;
+#endif
+
+        internal static dynamic Scheduler()
         {
+#if ISOLATED_TESTS
+            if (TestScheduler != null) return TestScheduler();
+#endif
             dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
             scheduler.Connect();
             return scheduler;
@@ -54,7 +61,7 @@ namespace Pack
         internal static string DefinitionXml(bool tray = false) =>
             Definition(Scheduler(), Assembly.GetExecutingAssembly().Location, tray).XmlText;
 
-        static void Delete(dynamic root, string name)
+        internal static void Delete(dynamic root, string name)
         {
             try { root.DeleteTask(name, 0); }
             catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { }
@@ -126,6 +133,25 @@ namespace Pack
             else File.Delete(saved);
         }
 
+        // A registered logon task can be idle after Exit. Only restart the existing
+        // tray action. Re-registering the check task would reset its two-hour timer.
+        internal static void EnsureTray(string home, string tag, CancellationToken token)
+        {
+            if (token.IsCancellationRequested || ResidentTray.IsRunning(home)) return;
+            string worker = Path.Combine(home, "worker", tag, Feed.InstallerName(tag));
+            if (!File.Exists(worker) || File.ReadAllText(Path.Combine(home, "worker-version.txt")).Trim() != tag)
+                return;
+            dynamic task = Scheduler().GetFolder(@"\").GetTask(TrayName);
+            if (!task.Enabled || (int)task.State != 3) return; // TASK_STATE_READY
+            dynamic actions = task.Definition.Actions;
+            if ((int)actions.Count != 1) return;
+            dynamic action = actions.Item(1);
+            if ((int)action.Type != 0 || !string.Equals((string)action.Path, worker, StringComparison.OrdinalIgnoreCase)
+                || (string)action.Arguments != "--tray") return;
+            if (DesktopOptions.Read(home).tray && !token.IsCancellationRequested && !ResidentTray.IsRunning(home))
+                task.Run(null);
+        }
+
         internal static void Migrate(string home, Catalog builtIn, DesktopOptions options, bool automatic)
         {
             if (!automatic && !options.Enabled) return;
@@ -136,6 +162,7 @@ namespace Pack
             {
                 // A published build can replace a local preview with the same version.
                 CopyWorker(home, tag);
+                if (options.tray) EnsureTray(home, tag, CancellationToken.None);
                 return;
             }
             Configure(home, tag, options, automatic);

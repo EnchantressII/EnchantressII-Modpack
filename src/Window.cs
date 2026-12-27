@@ -88,7 +88,9 @@ namespace Pack
             windowSession = session;
             using (var stream = Catalog.Resource("Main.xaml")) window = (Window)XamlReader.Load(stream);
             window.Height = Math.Min(window.Height, SystemParameters.WorkArea.Height - 12);
-            window.Width = Math.Min(window.Width, SystemParameters.WorkArea.Width - 12);
+            // Increase the starting width by 200 screen pixels at the current Windows scale.
+            double extraWidth = 200 / VisualTreeHelper.GetDpi(window).DpiScaleX;
+            window.Width = Math.Min(window.Width + extraWidth, SystemParameters.WorkArea.Width - 12);
             demo = sandbox;
             var here = AppDomain.CurrentDomain.BaseDirectory;
             var home = demo ? Path.Combine(here, "sandbox") : AutoUpdate.Home;
@@ -170,6 +172,7 @@ namespace Pack
                     PresetSettings();
                     Render();
                 }
+                if (windowSession != null) SyncTray();
                 if (desktop.promptLater && !InBackground) OfferNotifications(false);
                 if (!demo || page != Updates) await CheckForUpdates(page != Updates);
             };
@@ -227,6 +230,9 @@ namespace Pack
             nextCatalogCheck = DateTime.UtcNow.AddHours(2);
             monitor.Tick += (s,e) => RefreshClient();
             monitor.Start();
+            var trayMonitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            trayMonitor.Tick += (s,e) => CheckTray();
+            if (windowSession != null) trayMonitor.Start();
             window.Closing += (s, e) => {
                 if (!exitRequested && !window.Dispatcher.HasShutdownStarted)
                 {
@@ -246,6 +252,8 @@ namespace Pack
                 ClosePreview();
                 EndGameWatch();
                 waiting = false;
+                trayMonitor.Stop();
+                HiddenToTray = false;
                 ReleaseTray();
                 monitor.Stop();
                 DisposeBoost();
@@ -268,6 +276,11 @@ namespace Pack
 
         async Task InitializeClient(string home)
         {
+#if !DEMO && !ISOLATED_TESTS
+            try { await Task.Run(() => InstalledApp.Register(home)); }
+            catch (Exception) { notice = "Не удалось зарегистрировать удаление модпака в Windows."; }
+            if (disposed || exitRequested) return;
+#endif
             try
             {
                 var inventory = await Task.Run(() => {
@@ -386,8 +399,6 @@ namespace Pack
         async void RefreshClient()
         {
             if (disposed || exitRequested) return;
-            if (HiddenToTray && windowSession != null && windowSession.ResidentVisible == (Tray != null))
-                SyncTray();
             if (checking || applying || waiting || confirming || changingOptions || ExplicitSelection) return;
             try
             {
@@ -491,9 +502,139 @@ namespace Pack
             }
         }
 
+        List<Item> ResolveCatalog(Catalog latest, string game)
+        {
+            var next = catalog.Resolve(latest, game);
+            if (clientRoot != null && Installer.GameVersion(clientRoot) != game)
+                throw new InvalidDataException("Версия игры изменилась. Повторите проверку.");
+            foreach (var row in next)
+            {
+                if ((deferredCatalog == null || !deferredCatalog.TryGetValue(row.id, out var prior)) &&
+                    !available.TryGetValue(row.id, out prior)) continue;
+                bool different = row.sha256 != prior.sha256 || row.file != prior.file || row.size != prior.size;
+                if (row.key != prior.key || row.camo != prior.camo || row.IsObject != prior.IsObject ||
+                    new Version(row.version) < new Version(prior.version) || (row.version == prior.version && different))
+                    throw new InvalidDataException("Проверьте версию пакета «" + row.title + "».");
+            }
+            if (promoGame == game)
+                foreach (var item in restricted) PromoSession.CheckConflicts(item, next);
+            return next;
+        }
+
+        void ShowCatalog(IEnumerable<Item> next)
+        {
+            available.Clear();
+            foreach (var row in next) available.Add(row.id, row);
+            var activeArt = new HashSet<string>(available.Values.Select(i => i.MediaKey(false)));
+            foreach (var key in thumbnails.Keys.Where(k => !activeArt.Contains(k)).ToArray())
+                thumbnails.Remove(key);
+        }
+
+        CancellationTokenSource waitingCheck;
+        Dictionary<string,Item> deferredCatalog;
+        string waitingResult;
+
+        // A catalog read must never replace a confirmed download, rescan the inventory
+        // used to validate removals or delay the game-exit handler.
+        async Task CheckWhileWaiting()
+        {
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            var token = request.Token;
+            int number = ++checkNumber;
+            bool CurrentRequest() => !disposed && !exitRequested && waiting && waitingCheck == request &&
+                                     number == checkNumber && !token.IsCancellationRequested;
+            waitingCheck = request;
+            waitingResult = "Проверяю каталог…";
+            bool refreshed = false;
+            Update();
+            try
+            {
+                await Task.Yield();
+                if (!CurrentRequest()) return;
+                var latest = await Task.Run(() => feed.Latest(token), token);
+                if (!CurrentRequest()) return;
+                var next = ResolveCatalog(latest, clientGame);
+                var rows = next.ToDictionary(i => i.id);
+                int added = next.Count(i => !available.ContainsKey(i.id));
+                // Remember withdrawals before waiting on the discovery file lock.
+                // The game can exit while another process is updating that file.
+                var pinned = available.Values.Where(i => selected.ContainsKey(i.id) || removals.ContainsKey(i.id)).ToArray();
+                bool withdrawn = pinned.Any(i => !rows.ContainsKey(i.id));
+                bool changed = withdrawn || pinned.Any(i => rows[i.id].version != i.version || rows[i.id].sha256 != i.sha256);
+                deferredCatalog = changed ? rows : null;
+                bool recorded = history != null;
+                if (recorded)
+                {
+                    var now = clock();
+                    try { await Task.Run(() => history.Observe(next, now), token); }
+                    catch (Exception) { recorded = false; }
+                    if (!CurrentRequest()) return;
+                }
+
+                // Keep showing the exact version the user approved. Reveal a later
+                // replacement when this transaction completes or is cancelled.
+                ShowCatalog(next);
+                foreach (var item in pinned) available[item.id] = item;
+                installerTag = feed.NewInstaller(latest.tag) ? latest.tag : null;
+                checkedFeed = refreshed = true;
+                waitingResult = withdrawn ? "Пакет снят с публикации. Пересмотрите выбор." :
+                    changed ? "Есть новая версия. Очередь сохранена." :
+                    !recorded ? "Не удалось сохранить историю новинок." :
+                    added > 0 ? "Новых пакетов — " + added + "." : "Каталог проверен.";
+            }
+            catch (Exception)
+            {
+                if (CurrentRequest())
+                {
+                    checkedFeed = false;
+                    waitingResult = "Проверка не удалась. Повторите позже.";
+                }
+            }
+            finally
+            {
+                if (waitingCheck == request)
+                {
+                    waitingCheck = null;
+                    if (!disposed && !exitRequested)
+                    {
+                        if (refreshed)
+                        {
+                            double position = Find<ScrollViewer>("Scroll").VerticalOffset;
+                            Render();
+                            if (position > 0) Find<ScrollViewer>("Scroll").ScrollToVerticalOffset(position);
+                            RefreshTray();
+                        }
+                        else Update();
+                    }
+                }
+            }
+        }
+
+        void EndWaitingCheck()
+        {
+            var request = waitingCheck;
+            waitingCheck = null;
+            waitingResult = null;
+            request?.Cancel();
+        }
+
+        void RevealDeferredCatalog()
+        {
+            if (deferredCatalog == null) return;
+            ShowCatalog(deferredCatalog.Values);
+            deferredCatalog = null;
+            foreach (var job in selected.Values.Where(j => !j.item.Restricted).ToArray())
+                if (!available.TryGetValue(job.item.id, out var row) || row.version != job.item.version || row.sha256 != job.item.sha256)
+                    Select(job.item, false);
+            foreach (var id in removals.Keys.Where(id => !available.ContainsKey(id) && !removals[id].Item.Restricted).ToArray())
+                removals.Remove(id);
+        }
+
         internal async Task CheckForUpdates(bool background = false)
         {
-            if (disposed || checking || applying || waiting || confirming || (background && ExplicitSelection)) return;
+            if (disposed || exitRequested || checking || applying || confirming || waitingCheck != null ||
+                (background && (waiting || ExplicitSelection))) return;
+            if (waiting) { await CheckWhileWaiting(); return; }
             int number = ++checkNumber;
             nextCatalogCheck = DateTime.UtcNow.AddHours(2);
             if (!background)
@@ -519,16 +660,8 @@ namespace Pack
                     redraw = true;
                 }
                 var game = inventory?.Game ?? latest.game;
-                var next = catalog.Resolve(latest, game);
-                if (clientRoot != null && Installer.GameVersion(clientRoot) != game)
-                    throw new InvalidDataException("Версия игры изменилась. Повторите проверку.");
+                var next = ResolveCatalog(latest, game);
                 var resolved = next.ToDictionary(i => i.id);
-                foreach (var row in next)
-                    if (available.TryGetValue(row.id, out var prior) &&
-                        (row.key != prior.key || row.camo != prior.camo || row.IsObject != prior.IsObject ||
-                         new Version(row.version) < new Version(prior.version) ||
-                         (row.version == prior.version && row.sha256 != prior.sha256)))
-                        throw new InvalidDataException("Проверьте версию пакета «" + row.title + "».");
                 if (promoGame != null && promoGame != game) LockPromo();
                 feedGame = game;
                 checkedFeed = true;
@@ -544,11 +677,7 @@ namespace Pack
                     changed++;
                     Select(job.item, false);
                 }
-                available.Clear();
-                var activeArt = new HashSet<string>(next.Select(i => i.MediaKey(false)));
-                foreach (var key in thumbnails.Keys.Where(k => !activeArt.Contains(k)).ToArray())
-                    thumbnails.Remove(key);
-                foreach (var row in next) available.Add(row.id, row);
+                ShowCatalog(next);
                 if (inventory != null) SetTarget(inventory);
                 if (!background) notice = "";
                 if (history != null)
@@ -662,6 +791,10 @@ namespace Pack
         internal bool HiddenToTray { get; private set; }
         bool InBackground => HiddenToTray || window.WindowState == WindowState.Minimized;
         internal WaitTray Tray { get; private set; }
+        bool startingTray;
+        DateTime retryTrayAt = DateTime.UtcNow.AddSeconds(3);
+
+        bool NeedsTray => HiddenToTray || (desktop.tray && windowSession != null && !initializing);
 
         internal void RequestExit()
         {
@@ -674,8 +807,8 @@ namespace Pack
         {
             var old = Tray;
             Tray = null;
-            HiddenToTray = false;
-            old?.Dispose();
+            try { old?.Dispose(); }
+            finally { windowSession?.ReleaseFallback(); }
         }
 
         void RestoreFromTray()
@@ -692,7 +825,8 @@ namespace Pack
             window.Show();
             if (window.ShowActivated) window.Activate();
 #endif
-            ReleaseTray();
+            HiddenToTray = false;
+            SyncTray();
             ResumeWindow();
         }
 
@@ -731,22 +865,46 @@ namespace Pack
 #endif
         }
 
-        void SyncTray()
+        // Tray recovery must also run during deferred installs and active selections.
+        // Never start a task from a preview, or while the user is changing settings.
+        async void CheckTray()
         {
-            windowSession?.SetWaiting(waiting);
-            if (!HiddenToTray) return;
+            if (disposed || exitRequested || windowSession == null) return;
+            if (!NeedsTray && Tray == null) return;
+            bool resident = windowSession.ResidentStartingOrRunning;
+            if ((Tray != null) != (NeedsTray && !resident)) SyncTray();
+            if (resident) { retryTrayAt = DateTime.UtcNow.AddSeconds(3); return; }
+            if (demo || !desktop.tray || initializing || changingOptions || startingTray ||
+                DateTime.UtcNow < retryTrayAt) return;
+            startingTray = true;
+            retryTrayAt = DateTime.UtcNow.AddMinutes(1);
             try
             {
-                if (windowSession?.ResidentVisible == true)
+                await Task.Run(() => UpdateTask.EnsureTray(desktopHome, catalog.InstallerTag, lifetime.Token));
+            }
+            catch (Exception) { /* Keep the local icon if Task Scheduler is unavailable. */ }
+            finally { startingTray = false; }
+        }
+
+        void SyncTray()
+        {
+            if (disposed || exitRequested) return;
+            windowSession?.SetWaiting(waiting);
+            try
+            {
+                if (!NeedsTray || windowSession?.TryOwnFallback() == false)
                 {
-                    Tray?.Dispose();
-                    Tray = null;
+                    ReleaseTray();
                     return;
                 }
-                if (Tray == null) Tray = new WaitTray(RestoreFromTray, CancelWaiting, RequestExit);
+                if (Tray == null) Tray = new WaitTray(ActivateWindow, CancelWaiting, RequestExit);
                 Tray.Show(ChangeCount, applying, removals.Count > 0, waiting);
             }
-            catch (Exception) { RestoreFromTray(); }
+            catch (Exception)
+            {
+                ReleaseTray();
+                if (HiddenToTray) RestoreFromTray();
+            }
         }
 
         void EndGameWatch()
@@ -783,9 +941,11 @@ namespace Pack
         void StopWaiting()
         {
             EndGameWatch();
+            EndWaitingCheck();
             waiting = false;
             deleteAfterExit = false;
             deleteOldVersions.IsChecked = false;
+            if (deferredCatalog != null) { RevealDeferredCatalog(); Render(); }
             SyncTray();
             RestoreFromTray();
         }
@@ -810,6 +970,10 @@ namespace Pack
                     return;
                 }
                 EndGameWatch();
+                EndWaitingCheck();
+                if (deferredCatalog != null && available.Keys.Any(id =>
+                    (selected.ContainsKey(id) || removals.ContainsKey(id)) && !deferredCatalog.ContainsKey(id)))
+                    throw new InvalidOperationException("Пакет снят с публикации. Проверьте выбор.");
                 waiting = false;
                 SyncTray();
                 Apply(confirmed: true, deleteOld: deleteAfterExit);
@@ -881,6 +1045,7 @@ namespace Pack
                     throw new InvalidOperationException("Состав модов изменился. Проверьте выбор.");
                 if (ChangeCount == 0)
                 {
+                    RevealDeferredCatalog();
                     deleteAfterExit = false;
                     deleteOldVersions.IsChecked = false;
                     notice = "Выбранные пакеты уже обновлены.";
@@ -934,10 +1099,10 @@ namespace Pack
                         return updater.ApplyChanges(root, game, files.Keys, plan.Select(r => r.Item), commit => {
                             var directory = Installer.ValidateRoot(root, game);
                             return immediate ? Installer.ApplyNow(directory, files, deleteOld, plan, commit)
-                                             : Installer.Apply(directory, files, deleteOld, plan, commit);
+                                             : Installer.Apply(directory, files, deleteOld, plan, commit, deferred: confirmed);
                         });
                     return immediate ? Installer.ApplyNow(Installer.EnsureTargetNow(root, game), files, deleteOld)
-                                     : Installer.Apply(Installer.EnsureTarget(root, game), files, deleteOld);
+                                     : Installer.Apply(Installer.EnsureTarget(root, game), files, deleteOld, null, deferred: confirmed);
                 });
                 committed = true;
                 foreach (var i in files.Keys) Select(i, false);
@@ -1004,7 +1169,7 @@ namespace Pack
                     job.received = 0;
                 }
                 applying = false;
-                if (!waiting) { deleteAfterExit = false; deleteOldVersions.IsChecked = false; }
+                if (!waiting) { RevealDeferredCatalog(); deleteAfterExit = false; deleteOldVersions.IsChecked = false; }
                 window.IsEnabled = true;
                 if (committed)
                 {
@@ -1057,7 +1222,7 @@ namespace Pack
             ShowInstallerUpdate();
             Text("UpdateCount").Text = n.ToString();
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
-            check.IsEnabled = !checking && !busy && !waiting;
+            check.IsEnabled = !checking && !applying && waitingCheck == null;
             choose.IsEnabled = !changingOptions && !checking && !waiting && !applying;
             alerts.IsEnabled = startTray.IsEnabled = !changingOptions && !applying && !waiting && !checking;
             automatic.IsEnabled = !initializing && !changingOptions && !applying && !waiting && (!checking || Watching);
@@ -1101,7 +1266,7 @@ namespace Pack
             bool busy = Downloading;
             bool removing = removals.Count > 0;
             status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
-            status.Text = waiting ? "Жду закрытия игры. Крестик скроет окно в трее." :
+            status.Text = waiting ? "Жду закрытия игры. " + (waitingResult ?? "Крестик скроет окно в трее.") :
                 updatingProgram ? "Загрузка и проверка установщика…" :
                 busy && done == total && active.Any(j => j.item.archive != null && j.path == null) ? "Распаковка…" :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) :
@@ -1119,8 +1284,8 @@ namespace Pack
         void UpdateCatalogStatus()
         {
             bool empty = list.Children.Count == 0 && !(page == Updates && installerTag != null && Compatible);
-            bool current = page == Updates && empty && !checking && Compatible && target != null && checkedFeed;
-            bool inline = current || (page == Updates && checking);
+            bool current = page == Updates && empty && !checking && waitingCheck == null && Compatible && target != null && checkedFeed;
+            bool inline = current || (page == Updates && (checking || waitingCheck != null));
             Find<StackPanel>("CheckStatus").Visibility = Show(inline);
             Find<System.Windows.Shapes.Path>("CheckOk").Visibility = Show(current);
             Text("CheckResult").Text = current ? "Все моды обновлены" : "Проверяю обновления…";
@@ -1282,33 +1447,53 @@ namespace Pack
             var title = Label(item.title, 17, Paint("#F4F4FA"), true);
             title.Name="CardTitle";
             Button upgrade = null;
-            bool compact = updateRow || item.IsObject || art;
-            DockPanel body = null;
-            if (compact)
+            // Keep the text anchored to the card top even when a taller neighbour
+            // determines its height. Only the preview spans the full card height.
+            var fields = new Grid {
+                Margin=new Thickness(0,0,updateRow ? 0 : art ? 6 : 16,0) };
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(controlWidth) });
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            fields.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i=0; i<4; i++) fields.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+            Grid.SetColumnSpan(fields,2);
+            frame.Children.Add(fields);
+            void InRow(FrameworkElement element, int col, int row, double top, double bottom)
             {
-                var controls = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
-                controls.Children.Add(box);
-                if (gear != null) controls.Children.Add(gear);
-                frame.Children.Add(controls);
-                body = new DockPanel();
-                Grid.SetColumn(body,1);
-                frame.Children.Add(body);
+                Grid.SetColumn(element,col);
+                Grid.SetRow(element,row);
+                element.Margin=new Thickness(0,top,0,bottom);
+                fields.Children.Add(element);
             }
+            // Align with the visible Segoe UI glyphs, below the centre of the line box.
+            double titleTop = updateRow ? 26 : 11;
+            title.VerticalAlignment = box.VerticalAlignment = VerticalAlignment.Top;
+            box.RenderTransform = new TranslateTransform(0, .75);
+            InRow(box,0,0,titleTop,0);
             if (updateRow || item.IsObject)
             {
                 var icon = ItemIcon(item);
-                DockPanel.SetDock(icon, Dock.Left);
-                body.Children.Add(icon);
+                Grid.SetColumn(icon,1);
+                Grid.SetRowSpan(icon,4);
+                if (updateRow)
+                {
+                    icon.VerticalAlignment=VerticalAlignment.Top;
+                    icon.Margin=new Thickness(0,14,16,0);
+                }
+                fields.Children.Add(icon);
             }
             if (updateRow)
             {
+                var body = new DockPanel { VerticalAlignment=VerticalAlignment.Top };
+                InRow(body,2,0,titleTop,10);
                 detail.TextAlignment = TextAlignment.Right;
-                detail.Margin = new Thickness(12,0,24,0);
+                detail.Margin = new Thickness(12,2,24,0);
+                detail.VerticalAlignment = VerticalAlignment.Top;
                 detail.Width = 108;
                 detail.FontSize = 14;
                 DockPanel.SetDock(detail,Dock.Right);
                 body.Children.Add(detail);
-                var version = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Width = 200 };
+                var version = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0,-2,0,0), Width = 200 };
                 var from = Label(installed[item.id],15, textSoft);
                 from.Width = 74;
                 from.TextAlignment = TextAlignment.Right;
@@ -1324,11 +1509,19 @@ namespace Pack
             else
             {
                 var description = Label(item.description, 13.5, textSoft);
+                // Reserve the same footer with or without a gear, including short descriptions.
+                fields.RowDefinitions[1].Height = new GridLength(1,GridUnitType.Star);
+                fields.RowDefinitions[3].MinHeight=36;
+                description.VerticalAlignment=VerticalAlignment.Top;
+                InRow(title,2,0,titleTop,0);
+                InRow(description,2,1,1,0);
+                if (gear!=null) InRow(gear,0,3,0,6);
+                InRow(detail,2,3,0,8);
                 if (offerUpdate)
                 {
                     // The checkbox controls presence. An update is a separate choice.
                     upgrade = new Button {
-                        HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,6,0,0),
+                        HorizontalAlignment = HorizontalAlignment.Left,
                         FontSize = 13, Padding = new Thickness(10,4,10,4), Foreground = mint,
                         Style = window.TryFindResource(typeof(Button)) as Style
                     };
@@ -1338,42 +1531,7 @@ namespace Pack
                         Select(item, !selected.ContainsKey(item.id));
                         Update();
                     };
-                }
-                if (!compact)
-                {
-                    // Share rows so wrapping the name or description never separates an icon from its label.
-                    var fields = new Grid { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,16,0) };
-                    fields.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(controlWidth) });
-                    fields.ColumnDefinitions.Add(new ColumnDefinition());
-                    for (int i=0;i<4;i++) fields.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
-                    fields.RowDefinitions[2].MinHeight=36;
-                    void InRow(FrameworkElement element, int col, int row, double top, double bottom)
-                    {
-                        Grid.SetColumn(element,col);
-                        Grid.SetRow(element,row);
-                        element.Margin=new Thickness(0,top,0,bottom);
-                        fields.Children.Add(element);
-                    }
-                    // Segoe UI text sits one pixel below the line box centre.
-                    InRow(box,0,0,9,0);
-                    InRow(title,1,0,7,0);
-                    InRow(description,1,1,0,0);
-                    if (gear!=null) InRow(gear,0,2,0,6);
-                    InRow(detail,1,2,0,8);
-                    if (upgrade!=null) InRow(upgrade,1,3,0,10);
-                    Grid.SetColumnSpan(fields,2);
-                    frame.Children.Add(fields);
-                }
-                else
-                {
-                    var fields = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,10,art ? 1 : 16,10) };
-                    fields.Children.Add(title);
-                    description.Margin = new Thickness(0,3,0,0);
-                    fields.Children.Add(description);
-                    detail.Margin = new Thickness(0,6,0,0);
-                    fields.Children.Add(detail);
-                    if (upgrade!=null) fields.Children.Add(upgrade);
-                    body.Children.Add(fields);
+                    InRow(upgrade,2,2,5,0);
                 }
             }
             border.Child = frame;
