@@ -60,6 +60,41 @@ namespace Pack
         [DllImport("user32.dll")]
         static extern uint GetMenuState(IntPtr menu, uint command, uint flags);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativeBounds { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeBounds rect);
+        [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr hwnd, IntPtr region);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+        [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region, out NativeBounds rect);
+        [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr region, int x, int y);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+
+        static void CheckRoundedFrame(IntPtr hwnd)
+        {
+            var region = CreateRectRgn(0, 0, 0, 0);
+            if (region == IntPtr.Zero) throw new InvalidOperationException("Cannot allocate a window region");
+            try
+            {
+                const int complexRegion = 3;
+                if (GetWindowRgn(hwnd, region) != complexRegion || GetRgnBox(region, out var box) == 0 ||
+                    !GetWindowRect(hwnd, out var frame))
+                    throw new InvalidOperationException("Missing rounded native window region");
+
+                // Both rectangles are native pixels. Allow for the exclusive right/bottom GDI bounds.
+                if (box.Left != 0 || box.Top != 0 || Math.Abs(box.Right - (frame.Right - frame.Left)) > 1 ||
+                    Math.Abs(box.Bottom - (frame.Bottom - frame.Top)) > 1)
+                    throw new InvalidOperationException("Window region did not follow the frame size");
+                int right = box.Right - 1, bottom = box.Bottom - 1;
+                bool Inside(int x, int y) => PtInRegion(region, x, y);
+                if (Inside(0, 0) || Inside(right, 0) || Inside(0, bottom) || Inside(right, bottom) ||
+                    !Inside(right / 2, 0) || !Inside(right / 2, bottom) ||
+                    !Inside(0, bottom / 2) || !Inside(right, bottom / 2))
+                    throw new InvalidOperationException($"Expected four clipped corners and intact edges at {box.Right}x{box.Bottom}");
+            }
+            finally { DeleteObject(region); }
+        }
+
         void CheckNativeFrame()
         {
             var handle = new WindowInteropHelper(window).Handle;
@@ -78,6 +113,7 @@ namespace Pack
             var header = Find<Border>("TitleBar");
             if (window.WindowState != WindowState.Normal || window.FindName("MaximizeWindow") != null)
                 throw new InvalidOperationException("Unexpected window state or maximize button");
+            CheckRoundedFrame(handle);
             var menu = GetSystemMenu(handle, false);
             if (menu == IntPtr.Zero || GetMenuState(menu, SC_MAXIMIZE, 0) != uint.MaxValue)
                 throw new InvalidOperationException("Unexpected system maximize menu item");
@@ -292,7 +328,7 @@ namespace Pack
             if (crestClock != null) await Until(() => !crestClock.IsPaused, "Resume crest after preview");
             window.Width = originalWidth;
             CheckTitleBar();
-            Console.WriteLine("OK  Caption hit tests, preview and minimum window size");
+            Console.WriteLine("OK  Rounded native corners, caption hit tests, preview and minimum window size");
 
             foreach (bool startup in new[] { false, true, false })
             {

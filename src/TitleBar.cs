@@ -33,7 +33,7 @@ namespace Pack
                 CaptionHeight = Find<Border>("TitleBar").Height - edge,
                 ResizeBorderThickness = new Thickness(edge),
                 GlassFrameThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(0),
+                CornerRadius = new CornerRadius(8),
                 UseAeroCaptionButtons = false
             });
 

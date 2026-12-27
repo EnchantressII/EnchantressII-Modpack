@@ -72,9 +72,18 @@ namespace Pack
                 var actions=ui.Find<Border>("PackageActions");
                 var notice=ui.Text("BoostNotice");
                 double Top(FrameworkElement element) => element.TranslatePoint(new Point(),root).Y;
+                double Left(FrameworkElement element) => element.TranslatePoint(new Point(),root).X;
+                void CheckBar(Border bar,FrameworkElement centered)
+                {
+                    double contentCenter=Top(bar)+(bar.ActualHeight+bar.BorderThickness.Top)/2;
+                    AssertBoost(Math.Abs(bar.ActualHeight-65)<1 &&
+                        Math.Abs(Top(centered)+centered.ActualHeight/2-contentCenter)<=1,
+                        $"{bar.Name} height={bar.ActualHeight} y={Top(bar)}, {centered.Name} height={centered.ActualHeight} y={Top(centered)}");
+                }
                 void CheckLayout()
                 {
                     root.UpdateLayout();
+                    CheckBar(footer,notice);
                     AssertBoost(footer.Visibility==Visibility.Visible && notice.ActualHeight>0 &&
                         notice.ActualHeight<=footer.ActualHeight && notice.FontSize==15 &&
                         new[]{"Summary","Status","Total","ApplyLabel"}.All(k=>ui.Text(k).FontSize==notice.FontSize),
@@ -85,8 +94,10 @@ namespace Pack
                 }
                 ui.CaptureBoost("BoostWide",1336,861);
                 CheckLayout();
+                double labelLeft=Left(notice);
                 ui.CaptureBoost("BoostCompact",960,560);
                 CheckLayout();
+                AssertBoost(Math.Abs(Left(notice)-labelLeft)<1,"Boost notice shifted on resize");
                 double before=Top(footer);
                 view.ScrollToEnd();
                 CheckLayout();
@@ -98,10 +109,24 @@ namespace Pack
                 AssertBoost(actions.ActualHeight>0 && Top(actions)>=Top(footer)+footer.ActualHeight-1,"Pending actions covered");
                 ui.waiting=false;
                 ui.tabs[Mods].IsChecked=true;
+                ui.status.Visibility=Visibility.Collapsed;
                 root.UpdateLayout();
                 AssertBoost(footer.Visibility==Visibility.Collapsed && actions.Visibility==Visibility.Visible,
                     "Boost notice leaked to mods");
-                Console.WriteLine("OK  Boost footer, shared type size, scrolling, pending actions and tab change");
+                CheckBar(actions,ui.apply);
+                CheckBar(actions,ui.Text("Summary"));
+                AssertBoost(Math.Abs(Left(ui.Text("Summary"))-labelLeft)<1,"Footer text indentation differs");
+                ui.overlay.Visibility=Visibility.Visible;
+                ui.Text("PreviewCaption").Text="Предпросмотр";
+                root.UpdateLayout();
+                var preview=ui.Find<Border>("PreviewFooter");
+                CheckBar(preview,ui.Text("PreviewCaption"));
+                ui.Text("PreviewCaption").Text=string.Join(" ",Enumerable.Repeat("Длинная подпись",32));
+                root.UpdateLayout();
+                AssertBoost(preview.ActualHeight>actions.ActualHeight &&
+                    ui.Text("PreviewCaption").ActualHeight+16<=preview.ActualHeight,"Wrapped caption clipped");
+                ui.ClosePreview();
+                Console.WriteLine("OK  Boost, packages and preview share footer geometry, wrapping, scroll and pending actions");
             } finally { ui.waiting=false; ui.RequestExit(); }
         }
 

@@ -5,7 +5,7 @@
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="#101119"
         Foreground="#F6F6FB" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
   <shell:WindowChrome.WindowChrome>
-    <shell:WindowChrome CaptionHeight="47" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="0"/>
+    <shell:WindowChrome CaptionHeight="47" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="8"/>
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
     <Style TargetType="CheckBox">

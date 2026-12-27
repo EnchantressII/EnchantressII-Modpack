@@ -15,10 +15,15 @@
     <SolidColorBrush x:Key="Cyan" Color="#45D8E6"/>
     <SolidColorBrush x:Key="Primary" Color="#6B4DFF"/>
     <Style x:Key="FooterBar" TargetType="Border">
+      <Setter Property="MinHeight" Value="65"/>
       <Setter Property="Background" Value="#0C0D14"/>
       <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
       <Setter Property="BorderThickness" Value="0,1,0,0"/>
       <Setter Property="TextElement.FontSize" Value="15"/>
+    </Style>
+    <Style x:Key="FooterContent" TargetType="Panel">
+      <Setter Property="Margin" Value="24,8"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style x:Key="CaptionButton" TargetType="Button">
       <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
@@ -946,9 +951,9 @@
         </StackPanel>
       </ScrollViewer>
       <Border x:Name="BoostFooter" Grid.Row="2" Style="{StaticResource FooterBar}"
-              Visibility="{Binding Visibility, ElementName=BoostView}" Padding="24,15,24,16">
-        <DockPanel MaxWidth="1250">
-          <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0" Stroke="#959DB8" StrokeThickness="1.5" Data="M10,1 L18,4 V10 Q18,16 10,20 Q2,16 2,10 V4 Z M6,10 L9,13 L14,7"/>
+              Visibility="{Binding Visibility, ElementName=BoostView}">
+        <DockPanel Style="{StaticResource FooterContent}">
+          <Path DockPanel.Dock="Left" Style="{StaticResource LineIcon}" Stroke="#959DB8" Data="M10,1 L18,4 V10 Q18,16 10,20 Q2,16 2,10 V4 Z M6,10 L9,13 L14,7"/>
           <TextBlock Name="BoostNotice" Text="Модпак скачает программу с GitHub только по нажатию и проверит её контрольную сумму перед запуском." Foreground="{StaticResource Sub}" TextWrapping="Wrap" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
@@ -959,7 +964,7 @@
     <Border x:Name="PackageActions" Grid.Row="3" Style="{StaticResource FooterBar}">
       <Grid>
         <Border x:Name="Progress" Height="3" VerticalAlignment="Top" Background="{StaticResource Mint}"/>
-        <Grid Margin="24,15,24,16">
+        <Grid Style="{StaticResource FooterContent}">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
             <StackPanel Orientation="Horizontal">
@@ -987,23 +992,25 @@
       </Grid>
     </Border>
     <Border x:Name="PreviewOverlay" Grid.Row="1" Grid.RowSpan="3" Background="#0A0B12" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-      <Grid Margin="24,16,24,18">
+      <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,14">
+        <DockPanel Margin="24,16,24,14">
           <Button x:Name="PreviewClose" DockPanel.Dock="Right" Content="Закрыть" ToolTip="Esc"/>
           <TextBlock Name="PreviewTitle" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="21" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <Border Grid.Row="1" Background="#10121A" CornerRadius="8" BorderBrush="#37384A" BorderThickness="1">
+        <Border Grid.Row="1" Margin="24,0,24,14" Background="#10121A" CornerRadius="8" BorderBrush="#37384A" BorderThickness="1">
           <Grid>
             <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
             <TextBlock Name="PreviewStatus" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Sub}"/>
           </Grid>
         </Border>
-        <DockPanel Grid.Row="2" Margin="0,14,0,0">
-          <Button Name="PreviewPlay" DockPanel.Dock="Right" Content="Пауза" MinWidth="118" Foreground="{StaticResource Mint}"/>
-          <Button Name="PreviewRestart" DockPanel.Dock="Right" Content="Сначала" Margin="10,0"/>
-          <TextBlock Name="PreviewCaption" TextWrapping="Wrap" Foreground="#CFD1E6" VerticalAlignment="Center" FontSize="15"/>
-        </DockPanel>
+        <Border Name="PreviewFooter" Grid.Row="2" Style="{StaticResource FooterBar}">
+          <DockPanel Style="{StaticResource FooterContent}">
+            <Button Name="PreviewPlay" DockPanel.Dock="Right" Content="Пауза" MinWidth="118" Foreground="{StaticResource Mint}"/>
+            <Button Name="PreviewRestart" DockPanel.Dock="Right" Content="Сначала" Margin="10,0"/>
+            <TextBlock Name="PreviewCaption" TextWrapping="Wrap" Foreground="#CFD1E6" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
       </Grid>
     </Border>
   </Grid>
