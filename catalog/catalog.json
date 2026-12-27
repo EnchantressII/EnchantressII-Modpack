@@ -486,21 +486,21 @@
       "description": "По полосам и надписям UPDATE пробегают синие и красные огни.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Update_1.0.11.wotmod",
-      "version": "1.0.11",
-      "size": 281916369,
-      "sha256": "20084e1dd519aa8124f26a11a1527a173f63dfde0d478369904d51c0b0d47c5f",
+      "file": "__EnchantressII_Camouflage_Update_1.0.12.wotmod",
+      "version": "1.0.12",
+      "size": 284308624,
+      "sha256": "6125654c64128d0442481f140e4d0df0ef730208a63d7ae4074872788ccc7bb8",
       "preview": "previews/Update.png",
       "bundled": false,
-      "packageTag": "v1.2.9",
-      "archive": {
-        "file": "__EnchantressII_Camouflage_Update_1.0.11.wotmod.zip",
-        "tag": "v1.2.9",
-        "size": 170662674,
-        "sha256": "cf29a1fb906947b550d873715f9a2ca8b31ee00d6f3c3b1c292ced38877a0b4c"
-      },
+      "packageTag": "v1.3.8",
       "gifSha256": "f5b85b483e2fe86cb04f5f1c6a8d62612eaaac55b4153f777f8489f356773619",
-      "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5"
+      "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5",
+      "archive": {
+        "file": "__EnchantressII_Camouflage_Update_1.0.12.wotmod.zip",
+        "tag": "v1.3.8",
+        "size": 170729363,
+        "sha256": "33140ec81503151c3affcc6124d8ed3d3014c9e35a53bf15c07fe5793f78c09f"
+      }
     },
     {
       "id": "enchantressii.camouflage.vozdayanie",
