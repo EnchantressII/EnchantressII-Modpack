@@ -41,7 +41,7 @@ INSTALLER_RELEASE = "v1.3.7"
 PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE, *POST_REFRESH_INSTALLERS)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
-WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS)
+WITH_TRANSFERS = (TRANSFER_RELEASE, TRAY_RELEASE, PACKAGE_RELEASE, *PREVIOUS_INSTALLERS, INSTALLER_RELEASE)
 ADDED = {"enchantressii.equipment_transfer": "EnchantressII_EquipmentTransfer",
          "enchantressii.exterior_transfer": "EnchantressII_ExteriorTransfer"}
 SAME_IDS = ("v1.1.1", "v1.1.3", "v1.2.0", LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH)
@@ -257,6 +257,22 @@ def verify_gun_refresh(embedded, current):
     return uid
 
 
+def verify_statistics_refresh(embedded, current):
+    """The published installer still embeds the original v1.3.7 catalog."""
+    uid = "sergey.enchantress.statistics"
+    before, = (i for i in embedded["items"] if i["id"] == uid)
+    after, = (i for i in current["items"] if i["id"] == uid)
+    check(before["version"] == "2.5.17" and before["packageTag"] == PACKAGE_RELEASE,
+          "Unexpected embedded Statistics version")
+    expected = dict(before, file="EnchantressII_Statistics_2.5.22.wotmod", version="2.5.22",
+                    packageTag=INSTALLER_RELEASE, size=621064,
+                    sha256="c528d36d7ed71c86b87b5fd7edba369ee8859fe650123f64e1b9ad59416cbc41")
+    check(after == expected and current == dict(embedded, items=[
+        expected if row["id"] == uid else row for row in embedded["items"]]),
+        "Wrong Statistics package or unrelated catalog changes in v1.3.7")
+    return uid
+
+
 def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=False,
              installer_only=False, fixtures=(), full=False):
     revision = REFRESHES[tag] if refreshed else tag
@@ -264,14 +280,16 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     embedded = released_catalog(GUN_RELEASE)
     published = released_catalog(GUN_REFRESH)
     gun_id = verify_gun_refresh(embedded, published)
-    check(current == dict(published, tag=INSTALLER_RELEASE),
+    original = released_catalog(INSTALLER_RELEASE)
+    check(original == dict(published, tag=INSTALLER_RELEASE),
           "Installer-only update changed packages, media, catalog order or news since published v1.3.2")
+    statistics_id = verify_statistics_refresh(original, current)
     prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
              if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
-    if tag in POST_REFRESH_INSTALLERS:
+    if tag in (*POST_REFRESH_INSTALLERS, INSTALLER_RELEASE):
         # These installers already include the published GunHighlight refresh.
         check(prior["tag"] == tag and len(prior["items"]) == 48 and prior["newIds"] == list(ADDED)
-              and current == dict(prior, tag=INSTALLER_RELEASE),
+              and original == dict(prior, tag=INSTALLER_RELEASE),
               f"{tag} -> {INSTALLER_RELEASE} must preserve all 48 packages, their sources and news")
         changed = set()
     elif installer_only and tag == GUN_RELEASE:
@@ -281,6 +299,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         changed = verify_catalog(prior, embedded, tag, revision, installer_only or tag == GUN_RELEASE)
         changed.add(gun_id)
+    changed.add(statistics_id)
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
@@ -321,7 +340,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH,
                           *WITH_TRANSFERS) and not direct
     sources = [ROOT / "out" / version for version in
-               dict.fromkeys((tag, PACKAGE_RELEASE, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
+               dict.fromkeys((tag, LAST_INSTALLER, PACKAGE_RELEASE, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
                               RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))]
     sources.extend(fixtures)
     for row in selected:
@@ -468,7 +487,7 @@ def main():
                         help="Additional folder with previously published packages, verified by SHA-256")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
-    scope.add_argument("--latest", action="store_true", help=f"Run only the full {LAST_INSTALLER} -> {INSTALLER_RELEASE} migration")
+    scope.add_argument("--latest", action="store_true", help="Run the same-version refresh and the latest installer migration")
     parser.add_argument("--catalog-only", action="store_true", help="Verify catalog deltas without installing packages")
     args = parser.parse_args()
     previous = released_catalog(TRANSFER_RELEASE)
@@ -483,6 +502,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
             exercise(Path(directory), source, fixtures=args.fixtures, **options)
 
+    run(INSTALLER_RELEASE, full=True)
     if args.latest:
         run(LAST_INSTALLER, installer_only=True, full=True)
         return
@@ -498,7 +518,7 @@ def main():
             run(source, refreshed=True)
     for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS, *WITH_TRANSFERS):
         for direct in (False, True):
-            if (source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS) and not direct) or (args.catalog_only and direct):
+            if (source in (PACKAGE_RELEASE, *PREVIOUS_INSTALLERS, INSTALLER_RELEASE) and not direct) or (args.catalog_only and direct):
                 continue
             run(source, direct=direct, installer_only=source in PREVIOUS_INSTALLERS and source != GUN_RELEASE)
     if args.catalog_only:
