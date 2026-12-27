@@ -110,7 +110,7 @@ namespace Pack
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
 
-        public void Enable(string root, IEnumerable<Item> known = null)
+        public void Enable(string root, IEnumerable<Item> known = null, ISet<string> unrecognized = null)
         {
             root = Client(root);
             var candidates = (known ?? catalog.items).Where(i => !Catalog.Retired(i.id)).ToArray();
@@ -120,8 +120,11 @@ namespace Pack
                 // snapshot must never subscribe a package that has just been removed.
                 var game = Installer.GameVersion(root);
                 var target = Installer.DetectTarget(root, game);
-                var installed = Directory.Exists(target) ? Installer.Scan(target, candidates)
-                    : new Dictionary<string, string>();
+                var packages = Directory.Exists(target) ? Installer.Inventory(target).ToArray() : Array.Empty<Installer.Package>();
+                var installed = Installer.Scan(packages, candidates, null, null);
+                // Remember only in memory what was present at opt-in. The online
+                // catalog may still be loading when the user clicks the checkbox.
+                unrecognized?.UnionWith(packages.Select(p => p.Id).Where(id => !installed.ContainsKey(id)));
                 var p = new Profile { root = root, game = game, versions = new Dictionary<string, string>() };
                 foreach (var item in candidates)
                     if (!item.Restricted && installed.TryGetValue(item.id, out var version)) p.versions[item.id] = version;
@@ -147,7 +150,7 @@ namespace Pack
             }
         }
 
-        public void Record(string root, IEnumerable<Item> added)
+        public void Record(string root, IEnumerable<Item> added, bool completingOptIn = false)
         {
             if (!File.Exists(profile)) return;
             root = Client(root);
@@ -161,6 +164,19 @@ namespace Pack
                 var path = Installer.DetectTarget(root, game);
                 if (!Directory.Exists(path)) return;
                 var installed = Installer.Scan(path, items);
+                if (completingOptIn)
+                {
+                    if (p.game != game) return;
+                    bool changed = false;
+                    foreach (var item in items)
+                        if (!item.Restricted && !p.versions.ContainsKey(item.id) && installed.TryGetValue(item.id, out var actual))
+                        {
+                            p.versions[item.id] = actual;
+                            changed = true;
+                        }
+                    if (changed) Save(p);
+                    return;
+                }
                 var confirmed = items.Where(i => installed.TryGetValue(i.id, out var version) && version == i.version).ToArray();
                 if (confirmed.Length == 0) return;
                 foreach (var item in confirmed.Where(i => !i.Restricted)) p.Remember(item);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -22,6 +23,11 @@ namespace Pack
         Button play, restart;
         Image previewImage;
         IInputElement previousFocus;
+        string previewFile;
+
+        // Viewing a public card does not change the selection or the confirmed queue.
+        bool CanViewCards => !exitRequested && !updatingProgram && (!applying || Downloading);
+        bool CardsReadOnly => checking || applying || waiting || exitRequested;
 
         void InitPreview()
         {
@@ -38,6 +44,10 @@ namespace Pack
                 catch { MediaError(); }
             };
             Find<Button>("PreviewClose").Click += (s,e) => ClosePreview();
+            list.IsEnabledChanged += (s,e) => {
+                // A deferred install can reach the write phase while a movie is playing.
+                if (!list.IsEnabled && previewRequest != null) ClosePreview();
+            };
             window.PreviewKeyDown += (s,e) => {
                 if (e.Key != Key.Escape || overlay.Visibility != Visibility.Visible) return;
                 e.Handled = true;
@@ -56,8 +66,19 @@ namespace Pack
             previewImage.Source = null;
             Text("PreviewTitle").Text = Text("PreviewCaption").Text = "";
             overlay.Visibility = Visibility.Collapsed;
-            if (previousFocus != null) Keyboard.Focus(previousFocus);
+            if (previousFocus != null && window.IsActive && list.IsEnabled)
+            {
+                // A catalog refresh can rebuild all the cards behind the preview.
+                if (previousFocus is Button button && button.Name == "CardPreview" && !list.IsAncestorOf(button))
+                {
+                    var row = list.Children.OfType<Border>().FirstOrDefault(b => (string)b.Tag == previewFile);
+                    previousFocus = row == null ? null : LogicalTreeHelper.FindLogicalNode(row, "CardPreview") as Button;
+                }
+                if (previousFocus is UIElement target && target.IsEnabled && target.IsVisible) Keyboard.Focus(target);
+                else tabs[page].Focus();
+            }
             previousFocus = null;
+            previewFile = null;
         }
 
         void MediaError()
@@ -70,10 +91,12 @@ namespace Pack
 
         async void OpenPreview(Item item, string notification = null)
         {
-            if (disposed || applying || overlay.Visibility == Visibility.Visible) return;
+            if (disposed || !CanViewCards || (item.Restricted && CardsReadOnly) ||
+                overlay.Visibility == Visibility.Visible) return;
             var request = previewRequest = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             var key = item.MediaKey(true);
             previousFocus = Keyboard.FocusedElement;
+            previewFile = item.file;
             Text("PreviewTitle").Text = notification == null ? item.title : notification + " «" + item.title + "»";
             Text("PreviewCaption").Text = (item.camo || item.IsObject || notification != null ? "" : "Пример работы   ·   ") + item.description;
             Text("PreviewStatus").Text = "Загружаю предпросмотр…";

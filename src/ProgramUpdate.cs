@@ -39,13 +39,17 @@ namespace Pack
                 !CanUpdateProgram || tag != installerTag) return;
             bool opened = false;
             applying = updatingProgram = true;
-            window.IsEnabled = false;
             Update();
             try
             {
+                string checksum = null;
+                var source = await Task.Run(() => feed.FetchInstaller(tag, Path.Combine(AutoUpdate.Home, "installer"),
+                    lifetime.Token, out checksum));
+                // Let the new executable migrate only the final, confirmed settings.
+                while (savingOptions != null) await savingOptions.Task;
+                lifetime.Token.ThrowIfCancellationRequested();
+                window.IsEnabled = false;
                 await Task.Run(() => {
-                    var source = feed.FetchInstaller(tag, Path.Combine(AutoUpdate.Home, "installer"),
-                        lifetime.Token, out var checksum);
                     lifetime.Token.ThrowIfCancellationRequested();
                     Feed.OpenInstallerCopy(source, destination, tag, checksum, path => {
                         lifetime.Token.ThrowIfCancellationRequested();

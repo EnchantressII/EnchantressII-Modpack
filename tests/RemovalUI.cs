@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -280,18 +281,30 @@ namespace Pack
                     CheckWaiting(settings);
                     ui.ResumeAfterExit();
                     CheckWaiting(settings);
+                    var delayedSave = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    ui.BeforeDesktopWrite = () => delayedSave.Task;
+                    Tab("Updates");
+                    Click(Get<CheckBox>("UpdateAlerts"));
+                    Click(Get<CheckBox>("AutoUpdate"));
+                    Click(Get<CheckBox>("AutoUpdate"));
+                    CheckWaiting(settings);
                     running = false;
                     File.WriteAllText("finish-mock", "exit");
                     Check(child.WaitForExit(3000) && child.ExitCode == 0, "Mock did not exit");
                     var elapsed = Stopwatch.StartNew();
                     Wait(() => !ui.Waiting, "Client exit did not resume the confirmed operation");
                     Check(elapsed.ElapsedMilliseconds < 4000, "Missed process signal and fell back to the timer");
+                    Check(Present(settings) && Get<Button>("Apply").IsEnabled, "Removal raced preferences");
+                    delayedSave.SetResult(true);
+                    ui.BeforeDesktopWrite = null;
                     Installer.TestClientId = null;
                     Console.WriteLine("OK  Cancelled, re-armed and resumed on process exit in " + elapsed.ElapsedMilliseconds + " ms");
                 }
                 Wait(() => ui.Closed || (!ui.Waiting && Idle()), "Deferred removal did not finish");
                 Check(Open() && !ui.ReadyToInstall, "Deferred removal closed the installer or left changes pending");
                 Check(!Present(settings) && Present(camera), "Deferred removal changed the wrong package");
+                Check(DesktopOptions.Read(home).notify && Get<CheckBox>("AutoUpdate").IsChecked == true,
+                    "Deferred removal overwrote a preference");
                 Profile(marker, camera);
                 ui.RequestExit();
                 Check(ui.Closed, "Explicit close failed after deferred removal");

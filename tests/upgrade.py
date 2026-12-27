@@ -38,6 +38,8 @@ GUN_REFRESH = "8d06e376b71f9e7889f8ce74663f37527caf59fe"
 POST_REFRESH_INSTALLERS = ("v1.3.4", "v1.3.5", "v1.3.6")
 LAST_INSTALLER = POST_REFRESH_INSTALLERS[-1]
 INSTALLER_RELEASE = "v1.3.7"
+# The live v1.3.7 catalog received Statistics and Marks after the installer shipped.
+REFRESHES[INSTALLER_RELEASE] = "6cfdb7a380455a95933e09d28c47dac8f3be19e0"
 PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE, *POST_REFRESH_INSTALLERS)
 # The 1.2.9 installer shipped with Marks 1.0.15. Its catalog later received 1.0.16.
 REFRESHES[PACKAGE_RELEASE] = "8fe06fdcb2f0df8d58cba0038512261bd214919b"
@@ -289,13 +291,17 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     original = released_catalog(INSTALLER_RELEASE)
     check(original == dict(published, tag=INSTALLER_RELEASE),
           "Installer-only update changed packages, media, catalog order or news since published v1.3.2")
-    refresh_ids = verify_installer_refresh(original, current)
+    live = released_catalog(REFRESHES[INSTALLER_RELEASE])
+    refresh_ids = verify_installer_refresh(original, live)
+    check(current == dict(live, tag="v1.3.8"),
+          "v1.3.8 must preserve all packages, media, sources and news from the published v1.3.7 catalog")
     prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
              if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
     if tag in (*POST_REFRESH_INSTALLERS, INSTALLER_RELEASE):
         # These installers already include the published GunHighlight refresh.
+        expected = live if refreshed else original
         check(prior["tag"] == tag and len(prior["items"]) == 48 and prior["newIds"] == list(ADDED)
-              and original == dict(prior, tag=INSTALLER_RELEASE),
+              and expected == dict(prior, tag=INSTALLER_RELEASE),
               f"{tag} -> {INSTALLER_RELEASE} must preserve all 48 packages, their sources and news")
         changed = set()
     elif installer_only and tag == GUN_RELEASE:
@@ -305,7 +311,9 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     else:
         changed = verify_catalog(prior, embedded, tag, revision, installer_only or tag == GUN_RELEASE)
         changed.add(gun_id)
-    changed.update(refresh_ids)
+    # Clients that fetched the published v1.3.7 catalog already have both updated mods.
+    if revision != REFRESHES[INSTALLER_RELEASE]:
+        changed.update(refresh_ids)
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
@@ -493,7 +501,7 @@ def main():
                         help="Additional folder with previously published packages, verified by SHA-256")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
-    scope.add_argument("--latest", action="store_true", help="Run the same-version refresh and the latest installer migration")
+    scope.add_argument("--latest", action="store_true", help="Upgrade both the original and refreshed v1.3.7 catalogs")
     parser.add_argument("--catalog-only", action="store_true", help="Verify catalog deltas without installing packages")
     args = parser.parse_args()
     previous = released_catalog(TRANSFER_RELEASE)
@@ -509,8 +517,8 @@ def main():
             exercise(Path(directory), source, fixtures=args.fixtures, **options)
 
     run(INSTALLER_RELEASE, full=True)
+    run(INSTALLER_RELEASE, refreshed=True, full=True)
     if args.latest:
-        run(LAST_INSTALLER, installer_only=True, full=True)
         return
     for refreshed in (False, True):
         run(PACKAGE_RELEASE, refreshed=refreshed, full=True)
@@ -520,7 +528,7 @@ def main():
     if args.current:
         return
     for source in REFRESHES:
-        if source != PACKAGE_RELEASE:
+        if source not in (PACKAGE_RELEASE, INSTALLER_RELEASE):
             run(source, refreshed=True)
     for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS, *WITH_TRANSFERS):
         for direct in (False, True):

@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -16,6 +17,26 @@ using System.Windows.Threading;
 
 namespace Pack
 {
+    internal sealed partial class MainWindow
+    {
+        internal void StartupForTest(bool loading)
+        {
+            checking = initializing = loading;
+            if (!loading) SaveOptions();
+            Update();
+        }
+
+        internal void WaitForTest(Item item)
+        {
+            Select(item, true);
+            WaitForExit();
+        }
+
+        internal bool DownloadVerified(Item item) => selected[item.id].path != null;
+        internal bool OptionsIdle => !changingOptions;
+        internal void OmitFromInitialCatalog(Item item) => available.Remove(item.id);
+    }
+
     internal static class BackgroundTests
     {
         static void Need(bool condition, string message)
@@ -91,22 +112,48 @@ namespace Pack
                 c.IsChecked = !c.IsChecked;
                 c.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
-            ui.OpenUpdates();
-            var until = DateTime.UtcNow.AddSeconds(12);
-            while (!Get<Button>("Check").IsEnabled)
+            void Wait(Func<bool> done)
             {
-                var frame = new DispatcherFrame();
-                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
-                    new Action(() => frame.Continue = false));
-                Dispatcher.PushFrame(frame);
-                Thread.Sleep(10);
-                Need(DateTime.UtcNow < until, "WPF sync timed out");
+                var until = DateTime.UtcNow.AddSeconds(12);
+                while (!done())
+                {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                        new Action(() => frame.Continue = false));
+                    Dispatcher.PushFrame(frame);
+                    Thread.Sleep(10);
+                    Need(DateTime.UtcNow < until, "WPF sync timed out");
+                }
             }
+            ui.StartupForTest(true);
+            ui.OpenUpdates();
             var alerts = Get<CheckBox>("UpdateAlerts");
             var icon = Get<CheckBox>("StartTray");
             var auto = Get<CheckBox>("AutoUpdate");
             Need(Get<RadioButton>("Updates").IsChecked == true && alerts.IsChecked == false &&
                 icon.IsChecked == false && auto.IsChecked == false, "Opt-in defaults");
+            string profile = Path.Combine(home, "auto.json");
+            var item = catalog.items.Single(i => i.key == "Enchantress_Settings");
+            ui.OmitFromInitialCatalog(item);
+            Click(alerts); Click(icon); Click(auto);
+            Need(!DesktopOptions.Read(home).Enabled && !File.Exists(profile), "Preferences raced startup migration");
+            ui.StartupForTest(false);
+            Need(DesktopOptions.Read(home).notify && DesktopOptions.Read(home).tray && File.Exists(profile),
+                "Startup discarded clicks");
+            Need(!File.ReadAllText(profile).Contains(item.id), "Unknown file subscribed without catalog");
+            var discovery = ui.CheckForUpdates();
+            Wait(() => discovery.IsCompleted && ui.OptionsIdle);
+            discovery.GetAwaiter().GetResult();
+            Need(File.ReadAllText(profile).Contains(item.id) && File.ReadAllText(profile).Contains("2.0.2"),
+                "Installed package from the incoming catalog missing or recorded with the wrong version");
+            var scan = ui.CheckForUpdates();
+            Need(!Get<Button>("Check").IsEnabled, "Expected active catalog request");
+            Click(alerts); Click(icon); Click(auto);
+            Wait(() => scan.IsCompleted);
+            scan.GetAwaiter().GetResult();
+            Need(!DesktopOptions.Read(home).Enabled && !File.Exists(profile) && auto.IsChecked == false &&
+                alerts.IsChecked == false && icon.IsChecked == false, "Catalog overwrote updated preferences");
+            Console.WriteLine("OK  All three preferences during startup and a live catalog check");
             Click(alerts);
             Need(DesktopOptions.Read(home).notify && !DesktopOptions.Read(home).tray &&
                 !File.Exists(Path.Combine(home, "auto.json")), "Alert incorrectly enabled another feature");
@@ -141,6 +188,39 @@ namespace Pack
             Need(!File.Exists(Path.Combine(home, "auto.json")) && DesktopOptions.Read(home).tray, "Independent updates");
             Click(icon);
             Need(!DesktopOptions.Read(home).Enabled && !File.Exists(Path.Combine(home, "watch-client.txt")), "Disable all");
+
+            var cache = Path.Combine(home, "cache", item.sha256 + ".pkg");
+            string clientFile = Path.Combine(root, "mods", catalog.game, item.file);
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.BeforeDesktopWrite = () => gate.Task;
+            ui.WaitForTest(item);
+            Click(alerts);
+            Need(ui.Waiting && Get<Button>("Apply").IsEnabled && !ui.OptionsIdle, "Saving blocked deferred cancel");
+            ui.ResumeAfterExit();
+            Wait(() => ui.DownloadVerified(item));
+            Need(ui.Downloading && File.Exists(cache) && !File.Exists(clientFile), "Commit overtook settings");
+            Click(alerts); Click(icon); Click(auto); Click(icon); Click(icon);
+            Need(!DesktopOptions.Read(home).Enabled && !File.Exists(profile), "Concurrent writes");
+            var cancel = Get<Button>("Apply");
+            Need(cancel.IsEnabled && Get<TextBlock>("ApplyLabel").Text == "Отменить", "Cannot cancel download");
+            cancel.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Wait(() => !ui.Downloading);
+            Need(!File.Exists(clientFile) && !ui.OptionsIdle, "Cancel waited on preferences or installed a file");
+            gate.SetResult(true);
+            Wait(() => ui.OptionsIdle);
+            Need(!DesktopOptions.Read(home).notify && DesktopOptions.Read(home).tray && File.Exists(profile) &&
+                alerts.IsChecked == false && icon.IsChecked == true && auto.IsChecked == true, "Last clicks lost");
+            ui.BeforeDesktopWrite = null;
+            Click(auto); Click(icon);
+            File.Delete(cache);
+            using (File.Open(Path.Combine(home, "update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                Click(auto);
+            Need(auto.IsChecked == false && !File.Exists(profile) && Get<TextBlock>("OptionsError").Visibility == Visibility.Visible,
+                "Failed write left enabled state or no error");
+            Click(auto); Click(auto);
+            Need(!File.Exists(profile) && Get<TextBlock>("OptionsError").Visibility == Visibility.Collapsed,
+                "Option retry failed");
+            Console.WriteLine("OK  Deferred exit, slow preference write, rapid clicks, transfer cancellation, failure and retry");
             ui.RequestExit();
             Console.WriteLine("OK  Three independent opt-ins, WPF at minimum and standard size, no OS changes");
         }

@@ -13,9 +13,23 @@ using System.Windows.Threading;
 
 namespace Pack
 {
+    internal sealed partial class Feed
+    {
+        internal SemaphoreSlim PreviewTestSlots => slots;
+    }
+
     // This partial is compiled into Snapshot.exe only.
     internal sealed partial class MainWindow
     {
+        internal void HoldDownloads(Action inspect)
+        {
+            int held = 0;
+            while (feed.PreviewTestSlots.Wait(0)) held++;
+            if (held == 0) throw new InvalidOperationException("No free download slots");
+            try { inspect(); }
+            finally { feed.PreviewTestSlots.Release(held); }
+        }
+
         internal bool PreviewRequested(Item item) =>
             previewRequest != null || media.ContainsKey(item.MediaKey(true));
 
@@ -486,21 +500,33 @@ namespace Pack
                               Directory.GetFiles(folderForMods, "*.wotmod").Length == 1 &&
                               !Directory.Exists(Path.Combine(client, "EnchantressII_Backups")), "Unexpected client changes");
                     }
+                    void CheckReadOnlyCard(Item entry, bool selected)
+                    {
+                        var card = Card(entry);
+                        var title = (TextBlock)LogicalTreeHelper.FindLogicalNode(card, "CardTitle");
+                        var pick = CardCheckBox(card);
+                        Check(!all.IsEnabled && !pick.IsEnabled && pick.IsChecked == selected &&
+                              CardPreview(card).IsEnabled && title.IsEnabled &&
+                              (Get<RadioButton>("Updates").IsChecked == true || title.ToolTip is ToolTip),
+                              "Expected read-only selection with public preview and version " + entry.key);
+                    }
                     void CheckWaiting()
                     {
                         Check(!Get<CheckBox>("DeleteOldVersions").IsEnabled, "Deletion option available while waiting");
                         Check(ui.Waiting && !ui.Closed && w.IsEnabled && apply.IsEnabled && ui.ReadyToInstall &&
                               Get<TextBlock>("ApplyLabel").Text == "Отменить" &&
-                              Get<TextBlock>("Status").Text.Contains("закрытия игры") && !list.IsEnabled &&
+                              Get<TextBlock>("Status").Text.Contains("закрытия игры") &&
                               Get<Button>("Check").IsEnabled && !all.IsEnabled, "Expected waiting state with catalog check enabled");
+                        CheckReadOnlyCard(item, true);
                     }
                     void BeginDeferredCheck()
                     {
                         var button = Get<Button>("Check");
                         Check(ui.Waiting && button.IsEnabled, "Manual check disabled during the wait");
                         Click(button);
-                        Check(!button.IsEnabled && ui.Waiting && apply.IsEnabled && !list.IsEnabled && !ui.Downloading,
+                        Check(!button.IsEnabled && ui.Waiting && apply.IsEnabled && !ui.Downloading,
                               "Checking the catalog should block a repeat check but allow cancelling the wait");
+                        CheckReadOnlyCard(item, true);
                     }
                     void DuringDiscovery(Action action)
                     {
@@ -566,6 +592,18 @@ namespace Pack
                             var choice = CardCheckBox(Card(extra));
                             Check(choice.IsChecked == false && !choice.IsEnabled && !ui.PreviewRequested(extra) &&
                                   ui.DeferredChoice(item, discard), "News changed the confirmed installation");
+                            CheckReadOnlyCard(extra, false);
+                            Click(choice);
+                            Click(CardPreview(Card(extra)));
+                            Check(Get<Border>("PreviewOverlay").Visibility == Visibility.Visible &&
+                                  ui.DeferredChoice(item, discard), "Preview changed the pending selection");
+                            Click(Get<Button>("PreviewClose"));
+                            Get<RadioButton>("Camo").IsChecked = true;
+                            CheckReadOnlyCard(item, true);
+                            var upgrade = (Button)LogicalTreeHelper.FindLogicalNode(Card(item), "CardUpgrade");
+                            Check(!upgrade.IsEnabled, "Upgrade button active during wait");
+                            Click(upgrade);
+                            Check(ui.DeferredChoice(item, discard), "Disabled update changed the confirmed queue");
                             OpenUpdates();
                             CheckWaiting();
                             Check(cache.SequenceEqual(CachedPackages()), "News triggered a package download");
@@ -640,6 +678,18 @@ namespace Pack
                     OpenUpdates();
                     CheckCardPositions("Updates");
                     CheckUpdateCard(ui.TestUpdateCard(configurable));
+                    using (File.Open(Path.Combine(here, "sandbox", "discovery.json.lock"),
+                                     FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        Click(Get<Button>("Check"));
+                        Get<RadioButton>("Mods").IsChecked = true;
+                        CheckReadOnlyCard(configurable, false);
+                        Click(CardPreview(Card(configurable)));
+                    }
+                    Wait(() => Get<Button>("Check").IsEnabled, "Catalog check blocked by a preview");
+                    Check(Get<Border>("PreviewOverlay").Visibility == Visibility.Visible,
+                          "Catalog refresh dismissed a public preview");
+                    Click(Get<Button>("PreviewClose"));
                     SelectUpdate();
                     Check(CachedPackages().Length == 0, "Default or update selection fetched a package");
                     int asked = 0;
@@ -883,8 +933,21 @@ namespace Pack
                     gameOpen = true;
                     int livePrompts = 0;
                     InstallDialog.TestDialog = dialog => { livePrompts++; Answer(dialog, "Установить сейчас", false); };
-                    apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    ui.HoldDownloads(() => {
+                        Click(apply);
+                        Wait(() => ui.Downloading, "Expected active package downloads");
+                        var entry = catalog.items.Single(i => i.key == "EnchantressII_Rancorous");
+                        CheckReadOnlyCard(entry, true);
+                        Click(CardCheckBox(Card(entry)));
+                        Click(CardPreview(Card(entry)));
+                        Check(Get<Border>("PreviewOverlay").Visibility == Visibility.Visible && apply.IsEnabled &&
+                              ui.Downloading && CardCheckBox(Card(entry)).IsChecked == true,
+                              "Preview or disabled switch disturbed an active download");
+                    });
                     Wait(() => !ui.Downloading && w.IsEnabled, "Immediate installation did not finish");
+                    Check(Get<Border>("PreviewOverlay").Visibility == Visibility.Collapsed &&
+                          Get<Image>("PreviewImage").Source == null, "Preview obscured installation result");
+                    Console.WriteLine("OK  Public previews during checks, waiting and downloads with locked selection");
                     Check(livePrompts == 1 && !ui.HiddenToTray && !ui.Closed && ui.Tray?.Visible != true &&
                           Get<TextBlock>("Status").Text.Contains("Перезапустите игру"),
                           "Immediate choice did not lead to restart notice");

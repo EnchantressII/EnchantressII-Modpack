@@ -167,13 +167,20 @@ namespace Pack
                 if (!demo)
                 {
                     await InitializeClient(home);
-                    if (disposed || exitRequested) return;
+                    if (disposed) return;
                     checking = initializing = false;
+                    SaveOptions();
+                    if (exitRequested) { if (!changingOptions && !disposed) window.Close(); return; }
                     PresetSettings();
                     Render();
                 }
                 if (windowSession != null) SyncTray();
-                if (desktop.promptLater && !InBackground) OfferNotifications(false);
+                if (desktop.promptLater && !InBackground)
+                {
+                    while (savingOptions != null) await savingOptions.Task;
+                    if (disposed || exitRequested) return;
+                    if (desktop.promptLater && !InBackground) OfferNotifications(false);
+                }
                 if (!demo || page != Updates) await CheckForUpdates(page != Updates);
             };
             for (int i = 0; i < tabs.Length; i++)
@@ -192,6 +199,7 @@ namespace Pack
                 };
             }
             all.Click += (s, e) => {
+                if (!all.IsEnabled) return;
                 var picks = Current().Where(CanToggle).ToArray();
                 var enable = picks.Any(item => !IsChecked(item));
                 notice = "";
@@ -224,7 +232,6 @@ namespace Pack
             choose.Click += (s, e) => Browse();
             check.Click += async (s, e) => await CheckForUpdates();
             Find<Button>("UpdateInstaller").Click += (s, e) => UpdateProgram();
-            automatic.Click += (s, e) => ChangeAutomatic();
             var monitor = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
             nextCatalogCheck = DateTime.UtcNow.AddHours(2);
@@ -296,7 +303,7 @@ namespace Pack
             try { history = await Task.Run(() => LoadHistory(home)); }
             catch (Exception) { notice = "Не удалось прочитать историю новинок."; }
             if (disposed || (!desktop.Enabled && autoRoot == null)) return;
-            changingOptions = true;
+            migratingOptions = true;
             try {
                 await Task.Run(() => {
                     UpdateTask.Migrate(home, catalog, desktop, autoRoot != null);
@@ -304,7 +311,7 @@ namespace Pack
                 });
             }
             catch (Exception ex) { notice = "Проверьте фоновые настройки. " + ex.Message; }
-            finally { EndOptionsChange(); }
+            finally { migratingOptions = false; }
         }
 
         sealed class Inventory
@@ -424,54 +431,39 @@ namespace Pack
             catch (Exception ex) { notice = ex.Message; Update(); }
         }
 
-        async void ChangeAutomatic()
+        async Task ChangeAutomatic(bool enable)
         {
-            if (changingOptions) return;
-            changingOptions = true;
-            var enable = automatic.IsChecked == true;
-            try
+            if (enable)
             {
-                if (enable)
+                if (exitRequested || (clientRoot == null && !Browse())) return;
+                var root = clientRoot;
+                if (!demo)
                 {
-                    if (clientRoot == null && !Browse()) return;
-                    if (!demo)
-                    {
-                        string prompt = "Обновлять установленные моды, камуфляжи и 3D-объекты в\n" + clientRoot +
-                            "?\n\nПланировщик Windows будет проверять обновления каждые 2 часа, даже если окно закрыто." +
-                            " После патча пакеты установятся, когда появится совместимый выпуск и игра будет закрыта.";
-                        if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
-                            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                    }
-                    var root = clientRoot;
-                    var items = available.Values.Concat(restricted).ToArray();
-                    if (demo) updater.Enable(root, items);
-                    else {
-                        Update();
-                        await Task.Run(() => updater.Enable(root, items));
-                    }
-                    autoRoot = clientRoot;
-                    nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
+                    string prompt = "Обновлять установленные моды, камуфляжи и 3D-объекты в\n" + root +
+                        "?\n\nПланировщик Windows будет проверять обновления каждые 2 часа, даже если окно закрыто." +
+                        " После патча пакеты установятся, когда появится совместимый выпуск и игра будет закрыта.";
+                    if (MessageBox.Show(window, prompt, "Автообновление", MessageBoxButton.YesNo,
+                        MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes ||
+                        exitRequested || root != clientRoot) return;
                 }
-                else
-                {
-                    if (demo) updater.Disable();
-                    else {
-                        Update();
-                        await Task.Run(updater.Disable);
-                    }
-                    autoRoot = null;
-                }
-                profileTime = updater.Modified;
-                if (desktop.tray) DesktopOptions.Watch(desktopHome, autoRoot ?? clientRoot, true);
-                notice = enable ? (demo ? "Автообновление включено на стенде." : "Проверка каждые 2 часа.") :
-                    "Автообновление выключено.";
+                var items = available.Values.Concat(restricted).ToArray();
+                var unknown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (demo) updater.Enable(root, items, unknown);
+                else await Task.Run(() => updater.Enable(root, items, unknown));
+                autoRoot = root;
+                unrecognizedAtOptIn = unknown;
+                CompleteOptIn();
+                nextPreviewCheck = DateTime.UtcNow.AddMinutes(1);
             }
-            catch (Exception ex)
+            else
             {
-                notice = "Не удалось изменить автообновление. " + ex.Message;
-                try { autoRoot = updater.Root; } catch (Exception) { }
+                if (demo) updater.Disable();
+                else await Task.Run(updater.Disable);
+                autoRoot = null;
+                unrecognizedAtOptIn = null;
             }
-            finally { EndOptionsChange(); if (!disposed) Update(); }
+            profileTime = updater.Modified;
+            if (desktop.tray) DesktopOptions.Watch(desktopHome, autoRoot ?? clientRoot, true);
         }
 
         void Error(string message) => MessageBox.Show(window, message, "Enchantress II", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -575,6 +567,7 @@ namespace Pack
                 // replacement when this transaction completes or is cancelled.
                 ShowCatalog(next);
                 foreach (var item in pinned) available[item.id] = item;
+                CompleteOptIn();
                 installerTag = feed.NewInstaller(latest.tag) ? latest.tag : null;
                 checkedFeed = refreshed = true;
                 waitingResult = withdrawn ? "Пакет снят с публикации. Пересмотрите выбор." :
@@ -644,9 +637,9 @@ namespace Pack
                 Update();
             }
             bool redraw = !background;
+            var previousRoot = clientRoot;
             try
             {
-                var previousRoot = clientRoot;
                 var latest = await Task.Run(() => feed.Latest(lifetime.Token));
                 if (disposed || number != checkNumber || previousRoot != clientRoot) return;
                 var inventory = previousRoot == null ? null : await Task.Run(() => new Inventory(previousRoot));
@@ -679,6 +672,7 @@ namespace Pack
                 }
                 ShowCatalog(next);
                 if (inventory != null) SetTarget(inventory);
+                CompleteOptIn();
                 if (!background) notice = "";
                 if (history != null)
                 {
@@ -705,6 +699,9 @@ namespace Pack
             }
             finally {
                 if (!background) checking = false;
+                // Auto-update can now ask for the first client folder during a catalog request.
+                if (!background && !disposed && number == checkNumber && previousRoot != clientRoot)
+                    _ = CheckForUpdates();
                 if (!disposed && redraw && number == checkNumber) {
                     int previousPage = page;
                     double position = Find<ScrollViewer>("Scroll").VerticalOffset;
@@ -1079,6 +1076,15 @@ namespace Pack
                     if (jobs.Length > 0) downloadProgress = TrackDownloads(jobs);
                     var downloads = jobs.Select(job => Download(job, token)).ToArray();
                     await Task.WhenAll(downloads);
+                    // A change can start even inside a confirmation dialog while the
+                    // game exits. Keep cancellation live until the profile is settled.
+                    if (savingOptions != null)
+                    {
+                        var cancel = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        using (token.Register(() => cancel.TrySetResult(true)))
+                            while (savingOptions != null && !token.IsCancellationRequested)
+                                await Task.WhenAny(savingOptions.Task, cancel.Task);
+                    }
                     token.ThrowIfCancellationRequested();
                     files = jobs.ToDictionary(j => j.item, j => j.path);
                 }
@@ -1224,9 +1230,9 @@ namespace Pack
             Find<Border>("UpdateBadge").Visibility = Show(n > 0);
             check.IsEnabled = !checking && !applying && waitingCheck == null;
             choose.IsEnabled = !changingOptions && !checking && !waiting && !applying;
-            alerts.IsEnabled = startTray.IsEnabled = !changingOptions && !applying && !waiting && !checking;
-            automatic.IsEnabled = !initializing && !changingOptions && !applying && !waiting && (!checking || Watching);
-            if (!changingOptions) automatic.IsChecked = autoRoot != null;
+            alerts.IsEnabled = startTray.IsEnabled = automatic.IsEnabled = !exitRequested &&
+                (!applying || busy || updatingProgram);
+            if (savingOptions == null && (pendingOptions & Option.Automatic) == 0) automatic.IsChecked = autoRoot != null;
             if (autoRoot != null && !Watching)
             {
                 automatic.Content = "Автообновление включено для другой папки";
@@ -1240,8 +1246,9 @@ namespace Pack
             }
             Text("ClientVersion").Text = clientGame == null ? "" : "WoT EU " + clientGame;
             UpdateCatalogStatus();
-            list.IsEnabled = !checking && !waiting && !applying;
-            apply.IsEnabled = !changingOptions && !checking && (!applying || busy) && ChangeCount > 0 && Compatible;
+            list.IsEnabled = CanViewCards;
+            apply.IsEnabled = !exitRequested && (busy || waiting ||
+                (!changingOptions && !checking && !applying && ChangeCount > 0 && Compatible));
             Find<System.Windows.Shapes.Path>("ApplyIcon").Visibility = Show(!waiting && !busy && !removing);
             bool onlyUpdates = active.Count > 0 ? active.All(x => InUpdates(x.item)) : page == Updates;
             Text("ApplyLabel").Text = waiting || busy ? "Отменить" : broken != null ? "Повторить" : target == null ? "Папка игры" :
@@ -1417,8 +1424,7 @@ namespace Pack
             bool offerUpdate = present && !updateRow && CanSelect(item);
             var border = new Border {
                 Tag = item.file, CornerRadius = new CornerRadius(7), Margin = new Thickness(5,0,5,10),
-                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : art ? 110 : 92,
-                Cursor = allowed ? Cursors.Hand : Cursors.Arrow
+                BorderThickness = new Thickness(1), MinHeight = updateRow ? 79 : art ? 110 : 92
             };
             const int controlWidth = 60;
             var frame = new Grid();
@@ -1514,12 +1520,13 @@ namespace Pack
                 {
                     // The checkbox controls presence. An update is a separate choice.
                     upgrade = new Button {
+                        Name = "CardUpgrade",
                         HorizontalAlignment = HorizontalAlignment.Left,
                         FontSize = 13, Padding = new Thickness(10,4,10,4), Foreground = mint,
                         Style = window.TryFindResource(typeof(Button)) as Style
                     };
                     upgrade.Click += (s,e) => {
-                        if (applying || waiting || checking || removals.ContainsKey(item.id)) return;
+                        if (CardsReadOnly || removals.ContainsKey(item.id)) return;
                         notice = "";
                         Select(item, !selected.ContainsKey(item.id));
                         Update();
@@ -1543,8 +1550,13 @@ namespace Pack
                 bool pendingUpdate = on && present;
                 bool remove = present && removals.ContainsKey(item.id);
                 bool installedCard = present && !updateRow && !remove && !pendingUpdate;
+                bool editable = !CardsReadOnly;
+                bool selectable = allowed && editable;
+                border.IsEnabled = !item.Restricted || editable;
+                border.Cursor = selectable ? Cursors.Hand : Cursors.Arrow;
+                box.IsEnabled = selectable;
                 box.Tag = remove ? "Removal" : pendingInstall ? "Install" : null;
-                if (gear != null) gear.IsEnabled = canEdit && !remove && !applying && !waiting && !checking;
+                if (gear != null) gear.IsEnabled = canEdit && !remove && editable;
                 box.IsChecked = IsChecked(item);
                 glow.Visibility=Show(remove || (box.IsChecked==true && !(pendingUpdate && item.Restricted)));
                 glow.Background=(Brush)window.FindResource(remove ? "CardRemovalFade" : pendingInstall ? "CardInstallFade" : "CardFade");
@@ -1554,6 +1566,7 @@ namespace Pack
                     present && allowed ? "Снять галочку, чтобы удалить при применении" : null;
                 if (upgrade != null)
                 {
+                    upgrade.IsEnabled = editable;
                     upgrade.Visibility = Show(!remove);
                     upgrade.Content = on ? "Отменить обновление" : HasUpdate(item) ? "Обновить" : "Заменить дубликаты";
                 }
@@ -1564,12 +1577,12 @@ namespace Pack
                 }
                 else if (!remove && item.Restricted)
                 {
-                    border.Background = pendingUpdate ? redMarked : border.IsMouseOver && allowed ? redHover : normal;
-                    border.BorderBrush = pendingUpdate ? redEdge : border.IsMouseOver && allowed ? red : edge;
+                    border.Background = pendingUpdate ? redMarked : border.IsMouseOver && selectable ? redHover : normal;
+                    border.BorderBrush = pendingUpdate ? redEdge : border.IsMouseOver && selectable ? red : edge;
                 }
                 else
                 {
-                    border.Background = pendingUpdate ? marked : border.IsMouseOver && allowed ? hover : normal;
+                    border.Background = pendingUpdate ? marked : border.IsMouseOver && selectable ? hover : normal;
                     border.BorderBrush = pendingUpdate ? chosenEdge : edge;
                 }
                 if (remove) detail.Foreground = red;
@@ -1593,7 +1606,7 @@ namespace Pack
             border.MouseLeave += (s,e) => { if (refresh.TryGetValue(item.id, out var fn)) fn(); };
             void Toggle()
             {
-                if (!allowed || applying || waiting || checking) return;
+                if (!allowed || CardsReadOnly) return;
                 notice = "";
                 Choose(item, !IsChecked(item));
                 Update();

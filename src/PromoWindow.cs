@@ -47,7 +47,7 @@ namespace Pack
 
         void UpdatePromo()
         {
-            bool enabled = !checking && !applying && !waiting;
+            bool enabled = !checking && !applying && !waiting && !changingOptions;
             var open = Find<Button>("PromoOpen");
             open.Visibility = Show(!string.IsNullOrEmpty(PromoSession.Endpoint));
             open.IsEnabled = enabled;

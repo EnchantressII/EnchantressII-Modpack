@@ -829,6 +829,7 @@
                       ToolTip="Показывать значок в трее при входе в Windows. Левый щелчок открывает окно, правый — меню."/>
           </WrapPanel>
           <CheckBox x:Name="AutoUpdate" Content="Обновлять моды автоматически и переносить после патча" VerticalAlignment="Center" Padding="9,0,0,0"/>
+          <TextBlock x:Name="OptionsError" Visibility="Collapsed" Foreground="#FF9BAA" Margin="0,5,0,0" TextWrapping="Wrap"/>
         </StackPanel>
       </DockPanel>
       <Border x:Name="InstallerBanner" Margin="20,12,20,0" BorderBrush="#484366" BorderThickness="1" Padding="16,12" CornerRadius="8" Visibility="Collapsed">
