@@ -281,11 +281,13 @@ namespace Pack
             // temporarily absent from the latest release. Never use these stubs for downloads.
             var tracked = p.versions.Keys.Select(id => new Item { id = id }).ToArray();
             var oldPath = Path.Combine(p.root, "mods", p.game);
-            Dictionary<string, string> Snapshot(string directory) =>
-                tracked.Length != 0 && Directory.Exists(directory) ? Installer.Scan(directory, tracked) : null;
-            var current = Snapshot(path);
+            Dictionary<string, string> Snapshot(string directory, Dictionary<string, Installer.Removal> sources = null) =>
+                tracked.Length != 0 && Directory.Exists(directory) ? Installer.Scan(directory, tracked, removable: sources) : null;
+            var sources = new Dictionary<string, Installer.Removal>();
+            var oldSources = new Dictionary<string, Installer.Removal>();
+            var current = Snapshot(path, sources);
             var installed = current ?? new Dictionary<string, string>();
-            var previous = patch ? Snapshot(oldPath) : current;
+            var previous = patch ? Snapshot(oldPath, oldSources) : current;
             if (Reconcile(p, previous, installed) || retired)
             {
                 using (Lock())
@@ -328,7 +330,8 @@ namespace Pack
             {
                 token.ThrowIfCancellationRequested();
                 if (Load()?.revision != p.revision) return 0;
-                files[item] = feed.Fetch(item, token, _ => { });
+                if (!sources.TryGetValue(item.id, out var source)) oldSources.TryGetValue(item.id, out source);
+                files[item] = feed.Fetch(item, token, _ => { }, source);
             }
             using (Lock())
             {

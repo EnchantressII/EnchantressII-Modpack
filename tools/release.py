@@ -10,7 +10,7 @@ import threading
 from contextlib import contextmanager
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags, verify_archive, media_hashes
+from stage import ROOT, CAT, REPO, read, dump, sha, tag_version, validate_package_tags, verify_archive, verify_delta, media_hashes
 
 
 def require(condition, message):
@@ -23,6 +23,8 @@ def package_assets(row):
     yield row['packageTag'], row
     if 'archive' in row:
         yield row['archive']['tag'], row['archive']
+    if 'delta' in row:
+        yield row['delta']['tag'], row['delta']
 
 
 def prepare(catalog, release):
@@ -54,6 +56,8 @@ def prepare(catalog, release):
         for tag, asset in package_assets(row):
             if tag == catalog["tag"]:
                 suffix = ' · ZIP' if asset["file"].endswith('.zip') else ''
+                if asset['file'].endswith('.delta'):
+                    suffix = ' · Патч с ' + asset['from']
                 labels[asset["file"]] = f'{row["title"]} · {row["version"]}{suffix}'
     exe = 'EnchantressII_' + catalog['tag'] + '.exe'
     labels.update({'catalog.json': 'Каталог версий', 'SHA256SUMS.txt': 'Контрольные суммы SHA-256',
@@ -75,6 +79,10 @@ def prepare(catalog, release):
             archive = row['archive']
             verify_archive(release / archive['file'], row)
             verified[archive['file']] = archive['sha256']
+        if 'delta' in row:
+            delta = row['delta']
+            verify_delta(release / delta['file'], delta)
+            verified[delta['file']] = delta['sha256']
     plan = []
     for name, label in labels.items():
         path = release / name

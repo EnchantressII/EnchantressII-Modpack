@@ -192,6 +192,15 @@ namespace Pack
             public string Version { get; }
             public int Count => files.Count;
             internal string SinglePath => Count == 1 ? files.Keys.Single() : null;
+            internal long SingleSize => Count == 1 ? files.Values.Single().size : -1;
+
+            internal FileStream OpenSingle()
+            {
+                var path = SinglePath;
+                PlainPath(path);
+                return File.OpenRead(path);
+            }
+
             readonly (string id, string key, bool restricted) identity;
             readonly Dictionary<string, (string id, string version, long size, long created, long written)> files;
 

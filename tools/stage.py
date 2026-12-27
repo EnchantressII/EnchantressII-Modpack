@@ -61,6 +61,20 @@ def needs_archive(row, tag):
     return row['size'] > ARCHIVE_THRESHOLD and tag_version(tag) >= ARCHIVE_FROM
 
 
+def validate_delta(row, tag, current):
+    info = row['delta']
+    if (not isinstance(info, dict) or set(info) != {'file', 'tag', 'size', 'sha256', 'from', 'fromSize', 'fromSha256'}
+            or info['file'] != row['file'] + '.delta'
+            or type(info['size']) is not int or not 0 < info['size'] < download_size(row)
+            or type(info['fromSize']) is not int or not 0 < info['fromSize'] < 2**31
+            or any(not isinstance(info[k], str) or not re.fullmatch('[0-9a-f]{64}', info[k])
+                   for k in ('sha256', 'fromSha256'))
+            or not isinstance(info['from'], str) or not re.fullmatch(r'[0-9]+\.[0-9]+(?:\.[0-9]+)?', info['from'])
+            or tuple(map(int, info['from'].split('.'))) >= tuple(map(int, row['version'].split('.')))
+            or not tag_version(tag) <= tag_version(info['tag']) <= current):
+        raise ValueError(f"Invalid delta metadata for {row['file']}")
+
+
 def validate_package_tags(catalog, *, legacy=False, pending=False):
     if catalog.get('repo') != REPO:
         raise ValueError("Unexpected package repository")
@@ -79,6 +93,8 @@ def validate_package_tags(catalog, *, legacy=False, pending=False):
             raise ValueError(f"Future package tag {tag} for {name}")
         if type(row['size']) is not int or not 0 < row['size'] < 2**31:
             raise ValueError(f"Invalid size for {name}")
+        if 'delta' in row:
+            validate_delta(row, tag, current)
         if 'archive' not in row:
             if not pending and needs_archive(row, catalog['tag']):
                 raise ValueError(f"Missing archive for {name}")
@@ -106,11 +122,14 @@ def assign_package_tags(rows, tag, previous):
         # Never take an origin from an input row, filename alone or another package's hash.
         old = prior.get(row['id'])
         row.pop('archive', None)
+        row.pop('delta', None)
         row['packageTag'] = tag
         if old is not None and same_package(old, row):
             row['packageTag'] = old.get('packageTag', previous['tag'])
             if 'archive' in old:
                 row['archive'] = old['archive'].copy()
+            if 'delta' in old:
+                row['delta'] = old['delta'].copy()
 
 
 def stream_sha(stream):
@@ -118,6 +137,31 @@ def stream_sha(stream):
     for chunk in iter(lambda: stream.read(1024 * 1024), b''):
         digest.update(chunk)
     return digest.hexdigest()
+
+
+def verify_delta(path, info):
+    if (path.is_symlink() or not path.is_file() or path.stat().st_size != info['size']
+            or sha(path) != info['sha256']):
+        raise ValueError(f"Delta size or SHA-256 mismatch: {path}")
+
+
+def stage_deltas(release, manifest, previous, bases):
+    if bases:
+        from delta import generate
+        generate(previous, manifest, bases, release, release)
+    selected = [r['delta'] for r in manifest['items'] if 'delta' in r]
+    extra = {p.name for p in release.glob('*.delta')} - {d['file'] for d in selected}
+    if extra:
+        raise ValueError(f'Unexpected delta files {extra}')
+    for info in selected:
+        dest = release / info['file']
+        if not dest.exists() and not dest.is_symlink():
+            origin = release.parent / previous['tag'] / dest.name
+            if not origin.is_file():
+                origin = release.parent / info['tag'] / dest.name
+            verify_delta(origin, info)
+            shutil.copyfile(origin, dest)
+        verify_delta(dest, info)
 
 
 def sha(path):
@@ -142,9 +186,9 @@ def verify_archive(path, row):
                 raise ValueError(f"Unpacked size or SHA-256 mismatch: {path}")
 
 
-def write_archive(source, path):
+def write_archive(source, path, level=6):
     # ZipFile.open with a name uses the ZIP epoch, independent of the source's mtime.
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as z:
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=level, allowZip64=False) as z:
         with source.open('rb') as src, z.open(source.name, 'w') as dst:
             shutil.copyfileobj(src, dst, 1024 * 1024)
         entry = z.getinfo(source.name)
@@ -185,7 +229,9 @@ def stage_archives(release, rows, tag, previous, hardlink=False):
                 shutil.copyfile(origin, tmp)
             else:
                 # On a fresh checkout the exact previous ZIP can be rebuilt from the package.
-                write_archive(release / row['file'], tmp)
+                # Previously published archives must remain byte-identical.
+                level = 9 if tag_version(prior['tag'] if prior else tag) >= (1, 3, 9) else 6
+                write_archive(release / row['file'], tmp, level)
             arc = prior or dict(file=dest.name, tag=tag, size=tmp.stat().st_size, sha256=sha(tmp))
             verify_archive(tmp, dict(row, archive=arc))
             if dest.exists() and sha(dest) != arc['sha256']:
@@ -387,6 +433,7 @@ def stage(args):
         if sha(dst) != row['sha256']:
             raise ValueError(f"Invalid staged asset {dst}")
     stage_archives(release, rows, args.tag, previous, args.hardlink)
+    stage_deltas(release, manifest, previous, getattr(args, 'delta_base', None))
     validate_package_tags(manifest)
     dump(release / "catalog.json", manifest)
     if not args.camo_only:
@@ -394,6 +441,8 @@ def stage(args):
     checksums = [r['sha256'] + '  ' + r['file'] for r in rows if r['packageTag'] == args.tag]
     checksums.extend(r['archive']['sha256'] + '  ' + r['archive']['file']
                      for r in rows if r.get('archive', {}).get('tag') == args.tag)
+    checksums.extend(r['delta']['sha256'] + '  ' + r['delta']['file']
+                     for r in rows if r.get('delta', {}).get('tag') == args.tag)
     checksums.append(sha(release / 'catalog.json') + '  catalog.json')
     checksums.extend(keep)
     (release / 'SHA256SUMS.txt').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
@@ -432,6 +481,7 @@ if __name__ == "__main__":
     cli.add_argument('--tag', default=defaults.get('tag', 'v0.1.1'))
     cli.add_argument('--game', default=defaults.get('game', GAME), type=game_version, help='Target EU client version')
     cli.add_argument('--source', type=Path, action='append', required=True)
+    cli.add_argument('--delta-base', type=Path, action='append', help='Older public packages matching the reviewed catalog')
     cli.add_argument('--hardlink', action='store_true', help='Reuse unchanged .wotmod files from the previous local release')
     cli.add_argument('--camo-only', action='store_true')
     cli.add_argument('--keep-news', action='store_true', help='Carry the last announcements into an installer-only patch')

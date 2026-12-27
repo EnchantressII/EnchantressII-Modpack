@@ -39,6 +39,9 @@ POST_REFRESH_INSTALLERS = ("v1.3.4", "v1.3.5", "v1.3.6")
 LAST_INSTALLER = POST_REFRESH_INSTALLERS[-1]
 INSTALLER_RELEASE = "v1.3.7"
 UPDATE_RELEASE = "v1.3.8"
+HANGAR_RELEASE = "v1.3.9"
+# Update 1.0.12 was published after the 1.3.8 installer (which still embeds 1.0.11).
+REFRESHES[UPDATE_RELEASE] = "c1e997f0166da1c237e438d5cfc2e615ce1a09b8"
 # The live v1.3.7 catalog received Statistics and Marks after the installer shipped.
 REFRESHES[INSTALLER_RELEASE] = "6cfdb7a380455a95933e09d28c47dac8f3be19e0"
 PREVIOUS_INSTALLERS = ("v1.3.0", "v1.3.1", GUN_RELEASE, *POST_REFRESH_INSTALLERS)
@@ -89,6 +92,34 @@ PACKAGE_TAGS = {**PACKAGE_TAGS, **dict.fromkeys(ROLLOUT, PACKAGE_RELEASE)}
 UPDATED = {LOOT: "1.4.0", LOAD_INFO: "1.0.3", RETICLE: "1.2.3", **ROLLOUT}
 SAMPLE = (set(UPDATED) - set(STYLE_VERSIONS) - {CAMERA_KEY}) | {
     "TankMan", "Update", "EnchantressII_InstantCameraSwitch", "__EnchantressII_DOOM_Collection"}
+# Byte-identical .wotmods from the reviewed hangar UI build. ZIP and delta encodings
+# are independently verified against the actual release manifest and SHA256SUMS.
+HANGAR_PACKAGES = {
+    "Agate": (96056572, "a83981f72a7aa65bf1a41c3d2d6d40dd7b652db8a294f790c2b5c84b10512bbf"),
+    "AmberArmor": (294178803, "8c45c20a6cba8a5f50d34fef582bdc2c86c6505dc9333fb7c41cd7b6fc4940d8"),
+    "AnomalyScars": (19982491, "0ce6a30bc0f8867aa556ac0ba132d23e93e336b5f479ca7923bb95b4c843a848"),
+    "Conventional": (91224686, "457924c464d3f92765c354c11b6d4f6d9edecdea26327a32cac9724950cae7f1"),
+    "Cunning": (199896869, "e24d7ef01926524a1f6078372bd155bb734d171bbcb7d18392e1c2859c8246cf"),
+    "Enlightenment": (108187805, "2c90fc3e3afa9081ca3af29d9fe831ca57c29e57f88d10ba43a6a8443b68c3c6"),
+    "FestiveGarland": (264781797, "43bec69197237f29ffc76112e37ea75e29d71c7dec5d508f0512c529d8c55363"),
+    "GlacierPulse": (53172059, "26914815fa276ec0e6116f4f9bb6492d669a806f6804e36b2cd7d4e36d841521"),
+    "Light": (106678685, "b47cb38f1b42ddb39a412700d8b025699598ade5f17c54d5e896aeff362d8bc2"),
+    "Lightning": (62060069, "7f6e57fbd6eb55f0463f14a1e8f6c0f06ac50361b69528e1154c2a21f535e8bf"),
+    "Mirium": (114081153, "a384cc38c8ed310fc0d014e4ac0b67ff0528781680f259ec40a1dfac3582f357"),
+    "PartyPopper": (55176680, "d491123a61300ca367306000498f52a759fe08ee81bdb077cac5728ac0eae651"),
+    "Phoenix": (59512961, "d0258947413e50de919ec9b71f798d6591967cbf501817190f90ab920bbbbe35"),
+    "Plamen": (285153656, "f4cc449225ef6497681ee679578f3d4cbc6e505d994fe5f109d75dbec39b3e27"),
+    "Predvestnik": (248015639, "1653bab2c37e138637599df921df8e1bfd3335ef81cfc78b6228e312f02fe346"),
+    "Reaper": (203404025, "5848a88520119629fab5008759333581ebf9b1cfacc87f4fac6f2f7f4a7c739f"),
+    "RubyArmor": (183965677, "690d4008ece2a23a5bfbbdcce88817915d2b43bbc2553506965be39bf4543640"),
+    "Shamrock": (236413877, "cbb728681f33c2d96b90786dc307ee6a3449df6dc5bbf8c7d39c4953dabd3d27"),
+    "SteelStillLife": (115699631, "93bf1ef235505a7d3ff3fe1ff15d067248fe923150d74de073c35e856cb9bacf"),
+    "TankMan": (14584794, "63fac3ee64f4077319bd365bdeae2ef6a799d95128734acf41fe09ff8a314de6"),
+    "ToxicEnvironment": (109040595, "7c26d1b60e74550a33d5c0c9c6d27eccb255ae5896e9f7dfe8816b27a322960d"),
+    "Update": (284310284, "d3b7d30bb9aa95c374942779a713f0ac2e77539fa97f7fe4fb4478bbf057c942"),
+    "Vozdayanie": (230391022, "5cb1829f97cca3f3dbd0c9535babeb2bbcce03466d6f6f588b5ae2b5af83fb07"),
+    "EnchantressII_Marks": (327505, "30b89801c12ce00b8be17893920a9a8d238a38f64c151e4f0a6966526b245b65"),
+}
 
 
 def check(condition, message):
@@ -298,10 +329,69 @@ def verify_update_refresh(embedded, current):
     return uid
 
 
+@lru_cache(maxsize=1)
+def hangar_release():
+    """Validate all 48 rows and the exact transports offered to v1.3.8 users."""
+    previous = json.loads((ROOT / "out" / UPDATE_RELEASE / "catalog.json").read_bytes())
+    check(previous == released_catalog(REFRESHES[UPDATE_RELEASE]), "Published v1.3.8 mirror differs")
+    verify_update_refresh(released_catalog(UPDATE_RELEASE), previous)
+    release = ROOT / "out" / HANGAR_RELEASE
+    lock = (release / "catalog.json").read_bytes()
+    check(lock == (ROOT / "catalog/catalog.json").read_bytes(), "Staged catalog differs from the lock file")
+    current = json.loads(lock)
+    checks = {}
+    for line in (release / "SHA256SUMS.txt").read_text("ascii").splitlines():
+        value, filename = line.split("  ", 1)
+        check(filename not in checks, "Duplicate checksum for " + filename)
+        checks[filename] = value
+    check(hashlib.sha256(lock).hexdigest() == checks["catalog.json"], "Wrong release catalog checksum")
+    check(set(HANGAR_PACKAGES) == set(STYLE_VERSIONS) | {MARKS}, "Wrong hangar update set")
+    expected, changed = [], set()
+    for old, row in zip(previous["items"], current["items"], strict=True):
+        key = old["key"]
+        if key not in HANGAR_PACKAGES:
+            expected.append(old)
+            continue
+        changed.add(old["id"])
+        version = increment(old["version"])
+        filename = ("__EnchantressII_Camouflage_" if old["camo"] else "") + key + "_" + version + ".wotmod"
+        size, checksum = HANGAR_PACKAGES[key]
+        item = dict(old, version=version, file=filename, size=size, sha256=checksum, packageTag=HANGAR_RELEASE)
+        item.pop("archive", None)
+        if size > 20_000_000:
+            archive = row["archive"]
+            item["archive"] = dict(file=filename + ".zip", tag=HANGAR_RELEASE,
+                                   size=archive["size"], sha256=archive["sha256"])
+        delta = row["delta"]
+        check(0 < delta["size"] < item.get("archive", item)["size"], "Inefficient patch for " + key)
+        item["delta"] = {"from": old["version"], "fromSize": old["size"], "fromSha256": old["sha256"],
+                         "file": filename + ".delta", "tag": HANGAR_RELEASE,
+                         "size": delta["size"], "sha256": delta["sha256"]}
+        for asset in (item, item.get("archive"), item["delta"]):
+            if asset is None:
+                continue
+            path = release / asset["file"]
+            check(path.is_file() and not path.is_symlink() and path.stat().st_size == asset["size"]
+                  and checks[path.name] == asset["sha256"] == digest(path), "Wrong release bytes for " + path.name)
+        expected.append(item)
+    check(len(changed) == 24 and len(expected) == 48 and
+          current == dict(previous, tag=HANGAR_RELEASE, items=expected, newIds=[]),
+          "Unexpected package, source, order, metadata or news for v1.3.9")
+    return previous, current, changed
+
+
+def transport_for_update(before, after):
+    delta = after.get("delta")
+    if delta and all(before[key] == delta[field] for key, field in
+                     (("version", "from"), ("size", "fromSize"), ("sha256", "fromSha256"))):
+        return delta["file"]
+    return after.get("archive", after)["file"]
+
+
 def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=False,
              installer_only=False, fixtures=(), full=False):
     revision = REFRESHES[tag] if refreshed else tag
-    current = json.loads((ROOT / "catalog/catalog.json").read_bytes())
+    published_update, current, hangar = hangar_release()
     embedded = released_catalog(GUN_RELEASE)
     published = released_catalog(GUN_REFRESH)
     gun_id = verify_gun_refresh(embedded, published)
@@ -313,8 +403,8 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     shipped = released_catalog(UPDATE_RELEASE)
     check(shipped == dict(live, tag=UPDATE_RELEASE),
           "Original v1.3.8 installer must preserve the published v1.3.7 catalog")
-    update_id = verify_update_refresh(shipped, current)
-    prior = (json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
+    prior = (published_update if tag == UPDATE_RELEASE and refreshed else
+             json.loads((ROOT / "out" / tag / "catalog.json").read_bytes())
              if installer_only and tag in (PACKAGE_RELEASE, GUN_RELEASE) else released_catalog(revision))
     if tag == UPDATE_RELEASE:
         changed = set()
@@ -333,14 +423,20 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
         changed = verify_catalog(prior, embedded, tag, revision, installer_only or tag == GUN_RELEASE)
         changed.add(gun_id)
     # Clients that fetched the published v1.3.7 catalog already have both updated mods.
-    if revision not in (REFRESHES[INSTALLER_RELEASE], UPDATE_RELEASE):
+    if revision != REFRESHES[INSTALLER_RELEASE] and tag != UPDATE_RELEASE:
         changed.update(refresh_ids)
-    changed.add(update_id)
+    changed.update(hangar)
+    old = {i["id"]: i for i in prior["items"]}
+    latest = {i["id"]: i for i in current["items"]}
+    check(changed == {uid for uid in old.keys() & latest.keys() if old[uid]["sha256"] != latest[uid]["sha256"]},
+          "Wrong update selection since " + revision)
+    if tag == UPDATE_RELEASE:
+        optional = {uid for uid in changed if not transport_for_update(old[uid], latest[uid]).endswith(".delta")}
+        check(optional == (set() if refreshed else {"enchantressii.camouflage.update"}),
+              "Unexpected full download for the original or published 1.3.8 catalog")
     if work is None:
         print(f"OK  {revision} -> {current['tag']}, {len(changed)} package updates")
         return
-    old = {i["id"]: i for i in prior["items"]}
-    latest = {i["id"]: i for i in current["items"]}
     legacy = tag not in (BASELINE, *SAME_IDS, *WITH_TRANSFERS)
     retired = RETIRED if legacy else set()
     styles = set(STYLE_VERSIONS)
@@ -357,7 +453,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     retained = [latest[i["id"]] for i in selected if i["id"] not in retired]
     changed.intersection_update(i["id"] for i in retained)
     expected = {i["file"]: i["sha256"] for i in retained}
-    downloads = {latest[uid].get("archive", latest[uid])["file"] for uid in changed}
+    downloads = {transport_for_update(old[uid], latest[uid]) for uid in changed}
     if legacy:
         chat = old[CHAT]["file"]
         preview = old[PREVIEW]["file"]
@@ -376,7 +472,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     empty_cache = tag in (LOOT_RELEASE, MARKS_RELEASE, LOAD_RELEASE, RETICLE_RELEASE, PREVIOUS, MARKS_REFRESH,
                           *WITH_TRANSFERS) and not direct
     sources = [ROOT / "out" / version for version in
-               dict.fromkeys((tag, LAST_INSTALLER, PACKAGE_RELEASE, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
+               dict.fromkeys((tag, UPDATE_RELEASE, INSTALLER_RELEASE, LAST_INSTALLER, PACKAGE_RELEASE, TRAY_RELEASE, TRANSFER_RELEASE, MARKS_REFRESH, LOAD_RELEASE,
                               RETICLE_RELEASE, PREVIOUS, "v1.0.2", BASELINE, current["tag"]))]
     sources.extend(fixtures)
     for row in selected:
@@ -496,7 +592,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
 
     # Direct migration from a legacy release starts with withdrawn IDs in the profile and cache.
     before_patch = inventory(target)
-    updated = dict(current, game=increment(current["game"]), tag=increment(current["tag"]))
+    updated = dict(current, game=increment(current["game"]))
     set_client(updated["game"])
     run(updated, len(retained), downloads if direct else ())
     new = target.parent / updated["game"]
@@ -509,7 +605,7 @@ def exercise(work, tag, direct=False, custom=False, mods_only=False, refreshed=F
     # An existing folder emptied by the user is different from a missing version directory.
     for row in retained:
         (new / row["file"]).unlink()
-    updated = dict(current, game=increment(updated["game"]), tag=increment(updated["tag"]))
+    updated = dict(current, game=increment(updated["game"]))
     set_client(updated["game"])
     run(updated, 0, expect_request=False)
     check(not json.loads(profile.read_bytes())["versions"] and not (target.parent / updated["game"]).exists(),
@@ -523,7 +619,7 @@ def main():
                         help="Additional folder with previously published packages, verified by SHA-256")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--current", action="store_true", help="Run the full 1.2.9 and 1.3.x migrations only")
-    scope.add_argument("--latest", action="store_true", help="Upgrade from v1.3.7 and the original v1.3.8 catalog")
+    scope.add_argument("--latest", action="store_true", help="Upgrade from the shipped and published 1.3.8 catalogs")
     parser.add_argument("--catalog-only", action="store_true", help="Verify catalog deltas without installing packages")
     args = parser.parse_args()
     previous = released_catalog(TRANSFER_RELEASE)
@@ -538,11 +634,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix="eii-upgrade-") as directory:
             exercise(Path(directory), source, fixtures=args.fixtures, **options)
 
+    run(UPDATE_RELEASE, refreshed=True, full=True)
     run(UPDATE_RELEASE, full=True)
-    run(INSTALLER_RELEASE, full=True)
-    run(INSTALLER_RELEASE, refreshed=True, full=True)
     if args.latest:
         return
+    run(INSTALLER_RELEASE, full=True)
+    run(INSTALLER_RELEASE, refreshed=True, full=True)
     for refreshed in (False, True):
         run(PACKAGE_RELEASE, refreshed=refreshed, full=True)
     run(GUN_RELEASE, full=True)  # Original tag, before the in-place GunHighlight refresh.
@@ -551,7 +648,7 @@ def main():
     if args.current:
         return
     for source in REFRESHES:
-        if source not in (PACKAGE_RELEASE, INSTALLER_RELEASE):
+        if source not in (PACKAGE_RELEASE, INSTALLER_RELEASE, UPDATE_RELEASE):
             run(source, refreshed=True)
     for source in ("v0.2.0", "v1.0.0", "v1.0.1", "v1.0.2", BASELINE, *SAME_IDS, *WITH_TRANSFERS):
         for direct in (False, True):

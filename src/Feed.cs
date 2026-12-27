@@ -41,6 +41,7 @@ namespace Pack
         public bool camo;
         public long size;
         public PackageArchive archive;
+        public PackageDelta delta;
         [ScriptIgnore] public long DownloadSize => archive?.size ?? size;
         [ScriptIgnore] public string DownloadFile => archive?.file ?? file;
         [ScriptIgnore] public string DownloadRelease => archive?.tag ?? PackageRelease;
@@ -104,6 +105,8 @@ namespace Pack
                         throw new InvalidDataException("Некорректная версия источника пакета " + item.id);
                     item.Release = result.tag;
                     item.archive?.Validate(item, releaseVersion);
+                    // This is an optional transport. A stale descriptor must not block a full update.
+                    if (item.delta != null && !item.delta.Valid(item, releaseVersion)) item.delta = null;
                 }
                 // A previously downloaded catalog can still advertise withdrawn packages.
                 result.items = result.items.Where(i => !Retired(i.id)).ToArray();
@@ -459,11 +462,12 @@ namespace Pack
             }
         }
 
-        void Download(Item item, CancellationToken token, Action<Stream> receive)
+        void Download(Item item, CancellationToken token, Action<Stream> receive, PackageDelta delta = null)
         {
+            string name = delta?.file ?? item.DownloadFile;
             if (local != null) {
-                using (var input = File.OpenRead(Path.Combine(local, item.Release, item.DownloadFile))) receive(input);
-            } else Request("download/" + item.DownloadRelease + "/" + item.DownloadFile, token, receive);
+                using (var input = File.OpenRead(Path.Combine(local, item.Release, name))) receive(input);
+            } else Request("download/" + (delta?.tag ?? item.DownloadRelease) + "/" + name, token, receive);
         }
 
         void Unpack(Item item, string temp, CancellationToken token, Action<long> progress)
@@ -505,9 +509,11 @@ namespace Pack
             }
         }
 
-        public string Fetch(Item item, CancellationToken token, Action<long> progress)
+        public string Fetch(Item item, CancellationToken token, Action<long> progress,
+                            Installer.Removal source = null, Action fallback = null)
         {
             if (item.Restricted || Catalog.Retired(item.id)) throw new InvalidDataException("Пакет недоступен в открытом каталоге.");
+            bool patch = item.delta?.Applies(item, source) == true;
             slots.Wait(token);
             string temp = null;
             try
@@ -521,12 +527,22 @@ namespace Pack
                     using (var hash = SHA256.Create())
                         valid = stream.Length == item.size && Hash(hash.ComputeHash(stream)) == item.sha256;
                     token.ThrowIfCancellationRequested();
-                    if (valid) { progress(item.DownloadSize); return dest; }
+                    if (valid) { progress(patch ? item.delta.size : item.DownloadSize); return dest; }
                     File.Delete(dest);
                 }
                 temp = dest + "." + Guid.NewGuid().ToString("N") + ".part";
-                if (item.archive != null) Unpack(item, temp, token, progress);
-                else Download(item, token, stream => Save(stream, temp, item, token, progress));
+                if (patch && !TryDelta(item, source, temp, token, progress))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (File.Exists(temp)) File.Delete(temp);
+                    patch = false;
+                    fallback?.Invoke();
+                }
+                if (!patch)
+                {
+                    if (item.archive != null) Unpack(item, temp, token, progress);
+                    else Download(item, token, stream => Save(stream, temp, item, token, progress));
+                }
                 token.ThrowIfCancellationRequested();
                 // The interactive installer and the background check can finish the same download.
                 try { File.Move(temp, dest); }
@@ -536,7 +552,7 @@ namespace Pack
                     using (var hash = SHA256.Create())
                         if (stream.Length != item.size || Hash(hash.ComputeHash(stream)) != item.sha256) throw;
                 }
-                if (item.archive == null) progress(item.size);
+                if (!patch && item.archive == null) progress(item.size);
                 return dest;
             }
             finally

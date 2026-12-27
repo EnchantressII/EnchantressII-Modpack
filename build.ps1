@@ -1,11 +1,27 @@
-param([switch]$Tests, [string]$LocalVersion, [string]$PromoServer)
+param([switch]$Tests, [string]$LocalVersion, [string]$PromoServer, [string]$IsolatedDestination)
 $ErrorActionPreference = 'Stop'
-Push-Location $PSScriptRoot
+$buildRoot = $PSScriptRoot
+if ($IsolatedDestination) {
+    if ($LocalVersion) { throw 'An isolated build keeps the catalog version.' }
+    # Only use a fresh directory. It must not contain links to published artifacts.
+    $buildRoot = (New-Item -ItemType Directory -Path $IsolatedDestination).FullName
+    foreach ($folder in 'src','tests','catalog','tools') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $folder) -Destination $buildRoot -Recurse
+    }
+    $previews = New-Item -ItemType Directory -Path (Join-Path $buildRoot 'previews')
+    Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'previews') -Filter '*.png' -File |
+        Copy-Item -Destination $previews.FullName
+}
+Push-Location $buildRoot
 try {
     $catalog = Get-Content -LiteralPath 'catalog/catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($catalog.tag -cnotmatch '^v(\d+\.\d+\.\d+)$') { throw 'Invalid release tag' }
     $version = $Matches[1]
     $release = Join-Path 'out' $catalog.tag
+    if ($IsolatedDestination) {
+        New-Item -ItemType Directory -Path $release -Force | Out-Null
+        Copy-Item -LiteralPath 'catalog/catalog.json' -Destination $release
+    }
     if ((Get-FileHash -LiteralPath 'catalog/catalog.json').Hash -ne (Get-FileHash -LiteralPath "$release/catalog.json").Hash) {
         throw 'Staged catalog and embedded catalog do not match.'
     }
@@ -42,7 +58,7 @@ try {
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
-    $core = @('src/Feed.cs','src/Installer.cs','src/OldPackages.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
+    $core = @('src/Feed.cs','src/PackageDelta.cs','src/Installer.cs','src/OldPackages.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
     $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs',
         'src/BackgroundCheck.cs','src/DesktopOptions.cs','src/ResidentTray.cs','src/UpdateNotice.cs')
     $info = 'out/ReleaseInfo.g.cs'
@@ -82,9 +98,9 @@ try {
     $exe = Join-Path $release $fileName
     Build-Executable $exe ($app + $ui + "/resource:$tool,$toolName" + '/target:winexe')
     # 1.0.2 looks up this exact name in the checksum list and release.
-    if (!$LocalVersion) { Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe') }
+    if (!$LocalVersion -and !$IsolatedDestination) { Copy-Item -LiteralPath $exe -Destination (Join-Path $release 'EnchantressII.exe') }
     # Check the final PE, including resources added by any future build steps.
-    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $exe)))
+    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $buildRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
     if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'Unexpected installer version.' }
     $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png',$toolName) +
@@ -96,8 +112,8 @@ try {
     $client = 'out/sandbox/Client'
     New-Item -ItemType Directory -Path "$client/mods/$($catalog.game)" -Force | Out-Null
     $xml = "<version.xml><version>v.$($catalog.game) #1018</version><meta><realm>EU</realm></meta></version.xml>"
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot "$client/version.xml"), $xml)
-    $files = if ($LocalVersion) { $fileName } else { @($catalog.items.file) + 'catalog.json' + $fileName + 'EnchantressII.exe' }
+    [IO.File]::WriteAllText((Join-Path $buildRoot "$client/version.xml"), $xml)
+    $files = if ($LocalVersion -or $IsolatedDestination) { $fileName } else { @($catalog.items.file) + 'catalog.json' + $fileName + 'EnchantressII.exe' }
     $hashes = foreach ($name in $files) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         $row = $catalog.items | Where-Object file -EQ $name
@@ -105,8 +121,18 @@ try {
         # Verify the full local set, but publish checksums only for this release's attachments.
         if (!$row -or !$row.packageTag -or $row.packageTag -ceq $catalog.tag) { "$hash  $name" }
     }
-    if (!$LocalVersion) {
+    if (!$LocalVersion -and !$IsolatedDestination) {
         foreach ($row in $catalog.items) {
+            $delta = $row.delta
+            if ($delta) {
+                if ($delta.file -cne ($row.file + '.delta') -or $delta.file -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\.delta$') {
+                    throw 'Invalid delta filename'
+                }
+                $patch = Get-Item -LiteralPath (Join-Path $release $delta.file)
+                $hash = (Get-FileHash -LiteralPath $patch.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($hash -cne $delta.sha256 -or $patch.Length -ne $delta.size) { throw "Delta mismatch $($delta.file)" }
+                if ($delta.tag -ceq $catalog.tag) { $hashes += "$hash  $($delta.file)" }
+            }
             $archive = $row.archive
             if (!$archive) { continue }
             if ($archive.file -cne ($row.file + '.zip') -or $archive.file -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.wotmod\.zip$') {
@@ -145,7 +171,7 @@ try {
             $baseline = Get-Content -LiteralPath 'catalog/catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
             $baseline.items = @($baseline.items | Where-Object { $_.id -notin $catalog.newIds })
             $baseline.newIds = @()
-            [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'out/baseline.json'), ($baseline | ConvertTo-Json -Depth 10))
+            [IO.File]::WriteAllText((Join-Path $buildRoot 'out/baseline.json'), ($baseline | ConvertTo-Json -Depth 10))
             $standard = $common
             try {
                 $common = $common -replace '^/resource:catalog/catalog.json,', '/resource:out/baseline.json,'
@@ -156,6 +182,7 @@ try {
         Build-Executable 'out/OldVersions.exe' ($core + @('tests/OldVersions.cs','/target:exe','/main:Pack.OldVersions'))
         Build-Executable 'out/Transfers.exe' ($core + @('tests/Transfers.cs','/target:exe','/main:Pack.Transfers'))
         Build-Executable 'out/ArchiveTransfers.exe' ($core + @('tests/ArchiveTransfers.cs','/target:exe','/main:Pack.ArchiveTransfers'))
+        Build-Executable 'out/DeltaTransfers.exe' ($engine + @('tests/DeltaTransfers.cs','/target:exe','/main:Pack.DeltaTransfers'))
         if (Test-Path -LiteralPath 'tests/PromoAuto.cs') {
             Build-Executable 'out/PromoAuto.exe' ($engine + @('tests/PromoAuto.cs','/target:exe','/main:Pack.PromoAuto'))
         }

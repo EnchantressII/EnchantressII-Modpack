@@ -76,6 +76,7 @@ namespace Pack
             }
             public string path, error, failure;
             public bool preset;
+            public volatile bool fullDownload;
         }
 
         CancellationTokenSource transfer;
@@ -726,10 +727,16 @@ namespace Pack
             selected[item.id] = new Choice { item = item, preset = preset };
         }
 
+        Installer.Removal DeltaSource(Item item) =>
+            item.delta != null && removable.TryGetValue(item.id, out var source) && item.delta.Applies(item, source)
+                ? source : null;
+
+        long Planned(Choice job) => !job.fullDownload && DeltaSource(job.item) != null
+            ? job.item.delta.size : job.item.DownloadSize;
+
         DispatcherTimer TrackDownloads(Choice[] jobs)
         {
-            var previous = new (long bytes, bool complete)[jobs.Length];
-            long total = jobs.Sum(job => job.item.DownloadSize);
+            var previous = new (long bytes, bool complete, bool full)[jobs.Length];
             var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
             timer.Tick += (s, e) => {
                 if (disposed || InBackground || !Downloading) return;
@@ -738,13 +745,13 @@ namespace Pack
                 {
                     var job = jobs[i];
                     // Unpacking may finish without changing the byte count.
-                    var current = (job.received, job.path != null || job.error != null);
+                    var current = (job.received, job.path != null || job.error != null, job.fullDownload);
                     if (current == previous[i]) continue;
                     previous[i] = current;
                     changed = true;
                     if (refresh.TryGetValue(job.item.id, out var redraw)) redraw();
                 }
-                if (changed) UpdateProgress(total, jobs.FirstOrDefault(job => job.error != null));
+                if (changed) UpdateProgress(jobs.Sum(Planned), jobs.FirstOrDefault(job => job.error != null));
             };
             if (!InBackground) timer.Start();
             return timer;
@@ -757,10 +764,14 @@ namespace Pack
                 Action<long> report = bytes => {
                     if (!token.IsCancellationRequested) job.received = bytes;
                 };
+                var source = DeltaSource(job.item);
                 job.path = await Task.Run(() => job.item.Restricted
                     ? sessions.Single(s => s.Item == job.item).Download(job.item, token, report)
-                    : feed.Fetch(job.item, token, report), token);
-                job.received = job.item.DownloadSize;
+                    : feed.Fetch(job.item, token, report, source, () => {
+                        job.received = 0;
+                        job.fullDownload = true;
+                    }), token);
+                job.received = Planned(job);
                 return job.path;
             }
             catch (Exception ex)
@@ -1066,6 +1077,7 @@ namespace Pack
             {
                 job.error = job.failure = job.path = null;
                 job.received = 0;
+                job.fullDownload = false;
             }
             notice = "";
             Update();
@@ -1209,7 +1221,7 @@ namespace Pack
             deleteOldVersions.Visibility = Show(replacing);
             deleteOldVersions.IsEnabled = replacing && !checking && !waiting && !applying;
             if (!replacing) deleteOldVersions.IsChecked = false;
-            var total = active.Sum(j => j.item.DownloadSize);
+            var total = active.Sum(Planned);
             var broken = active.FirstOrDefault(j => j.error != null);
             bool busy = Downloading;
             bool removing = removals.Count > 0;
@@ -1261,7 +1273,6 @@ namespace Pack
             Text("Summary").Text = removing ? (active.Count > 0 ? "Выбрано " + active.Count + " · " : "") +
                 "К удалению " + removals.Count : active.Count == 0 ? "Ничего не выбрано" : "Выбрано " + active.Count;
             Text("Summary").ToolTip = removing ? RemovalNames(removals.Values) : null;
-            Text("Total").Text = active.Count > 0 ? Size(total) : "";
             UpdateProgress(total, broken);
             UpdateBoost();
         }
@@ -1270,11 +1281,13 @@ namespace Pack
         {
             var active = selected.Values;
             var done = active.Sum(j => j.received);
+            Text("Total").Text = active.Count > 0 ? Size(total) : "";
             bool busy = Downloading;
             bool removing = removals.Count > 0;
             status.Foreground = waiting ? tangerine : broken != null ? Paint("#FF9BAA") : sub;
             status.Text = waiting ? "Жду закрытия игры. " + (waitingResult ?? "Крестик скроет окно в трее.") :
                 updatingProgram ? "Загрузка и проверка установщика…" :
+                busy && done == total && active.Any(j => Planned(j) < j.item.DownloadSize && j.path == null) ? "Применяю патч…" :
                 busy && done == total && active.Any(j => j.item.archive != null && j.path == null) ? "Распаковка…" :
                 busy ? "Загрузка " + Size(done) + " из " + Size(total) :
                 applying ? (removing ? "Применяю изменения…" : "Установка…") : broken == null ? notice :
@@ -1535,8 +1548,9 @@ namespace Pack
                 }
             }
             border.Child = frame;
-            string label = present && !updateRow ? "Установлено" : Size(item.DownloadSize);
-            if (offerUpdate && HasUpdate(item)) label += "  ·  " + Size(item.DownloadSize);
+            string download = DeltaSource(item) != null ? "Патч " + Size(item.delta.size) : Size(item.DownloadSize);
+            string label = present && !updateRow ? "Установлено" : download;
+            if (offerUpdate && HasUpdate(item)) label += "  ·  " + download;
             if (item.Restricted) label = versionText + "  ·  " + label;
             bool showNew = page != News && !present && recent.Contains(item.id);
             if (showNew) label = "Новинка  ·  " + label;
@@ -1595,8 +1609,12 @@ namespace Pack
                 else if (!on) detail.Text = label;
                 else if (choice.error != null) detail.Text = choice.failure ?? "Ошибка загрузки";
                 else if (Downloading && choice.path == null)
-                    detail.Text = item.archive != null && choice.received == item.DownloadSize ? "Распаковка…" :
-                        (100L * choice.received / item.DownloadSize) + " %";
+                {
+                    long expected = Planned(choice);
+                    detail.Text = choice.received == expected && expected < item.DownloadSize ? "Применяю патч…" :
+                        item.archive != null && choice.received == expected ? "Распаковка…" :
+                        (choice.fullDownload ? "Полный файл · " : "") + (100L * choice.received / expected) + " %";
+                }
                 else detail.Text = pendingInstall ? installLabel : label;
                 detail.Visibility = Show(detail.Text.Length > 0);
             };

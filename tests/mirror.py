@@ -28,6 +28,7 @@ def check_requests(hits, catalog, packages, catalog_requests=1):
             expected[prefix + path] = catalog_requests
         expected["/assets/catalog.json"] = catalog_requests
     sources = {asset["file"]: tag for asset, tag in (transport(i, catalog) for i in catalog["items"])}
+    sources.update({i['delta']['file']: i['delta']['tag'] for i in catalog['items'] if 'delta' in i})
     for name, count in Counter(packages).items():
         tag = sources.get(name, catalog["tag"])
         expected[f"{prefix}download/{tag}/{name}"] = count
@@ -54,6 +55,10 @@ def mirror(directory, catalog, fault=None, nonce=''):
         name = asset['file']
         names[name] = directory / name
         routes[prefix + 'download/' + tag + '/' + name] = name
+        if 'delta' in row:
+            info = row['delta']
+            names[info['file']] = directory / info['file']
+            routes[prefix + 'download/' + info['tag'] + '/' + info['file']] = info['file']
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
