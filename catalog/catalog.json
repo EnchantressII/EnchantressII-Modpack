@@ -787,23 +787,23 @@
       "description": "Показывает прогресс до следующей отметки в бою и в ангаре.",
       "group": "Статистика",
       "camo": false,
-      "file": "EnchantressII_Marks_1.0.21.wotmod",
-      "version": "1.0.21",
-      "size": 354087,
-      "sha256": "fc70880f3a26b1d96ca2d9c58f38a397799a5e49a719c2770df74e805b93cbcf",
+      "file": "EnchantressII_Marks_1.0.22.wotmod",
+      "version": "1.0.22",
+      "size": 356433,
+      "sha256": "9ba5312bb39d225fed358140d64f0e50d02218df298aa940ec1eee7b219da20b",
       "preview": "",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "524614b3c6ace8197877dd1b70792d1edaef5772398dfb06badc18fda2be1ef1",
       "pngSha256": "112c89b10282660ee74f9066336cc9d655274be3d0acb06e5e6178d5171a1f47",
       "delta": {
-        "from": "1.0.20",
-        "fromSize": 327505,
-        "fromSha256": "30b89801c12ce00b8be17893920a9a8d238a38f64c151e4f0a6966526b245b65",
-        "file": "EnchantressII_Marks_1.0.21.wotmod.delta",
+        "from": "1.0.21",
+        "fromSize": 354087,
+        "fromSha256": "fc70880f3a26b1d96ca2d9c58f38a397799a5e49a719c2770df74e805b93cbcf",
+        "file": "EnchantressII_Marks_1.0.22.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 73628,
-        "sha256": "5faa37064a4299b70231988d71d1d9892f6a7eaa63128105ad2683886aacf34e"
+        "size": 31896,
+        "sha256": "13b90d88d7fdc7a7d31a8bf067e08a14664826e47ac256a109f934ab1418f33d"
       }
     },
     {
