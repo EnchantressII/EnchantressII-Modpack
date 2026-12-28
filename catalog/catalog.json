@@ -12,29 +12,29 @@
       "description": "Свет волнами проходит по прожилкам агата.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Agate_3.0.8.wotmod",
-      "version": "3.0.8",
-      "size": 96056572,
-      "sha256": "a83981f72a7aa65bf1a41c3d2d6d40dd7b652db8a294f790c2b5c84b10512bbf",
+      "file": "__EnchantressII_Camouflage_Agate_3.0.9.wotmod",
+      "version": "3.0.9",
+      "size": 96056635,
+      "sha256": "e22bcc6f8c83ed84096e9930f5594ec308bc6f330ae775fef9cd3e0d040af125",
       "preview": "previews/Agate.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "45be027dce0db19caadf13af882489fa64e757ba0e999fe084c450c72f3e760f",
       "pngSha256": "1f5229491a2c72f9d3f127517ef5b115aa59667d8e174a62768a17ca5911e9bd",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Agate_3.0.8.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Agate_3.0.9.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 90570095,
-        "sha256": "f50ee0ac9363de94290adfb751d6984b0f0a2cc12aa15157036539ec4f2abe06"
+        "size": 90570124,
+        "sha256": "e88f2f19d2a3eefad4cb3855b4116071730dea6a9a9122b4a4791aa9bc9691bb"
       },
       "delta": {
-        "from": "3.0.7",
-        "fromSize": 96054914,
-        "fromSha256": "d973cdbf0e778f5a51451d6187eef621375749b2c001505bbb6ec4538b51d062",
-        "file": "__EnchantressII_Camouflage_Agate_3.0.8.wotmod.delta",
+        "from": "3.0.8",
+        "fromSize": 96056572,
+        "fromSha256": "a83981f72a7aa65bf1a41c3d2d6d40dd7b652db8a294f790c2b5c84b10512bbf",
+        "file": "__EnchantressII_Camouflage_Agate_3.0.9.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 97281,
-        "sha256": "53b50c8859f93ae14b663e73dcece0f0053c7fab07853a17b1ceb5c6d807088d"
+        "size": 92036,
+        "sha256": "58e9eaebe719988f0b6b86f7c56431c7dfdd8886ecd24295bd778e9283c917fb"
       }
     },
     {
@@ -44,29 +44,29 @@
       "description": "При потере прочности янтарь светится ярче.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_AmberArmor_1.0.15.wotmod",
-      "version": "1.0.15",
-      "size": 294178803,
-      "sha256": "8c45c20a6cba8a5f50d34fef582bdc2c86c6505dc9333fb7c41cd7b6fc4940d8",
+      "file": "__EnchantressII_Camouflage_AmberArmor_1.0.16.wotmod",
+      "version": "1.0.16",
+      "size": 294178866,
+      "sha256": "4383f45132d05b0dcf0458ab345fba2e61b1e113642c63e650406cda505146aa",
       "preview": "previews/AmberArmor.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "541bc611ce75d5afc8d8453c2e8b4c51deac80ef23697b7c92fb4775b567679c",
       "pngSha256": "00d5a2311ba0e2a314db69a511a67dbf0ff15096ad7accfbcd771a08e22605d8",
       "archive": {
-        "file": "__EnchantressII_Camouflage_AmberArmor_1.0.15.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_AmberArmor_1.0.16.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 290709439,
-        "sha256": "d21004c875ccfbdb854a39220182e6e2e9acb271bdb66ee327a16da13b8b2f54"
+        "size": 290709421,
+        "sha256": "d7b4d466ffafa83e631b49ba1907c38569762d2bc70c0298794edae5b2687ec9"
       },
       "delta": {
-        "from": "1.0.14",
-        "fromSize": 294177135,
-        "fromSha256": "b3d3761c36d3ee1ab3a76da459e1eb6a3f9fb0ea8ad1f94b7e51ec06eaaef296",
-        "file": "__EnchantressII_Camouflage_AmberArmor_1.0.15.wotmod.delta",
+        "from": "1.0.15",
+        "fromSize": 294178803,
+        "fromSha256": "8c45c20a6cba8a5f50d34fef582bdc2c86c6505dc9333fb7c41cd7b6fc4940d8",
+        "file": "__EnchantressII_Camouflage_AmberArmor_1.0.16.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 200002,
-        "sha256": "2776f74e837bdfcf050bcf3f6db218ca183e7172b7a1bd90c48e0cec34233002"
+        "size": 194030,
+        "sha256": "2d8272face06b7e69b376bd86479d53d647fdefdabd5885bf9e685f835faf385"
       }
     },
     {
@@ -76,23 +76,23 @@
       "description": "В разломах брони пульсирует свет.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_AnomalyScars_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 19982491,
-      "sha256": "0ce6a30bc0f8867aa556ac0ba132d23e93e336b5f479ca7923bb95b4c843a848",
+      "file": "__EnchantressII_Camouflage_AnomalyScars_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 19982555,
+      "sha256": "cfe81a059fc1359dfd4670ef5ed5ebdda1482b3fc982ca053ad76eab45a8d7ab",
       "preview": "previews/AnomalyScars.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "b780d9897c7e9ae578c54720dc8d9ad402944006267a4c172ddc646379fe03ec",
       "pngSha256": "83f6dbc01dfa620fe2a801b667a9a648318ac636a568145ccc663a616971e3cd",
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 19980819,
-        "fromSha256": "11d336c6d922d3e2dac1d375a4243a93c35257079f8a0e29309d805fe6bd3dda",
-        "file": "__EnchantressII_Camouflage_AnomalyScars_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 19982491,
+        "fromSha256": "0ce6a30bc0f8867aa556ac0ba132d23e93e336b5f479ca7923bb95b4c843a848",
+        "file": "__EnchantressII_Camouflage_AnomalyScars_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 27136,
-        "sha256": "45d7a933d0a4b67592ef6e76484c21aa94768b9aaa1b5ce5816952813b63c1fa"
+        "size": 20942,
+        "sha256": "11186af2794dc3b30902dd808bc9ef335f27298b5c1137e9681269ba51213b43"
       }
     },
     {
@@ -102,29 +102,29 @@
       "description": "По рисунку расходятся волны, мерцают звёзды.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Conventional_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 91224686,
-      "sha256": "457924c464d3f92765c354c11b6d4f6d9edecdea26327a32cac9724950cae7f1",
+      "file": "__EnchantressII_Camouflage_Conventional_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 91224750,
+      "sha256": "a42fd75af05c1db270c489a0177cca825f728d0fc155f1d33766dbd1d928fe5c",
       "preview": "previews/Conventional.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "fdd9bac7c736b513015553479492b3c8477a064e200ca263418caa57a299e409",
       "pngSha256": "96202a4a8cb3fe62df0faab816df7a2adbf13842f50bed407d85ccea323522cf",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Conventional_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Conventional_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 90584934,
-        "sha256": "6bafdb3b198b40ae5167822cfbe7413ab06e5f382a5d2b43e5c24d0aed4c0f7b"
+        "size": 90585072,
+        "sha256": "fb5e804d048123d7d9c5c86d44962d1754cc94581ca4405773459f5922cba7c4"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 91223014,
-        "fromSha256": "30efe610e7efa5f4ec25941a19c2118ceb282e20ebc2cc9f7367f3b998213a3f",
-        "file": "__EnchantressII_Camouflage_Conventional_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 91224686,
+        "fromSha256": "457924c464d3f92765c354c11b6d4f6d9edecdea26327a32cac9724950cae7f1",
+        "file": "__EnchantressII_Camouflage_Conventional_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 34855,
-        "sha256": "9c1daba9e749f89ee8b78815e1023619ccc30e9efdc44e2b1827369824f94e4b"
+        "size": 28680,
+        "sha256": "de1193d14bd85e50733f1c4f1a4efa88292f1ef1273bdef43d07c81a5c5806a0"
       }
     },
     {
@@ -134,29 +134,29 @@
       "description": "Лиловые волны и вспышки звёзд при срабатывании «Координации».",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Cunning_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 199896869,
-      "sha256": "e24d7ef01926524a1f6078372bd155bb734d171bbcb7d18392e1c2859c8246cf",
+      "file": "__EnchantressII_Camouflage_Cunning_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 199896933,
+      "sha256": "56a77320f595c8ac6825cf92f9a9652b3be0931d3d8ae94cb24eec8eb923a1f2",
       "preview": "previews/Cunning.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "39684fcf5017153219431471a7a0f72727e1b6e6d200cff546ebae3fe457eb99",
       "pngSha256": "0c6046d94a78ca175c0882d4d8cb42fc6c4eb26ad8428c2dba8755c989b57518",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Cunning_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Cunning_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 198474378,
-        "sha256": "6e7d8682e436e1ab31b62494ef414e2d7dec67d5786eed2fe84c3748bae86d15"
+        "size": 198474312,
+        "sha256": "963d7281908ba3db440b50c282fc16d6b4cbc72b6d7b533cb8c08f17f7522155"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 199895207,
-        "fromSha256": "ff8e7df97052fd039945ad0b905d0c4ff394f9ae928211d07122b1e6e1c1506d",
-        "file": "__EnchantressII_Camouflage_Cunning_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 199896869,
+        "fromSha256": "e24d7ef01926524a1f6078372bd155bb734d171bbcb7d18392e1c2859c8246cf",
+        "file": "__EnchantressII_Camouflage_Cunning_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 60743,
-        "sha256": "3e39289a0ed83b08f2fd5953fd4be2719afed4d064006af2645ffd1841a5089a"
+        "size": 54552,
+        "sha256": "366f54ce818f11f7f0729b12432ac7d24a8e9f341c0396c1bea6ad8c2f4fe1b5"
       }
     },
     {
@@ -166,29 +166,29 @@
       "description": "По стрелам пробегают блики в такт музыке.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Enlightenment_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 108187805,
-      "sha256": "2c90fc3e3afa9081ca3af29d9fe831ca57c29e57f88d10ba43a6a8443b68c3c6",
+      "file": "__EnchantressII_Camouflage_Enlightenment_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 108187868,
+      "sha256": "45d49344b2f79764d80b9c806cae7697f4d02154c70b652cc323a61a2e80b3eb",
       "preview": "previews/Enlightenment.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "56293f5d14433923b31a056789a56ac9217b2a192e9dd1b62692e145cbaedd6b",
       "pngSha256": "e7b8fdd5c7dc72aa52e2c3d9cd27a44742f0e72ca279554e861baa8229e02b72",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Enlightenment_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Enlightenment_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 106456652,
-        "sha256": "5c9591c49b427936619d4b7f9df950f1821e6463a9401db08293685f1cb118ea"
+        "size": 106456856,
+        "sha256": "48cbbbbd784b5d5c6a20b648bf5e2152b97f8ec6dd1b02ea86e4046efc9b398a"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 108186131,
-        "fromSha256": "a23343a0f46c0874d2035e0d7cfec48291173e9952519cfc4f98157dc4bb511b",
-        "file": "__EnchantressII_Camouflage_Enlightenment_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 108187805,
+        "fromSha256": "2c90fc3e3afa9081ca3af29d9fe831ca57c29e57f88d10ba43a6a8443b68c3c6",
+        "file": "__EnchantressII_Camouflage_Enlightenment_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 75465,
-        "sha256": "0454af2c8182a8a78aa549a99cd2c6c7e293741730f71acdff1064633ba78d3e"
+        "size": 69400,
+        "sha256": "76812caacde46dd75c1d369503d2916751c048df7c47db9ad5c42d775b48f5d6"
       }
     },
     {
@@ -198,29 +198,29 @@
       "description": "Голубые огни на ветках и медные блики на лентах.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 264781797,
-      "sha256": "43bec69197237f29ffc76112e37ea75e29d71c7dec5d508f0512c529d8c55363",
+      "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 264781860,
+      "sha256": "2b167693e206edca5690c299f53ea63a3e43777681770cc2bc9b7ef40b69755e",
       "preview": "previews/FestiveGarland.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "1a02428c3107985d508de976a1a3f1513de2931d17f1f1608e89c867974fac07",
       "pngSha256": "b296b2db09d7a859e90f8026aa2f2b475475f9ce3510dbffb6f2e36a20a1953b",
       "archive": {
-        "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 259125555,
-        "sha256": "d189ea5fd64e7a375056165933b04bef82885c825e7aee3b32bdc37e1bebc51f"
+        "size": 259125775,
+        "sha256": "ca23d8244cf01d5d25d070041a76e5bafd1dfa6b7eb2919033969ef156e19053"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 264780121,
-        "fromSha256": "c3ec354714d0456b5725addfb329eadcfd683a8281fd652bb236d4461326c11c",
-        "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 264781797,
+        "fromSha256": "43bec69197237f29ffc76112e37ea75e29d71c7dec5d508f0512c529d8c55363",
+        "file": "__EnchantressII_Camouflage_FestiveGarland_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 105362,
-        "sha256": "638108896751ec7263f537f17f0a289801384775fa60ae8fc866c012443e4242"
+        "size": 99576,
+        "sha256": "83a919966827c7df8dccf1913c49ed4b8af6bb84c8fd954af014d5e3e8d1d568"
       }
     },
     {
@@ -230,29 +230,29 @@
       "description": "Лёд загорается ярче с каждым отражённым попаданием.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 53172059,
-      "sha256": "26914815fa276ec0e6116f4f9bb6492d669a806f6804e36b2cd7d4e36d841521",
+      "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 53172122,
+      "sha256": "14cb202d602a9b60d6469f132ac1b843b1bc8bcdc2026da25543f74c949591db",
       "preview": "previews/GlacierPulse.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "796d974121fb8216e9a0a9fdfe7354e129e2c4a58acde696b4d3c1ff30ddaed4",
       "pngSha256": "61f40ff39fdb67935a85f238cca31b20c30570dff6a757c30cfb22e22623cfaa",
       "archive": {
-        "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 13664992,
-        "sha256": "e030c29bba0006899fd09a32637fbd199aa8f2dc474f403545f0bc3e81a5726b"
+        "size": 13665033,
+        "sha256": "692082633d894b58bc596a46211ba58ddcb42d5f24a04d5a8edd8f0d3f90a66f"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 53170385,
-        "fromSha256": "aad70116c91b1bd9cf794195bdf19522c7f8cc08cb34fbf9c6846208e91a5893",
-        "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 53172059,
+        "fromSha256": "26914815fa276ec0e6116f4f9bb6492d669a806f6804e36b2cd7d4e36d841521",
+        "file": "__EnchantressII_Camouflage_GlacierPulse_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 30239,
-        "sha256": "2de16be814c6e54c0218d23e908233447d87db3da42506a0ab58387776c9d3e3"
+        "size": 24162,
+        "sha256": "1d57de8c000c489f0690e9d313a57d45ff163996517c1d5d75e947137c2b8a8f"
       }
     },
     {
@@ -262,29 +262,29 @@
       "description": "Световые стрелы движутся по броне в ритме музыки.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Light_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 106678685,
-      "sha256": "b47cb38f1b42ddb39a412700d8b025699598ade5f17c54d5e896aeff362d8bc2",
+      "file": "__EnchantressII_Camouflage_Light_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 106678748,
+      "sha256": "821169188f15f297cdd4fd0c3b702e9929daef57167f0280d2223412bd112df6",
       "preview": "previews/Light.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "33278efde15e8f11328db1dd3127873797afe63f4a825104829f1f189496a27b",
       "pngSha256": "9f8c2a930fc66c189c311613194712522fb9f5bfbef944286e8088b8bd1c7bca",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Light_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Light_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 90062146,
-        "sha256": "4cd14ad31165d5d1f7aa200be46ab6fd4b033d16c10ac2c8df58a73da29b07a8"
+        "size": 90062046,
+        "sha256": "be7be95dfa59196a77c02544b9d03564bb4629fe872884989f1722b3f1f06dd4"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 106677027,
-        "fromSha256": "c3f4ab2acfe5995937351eedfb1ca3ea3b5ab940fd1f85ebf35fdf6fb4862c50",
-        "file": "__EnchantressII_Camouflage_Light_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 106678685,
+        "fromSha256": "b47cb38f1b42ddb39a412700d8b025699598ade5f17c54d5e896aeff362d8bc2",
+        "file": "__EnchantressII_Camouflage_Light_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 87231,
-        "sha256": "1ea9d166286dc1b6efc6d076fb2ef968ddbb0821b0b92432a3fa0805ed8c0fe9"
+        "size": 81103,
+        "sha256": "172ee74a6b3aebe67df7febdba413cd6a89e6c185769ca3eaa062a726166d3ad"
       }
     },
     {
@@ -294,29 +294,29 @@
       "description": "От удара молнии голова носорога вспыхивает голубым.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Lightning_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 62060069,
-      "sha256": "7f6e57fbd6eb55f0463f14a1e8f6c0f06ac50361b69528e1154c2a21f535e8bf",
+      "file": "__EnchantressII_Camouflage_Lightning_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 62060132,
+      "sha256": "d857d5a8093aa29df84accbd471c4e983d7fcd631bd18a00df4513178fbd74c9",
       "preview": "previews/Lightning.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "c35c5c50fae874f2e35eb2da368b82951f653fcf90e0c6bba08ee0730f59635e",
       "pngSha256": "b649b1f413c536f13a562ecbaadf5dde2f49b92eaf2740196b543a9b607ca2f3",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Lightning_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Lightning_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 54109749,
-        "sha256": "886d41e98eb280c9f6d42de4f924f92b968d0e6bc91adfcf5dab2575bec94c88"
+        "size": 54109808,
+        "sha256": "b68227e3f84a1738daef38e0aecd230e9b77788cefbdb60921436c3bf5eef299"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 62058403,
-        "fromSha256": "28f0405bf9fb74f54337bfb4031ac797cec8aadd17c23521c55bab1b11aae98d",
-        "file": "__EnchantressII_Camouflage_Lightning_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 62060069,
+        "fromSha256": "7f6e57fbd6eb55f0463f14a1e8f6c0f06ac50361b69528e1154c2a21f535e8bf",
+        "file": "__EnchantressII_Camouflage_Lightning_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 101728,
-        "sha256": "c380e5ffb91d0865bd2a1790d0fc98265eacdd0cc2e3368d266dc912eb814246"
+        "size": 95601,
+        "sha256": "e4af7b78fcca23f7701e7550c71abebf0468edb4d03959ad1181f5664e0d1041"
       }
     },
     {
@@ -326,29 +326,29 @@
       "description": "При разгоне меняется свечение звёзд и надписи М-13.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Mirium_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 114081153,
-      "sha256": "a384cc38c8ed310fc0d014e4ac0b67ff0528781680f259ec40a1dfac3582f357",
+      "file": "__EnchantressII_Camouflage_Mirium_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 114081216,
+      "sha256": "9a9a02461883a89fd789e2eba28a6d97b15056363510e6040745ea30d3337b9f",
       "preview": "previews/Mirium.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "ff28f642d99b8b109ecc0375be85553727940b83792132029bccfa9523f702fd",
       "pngSha256": "cab36024470f5401408205a140c4611ce037152dac3e2c635ab18dcc43161fa4",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Mirium_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Mirium_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 70243667,
-        "sha256": "ff302cde576b46e6d7d0a896c1569242683cdfc8a4f63783a76986365bb31c7f"
+        "size": 70243666,
+        "sha256": "3feb2989086594032ed6164504cee83762524d9ad42c42e2d7f4cd23bb8e48a0"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 114079493,
-        "fromSha256": "ebea73ce89ad9331fc2f1221ce17f9bd1a3ec88221d6dfa6f43d0bc102e90e79",
-        "file": "__EnchantressII_Camouflage_Mirium_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 114081153,
+        "fromSha256": "a384cc38c8ed310fc0d014e4ac0b67ff0528781680f259ec40a1dfac3582f357",
+        "file": "__EnchantressII_Camouflage_Mirium_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 190946,
-        "sha256": "308a6f1e28621335e91552d6b9416d99d50a13bd3e7392090d4ac8119a246bbe"
+        "size": 184462,
+        "sha256": "c54bf3c094ee784aa8b6fa049f2629ab00eb83e56448d4b5209918d038bb6ac9"
       }
     },
     {
@@ -358,29 +358,29 @@
       "description": "По полосам пробегают зелёные и фиолетовые вспышки.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_PartyPopper_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 55176680,
-      "sha256": "d491123a61300ca367306000498f52a759fe08ee81bdb077cac5728ac0eae651",
+      "file": "__EnchantressII_Camouflage_PartyPopper_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 55176743,
+      "sha256": "7139dd9d6a70fa6ee2f5b058ab8b4a72e6cc9917f41fb869a0f03d46ef746104",
       "preview": "previews/PartyPopper.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "dca22e28e9f816768b1231e034f3be764dd15bc55e2589c2820a6ad6ab29ae66",
       "pngSha256": "291b4d9921e2390de0101aeeb4694d4e859ca7f9744aceb23612e56452bcce20",
       "archive": {
-        "file": "__EnchantressII_Camouflage_PartyPopper_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_PartyPopper_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 52484054,
-        "sha256": "f642617219aace1f067627501b740e5c4a7b16c6adba5c7f198a5063594c0b06"
+        "size": 52484079,
+        "sha256": "65de30da734407225f4869bce854778dbe86703e9c9c1b97dcc6b3f952ede347"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 55175008,
-        "fromSha256": "e2c7c3e0e67d5b6593567db15bdc7a5466a71a2bf7c49f5c670732d5676fed5e",
-        "file": "__EnchantressII_Camouflage_PartyPopper_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 55176680,
+        "fromSha256": "d491123a61300ca367306000498f52a759fe08ee81bdb077cac5728ac0eae651",
+        "file": "__EnchantressII_Camouflage_PartyPopper_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 42964,
-        "sha256": "17ce9d022e01bf7c0d2e77f9c1b62c080e4ef2c9e9d3eb94b6e276315c7ec498"
+        "size": 36654,
+        "sha256": "77f7009e506d2cd5d0ce042b445caab5ee6f7c530602933c5c3e17bf9ea02381"
       }
     },
     {
@@ -390,29 +390,29 @@
       "description": "Части рисунка феникса вспыхивают по очереди.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Phoenix_3.0.7.wotmod",
-      "version": "3.0.7",
-      "size": 59512961,
-      "sha256": "d0258947413e50de919ec9b71f798d6591967cbf501817190f90ab920bbbbe35",
+      "file": "__EnchantressII_Camouflage_Phoenix_3.0.8.wotmod",
+      "version": "3.0.8",
+      "size": 59513024,
+      "sha256": "41729b3ac540c8af7dd0022238339adf07f96ce4061f946b15a7b2ff7fcb521a",
       "preview": "previews/Phoenix.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "d62721d3b4f84b3ed7e118684f6192866901d9fddbbe1947cb806ef1d4d25677",
       "pngSha256": "2c259299872803111cc329f5433a7f50aea7eb5f356d5e7bedd298fa19e3d201",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Phoenix_3.0.7.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Phoenix_3.0.8.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 35900602,
-        "sha256": "cf78b0302b95f30b6fdc0be856e13e649665b99e3d220b11057078eded019919"
+        "size": 35900677,
+        "sha256": "f36ef861648224b7db4e5d8ca6923df4b481b392d427fc355711033da1fa10d7"
       },
       "delta": {
-        "from": "3.0.6",
-        "fromSize": 59511299,
-        "fromSha256": "8be397edac8088639af3f416fd5cd03e0661f8de524c72c05e6ca5951d14e257",
-        "file": "__EnchantressII_Camouflage_Phoenix_3.0.7.wotmod.delta",
+        "from": "3.0.7",
+        "fromSize": 59512961,
+        "fromSha256": "d0258947413e50de919ec9b71f798d6591967cbf501817190f90ab920bbbbe35",
+        "file": "__EnchantressII_Camouflage_Phoenix_3.0.8.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 209507,
-        "sha256": "22c9a45ef4acaae8a7713517a58f8b1b622f687db63ecaf7a2fff71ac8867d8b"
+        "size": 203408,
+        "sha256": "672e6c44f015a79aee0a2db84700a7b0c56782621efb0d9283127a2aa753f6c5"
       }
     },
     {
@@ -422,29 +422,29 @@
       "description": "Каждый новый повреждённый противник усиливает свечение мечей.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Plamen_1.0.14.wotmod",
-      "version": "1.0.14",
-      "size": 285153656,
-      "sha256": "f4cc449225ef6497681ee679578f3d4cbc6e505d994fe5f109d75dbec39b3e27",
+      "file": "__EnchantressII_Camouflage_Plamen_1.0.15.wotmod",
+      "version": "1.0.15",
+      "size": 285153719,
+      "sha256": "42ee1a5bbd9c06e6d4491fcdd4be045a194a3b6d850054cb2c2b8b3d593c5435",
       "preview": "previews/Plamen.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "aabbe8c3b4bb5b77df9ad558238ad883beb18c753e685774ed723017ad9ebdda",
       "pngSha256": "38de5bd32eaccdb6dde7ae7929a864d10d057198fcea3f780d3c7754ebd76c18",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Plamen_1.0.14.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Plamen_1.0.15.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 269192818,
-        "sha256": "c64d5c0823013ca34366acde2610783c0cf88f7a9691d9698e884af3da9dfb92"
+        "size": 269192907,
+        "sha256": "6c84b9f306afbbaa523f527fc9112891222c1da7f720fdb3ec316027122f22b7"
       },
       "delta": {
-        "from": "1.0.13",
-        "fromSize": 285151996,
-        "fromSha256": "5f6941acc3b26d913e978d3278265d2ab9bfe8840f220b5de4888a1271d2f4c4",
-        "file": "__EnchantressII_Camouflage_Plamen_1.0.14.wotmod.delta",
+        "from": "1.0.14",
+        "fromSize": 285153656,
+        "fromSha256": "f4cc449225ef6497681ee679578f3d4cbc6e505d994fe5f109d75dbec39b3e27",
+        "file": "__EnchantressII_Camouflage_Plamen_1.0.15.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 269625,
-        "sha256": "f511b447cbe7a41472af39760aade262cd5913b5b8f5ca4f84e31aaeb5bb621b"
+        "size": 263520,
+        "sha256": "ff1f1b7913cac911942aeb7f3f447460f5b08d6737168e913065b668045a5d3d"
       }
     },
     {
@@ -454,29 +454,29 @@
       "description": "Доспехи сияют ярче за помощь союзникам в нанесении урона.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Predvestnik_1.0.12.wotmod",
-      "version": "1.0.12",
-      "size": 248015639,
-      "sha256": "1653bab2c37e138637599df921df8e1bfd3335ef81cfc78b6228e312f02fe346",
+      "file": "__EnchantressII_Camouflage_Predvestnik_1.0.13.wotmod",
+      "version": "1.0.13",
+      "size": 248015702,
+      "sha256": "467dbadc914c6bed0d88277016cabd55e705e897ed91473a06ebcde4c40d3d0b",
       "preview": "previews/Predvestnik.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "9339c59205b4dc638bd52afad665dda4961364046cb17a4632205b27d0b8a64c",
       "pngSha256": "1a561b2e47cfb01f0a4dcc790e7834b560c16369009e7a61d426710b6581dcfa",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Predvestnik_1.0.12.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Predvestnik_1.0.13.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 228724297,
-        "sha256": "0885d4cb4e5a4e175d2851607b6064bcb4a8867cd5824ac0df49169b926389fe"
+        "size": 228724421,
+        "sha256": "e4adc1f81f32f101ff8b54614a223729300bb0c3c5e87af9950088047d4d2291"
       },
       "delta": {
-        "from": "1.0.11",
-        "fromSize": 248013969,
-        "fromSha256": "0a75291d5e06db282433212991e982c16f8204e73fa74a1603cef56e2cd7bc2f",
-        "file": "__EnchantressII_Camouflage_Predvestnik_1.0.12.wotmod.delta",
+        "from": "1.0.12",
+        "fromSize": 248015639,
+        "fromSha256": "1653bab2c37e138637599df921df8e1bfd3335ef81cfc78b6228e312f02fe346",
+        "file": "__EnchantressII_Camouflage_Predvestnik_1.0.13.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 192080,
-        "sha256": "742c22ea751f17dca166ff2a1516a057fefc99b56d449e6f312f3a15bdee088c"
+        "size": 186018,
+        "sha256": "8badbfe440b4044dbd18b0dfc3db66d2d99a5cfb805a8f17b67422089626aaf7"
       }
     },
     {
@@ -486,29 +486,29 @@
       "description": "Три ступени свечения и блик при нанесении урона.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Reaper_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 203404025,
-      "sha256": "5848a88520119629fab5008759333581ebf9b1cfacc87f4fac6f2f7f4a7c739f",
+      "file": "__EnchantressII_Camouflage_Reaper_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 203404089,
+      "sha256": "4553eb4ddab9234b831f17534cbb4df3c8e5e562122432b9ae5af79d6b5d1c91",
       "preview": "previews/Reaper.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "d9b513289e0ec590bc3c29a42e98b8eae72899cbc9b278d90d1b7c24425f319d",
       "pngSha256": "440b2f26fd39e4c58e48baa6a1d808469fe9f9b97b0d224603b1d7557443e7f8",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Reaper_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Reaper_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 181473286,
-        "sha256": "565bc85026848f0288b66a915a8007cf16f756c5aebc5c91688b0d4cdead4ee7"
+        "size": 181473226,
+        "sha256": "f9ecf769221ba23f7fa01d34712c08bbe2b208735be033c34a86e99741f2be39"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 203402365,
-        "fromSha256": "6f593fd59f52e92266eca71538f5d6816661ca0ff0bae6064b432efaea9eef85",
-        "file": "__EnchantressII_Camouflage_Reaper_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 203404025,
+        "fromSha256": "5848a88520119629fab5008759333581ebf9b1cfacc87f4fac6f2f7f4a7c739f",
+        "file": "__EnchantressII_Camouflage_Reaper_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 136321,
-        "sha256": "0b604ac6056392307855a219c9cc6fc440c9f55e3742cf356a378405c0295a00"
+        "size": 131630,
+        "sha256": "21f462a9abba01d5dd6f89a1ecf8b0435ee7d9251663220f4af4fe39dac5ac42"
       }
     },
     {
@@ -518,29 +518,29 @@
       "description": "Рубины вспыхивают при нанесении урона и уничтожении цели.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_RubyArmor_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 183965677,
-      "sha256": "690d4008ece2a23a5bfbbdcce88817915d2b43bbc2553506965be39bf4543640",
+      "file": "__EnchantressII_Camouflage_RubyArmor_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 183965741,
+      "sha256": "b2f2d780caee4d22b7ae579d7e5f97020dad9537582ebcf66db9d794783aacfc",
       "preview": "previews/RubyArmor.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "cfa8979eaa073c0300096db3f457f9565830d992437cb75276fcb509cc16ec33",
       "pngSha256": "244fea2493f63a3632899753dc1ec63f99d615720b3d78952c4c4dd1641a43fb",
       "archive": {
-        "file": "__EnchantressII_Camouflage_RubyArmor_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_RubyArmor_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 182175377,
-        "sha256": "40320a65b75ca6cb9151292694de3876d076e001e3f733ea33b72645e1cf5494"
+        "size": 182175284,
+        "sha256": "5cebb151f1323aebe2c51670f7a561e3c748c83a900a495ea08192fb9e88b5ed"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 183964011,
-        "fromSha256": "0d2912175d572f95e8f19a375ac6d24c579aa6a41b4776534a4cf769e587ab03",
-        "file": "__EnchantressII_Camouflage_RubyArmor_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 183965677,
+        "fromSha256": "690d4008ece2a23a5bfbbdcce88817915d2b43bbc2553506965be39bf4543640",
+        "file": "__EnchantressII_Camouflage_RubyArmor_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 62787,
-        "sha256": "967b3a8b3cacd5d2f8950895e4c62209664dc2a916f86810034b839cbe74d5e3"
+        "size": 56495,
+        "sha256": "f0796618df6896be4fa686b8b08708c91f587094baee86a07200ff0349a19a77"
       }
     },
     {
@@ -550,29 +550,29 @@
       "description": "Арфа переливается, при попадании летят искры.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Shamrock_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 236413877,
-      "sha256": "cbb728681f33c2d96b90786dc307ee6a3449df6dc5bbf8c7d39c4953dabd3d27",
+      "file": "__EnchantressII_Camouflage_Shamrock_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 236413941,
+      "sha256": "0a14c39e53f9bae975866b225a42b795024dcca5689fa915851a00ae304b7972",
       "preview": "previews/Shamrock.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "04f77b1bc66a7f719147b103e44cbb3118d5e5ed0abf35b13550be86f788a902",
       "pngSha256": "9ca15fd7a8c4758641daac6d3ffc7cdd0507b2bca3466290439523330210dffe",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Shamrock_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Shamrock_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 235483891,
-        "sha256": "d2424997a441e4022d77b04635700da6f4d17b1e6743477d1931afd04476611a"
+        "size": 235484051,
+        "sha256": "072d2cb9cc64b82ed2243d4e224bf3f0a336d902b5515b26347849c21ef69434"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 236412213,
-        "fromSha256": "d4d84d5e7e6e2664356f45508a926517782c3ef189c8de4ce45ec1312ae356ec",
-        "file": "__EnchantressII_Camouflage_Shamrock_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 236413877,
+        "fromSha256": "cbb728681f33c2d96b90786dc307ee6a3449df6dc5bbf8c7d39c4953dabd3d27",
+        "file": "__EnchantressII_Camouflage_Shamrock_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 46006,
-        "sha256": "5a3c42b3be0f93facd1dfd8d760dadecd072363bad1f7ba7450dd6afbfccbf2b"
+        "size": 39986,
+        "sha256": "101b08f5f07b235afe71f8feb783372a5ca9ee6bda4e9f0a9aa955d6b2c9d858"
       }
     },
     {
@@ -582,29 +582,29 @@
       "description": "Красные блики на кольцах и мерцающие звёзды.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.8.wotmod",
-      "version": "3.0.8",
-      "size": 115699631,
-      "sha256": "93bf1ef235505a7d3ff3fe1ff15d067248fe923150d74de073c35e856cb9bacf",
+      "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.9.wotmod",
+      "version": "3.0.9",
+      "size": 115699694,
+      "sha256": "939952c0a02de56cd4048deeb3cf7d07ad1d492116eec509cac2e1c4f40b4acf",
       "preview": "previews/SteelStillLife.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "3141e4489de5bf4dcecc097e9adce75260731e9e5addb966f508174c778d3809",
       "pngSha256": "5db8290ac5f3f6fa059ad81d566ac65c610867f55faf16b130c3512078b0f6ca",
       "archive": {
-        "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.8.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.9.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 114394103,
-        "sha256": "f97e1bce37f465309ebdeca86438e26f10e8a619af39b89a8979782fe70b2f39"
+        "size": 114394145,
+        "sha256": "d68ef8b2d8ad1bafd27d61a5ac38ac81a46fd08e4867f43a4711638828d75092"
       },
       "delta": {
-        "from": "3.0.7",
-        "fromSize": 115697955,
-        "fromSha256": "aa90546ae94d4a6cb74ae07358d75cf88dc9ba76ae328d24263c108a470b3fc8",
-        "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.8.wotmod.delta",
+        "from": "3.0.8",
+        "fromSize": 115699631,
+        "fromSha256": "93bf1ef235505a7d3ff3fe1ff15d067248fe923150d74de073c35e856cb9bacf",
+        "file": "__EnchantressII_Camouflage_SteelStillLife_3.0.9.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 52540,
-        "sha256": "c81cf65153cbe5e02f8927e1e871bd046215de33d015e2435cb5a2e2767e93f7"
+        "size": 46665,
+        "sha256": "f8e7ca1f7168b84f2405d054ea9b65da82179ae8db6f7d2d32ab87546e7774c1"
       }
     },
     {
@@ -614,23 +614,23 @@
       "description": "Розовая гирлянда и кольца выхлопа за танчиками.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_TankMan_3.0.14.wotmod",
-      "version": "3.0.14",
-      "size": 14584794,
-      "sha256": "63fac3ee64f4077319bd365bdeae2ef6a799d95128734acf41fe09ff8a314de6",
+      "file": "__EnchantressII_Camouflage_TankMan_3.0.15.wotmod",
+      "version": "3.0.15",
+      "size": 14584857,
+      "sha256": "413ecc25d590a331d94403a8b33b0cb165b7673f35385069ac1cce9b07b83341",
       "preview": "previews/TankMan.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "012b2235f1b35add390aeebed76afae758a9bc079d5955617d93037130f74a5a",
       "pngSha256": "2701b0e77139b8c4dbc1c38635b11ec36e1f4a5dc6f317cf7270e99a67706ff0",
       "delta": {
-        "from": "3.0.13",
-        "fromSize": 14583132,
-        "fromSha256": "984275b67371c5d4f45f7b9234dfb3dfe8802443410c7aa289474bc8731a5036",
-        "file": "__EnchantressII_Camouflage_TankMan_3.0.14.wotmod.delta",
+        "from": "3.0.14",
+        "fromSize": 14584794,
+        "fromSha256": "63fac3ee64f4077319bd365bdeae2ef6a799d95128734acf41fe09ff8a314de6",
+        "file": "__EnchantressII_Camouflage_TankMan_3.0.15.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 35516,
-        "sha256": "5fba1d00cc48025d31c9bf29bbc9b2c65fcec1b0775299f3d821b96569f6e87b"
+        "size": 29258,
+        "sha256": "2ec258856b66a417251e490dff4ca22972a7880b1576065ee4b4c15ffc925201"
       }
     },
     {
@@ -640,29 +640,29 @@
       "description": "Светящиеся борта и токсичный след за машиной.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.9.wotmod",
-      "version": "3.0.9",
-      "size": 109040595,
-      "sha256": "7c26d1b60e74550a33d5c0c9c6d27eccb255ae5896e9f7dfe8816b27a322960d",
+      "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.10.wotmod",
+      "version": "3.0.10",
+      "size": 109040659,
+      "sha256": "c2501ec99e408f80aa5d928f73c00598ab980c7d551df6804e014704aede6df1",
       "preview": "previews/ToxicEnvironment.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "6549d22a2a5a1dd7ecbc49c36d5d9fddef62ed794777a7d4fd336368b7ff35e0",
       "pngSha256": "1c6faec1ecc128dd3e88b00a8a6fde58d1de8ba51c833d78813ccebad9f09aa2",
       "archive": {
-        "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.9.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.10.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 82768214,
-        "sha256": "679c78800ca0cde774e525384080a0e31e01701db48a8252f6434f9139114a82"
+        "size": 82768359,
+        "sha256": "d09b0d55bf89f3d15c50bc6f83260bdac05e15f2212c9ae5a611cd278183249d"
       },
       "delta": {
-        "from": "3.0.8",
-        "fromSize": 109038915,
-        "fromSha256": "4d0ab100f45169961e97a163e3af4304b9c7d137f9f00c0b4aadf4e35bb1ba75",
-        "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.9.wotmod.delta",
+        "from": "3.0.9",
+        "fromSize": 109040595,
+        "fromSha256": "7c26d1b60e74550a33d5c0c9c6d27eccb255ae5896e9f7dfe8816b27a322960d",
+        "file": "__EnchantressII_Camouflage_ToxicEnvironment_3.0.10.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 71455,
-        "sha256": "1a3d589d8068366e9e6d1276829b6a0d82c89da5ef68035c813badc961d3bdda"
+        "size": 65049,
+        "sha256": "dcd35dbfe0e8f3fd2c843d5a019c96bb79d40006364800c75694660c2e19f900"
       }
     },
     {
@@ -672,29 +672,29 @@
       "description": "По полосам и надписям UPDATE пробегают синие и красные огни.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Update_1.0.13.wotmod",
-      "version": "1.0.13",
-      "size": 284310284,
-      "sha256": "d3b7d30bb9aa95c374942779a713f0ac2e77539fa97f7fe4fb4478bbf057c942",
+      "file": "__EnchantressII_Camouflage_Update_1.0.14.wotmod",
+      "version": "1.0.14",
+      "size": 284310347,
+      "sha256": "4f5fbac0f437b6879afab0ce25170d24793530a2c86b2ae372ce343e3e7666b2",
       "preview": "previews/Update.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "f5b85b483e2fe86cb04f5f1c6a8d62612eaaac55b4153f777f8489f356773619",
       "pngSha256": "1de92ef59037bec5819bd106c8c069868ce1356f9261d54f06b9ef5f2fb89de5",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Update_1.0.13.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Update_1.0.14.wotmod.zip",
         "tag": "v1.3.9",
-        "size": 170632595,
-        "sha256": "fe5b418d7efc9111b46afdb9773b006cf5474961af13621eef1b66c2c8ae85f3"
+        "size": 170632643,
+        "sha256": "88bc906932677f100e1e25ddf490f9a671b23b8c9a66542509a812ccaea4ceef"
       },
       "delta": {
-        "from": "1.0.12",
-        "fromSize": 284308624,
-        "fromSha256": "6125654c64128d0442481f140e4d0df0ef730208a63d7ae4074872788ccc7bb8",
-        "file": "__EnchantressII_Camouflage_Update_1.0.13.wotmod.delta",
+        "from": "1.0.13",
+        "fromSize": 284310284,
+        "fromSha256": "d3b7d30bb9aa95c374942779a713f0ac2e77539fa97f7fe4fb4478bbf057c942",
+        "file": "__EnchantressII_Camouflage_Update_1.0.14.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 141214,
-        "sha256": "29bb6f623432e98d7d5f845fa1880cbce5d77bab58be6a4576c2a18c6bd68e8a"
+        "size": 134751,
+        "sha256": "1694aff7c6e2be4fd659e46798b88e6adfedf95135926cde9886d55fbf75f5d8"
       }
     },
     {
@@ -704,29 +704,29 @@
       "description": "Цепи и весы меняют свечение в зависимости от счёта.",
       "group": "Камуфляжи",
       "camo": true,
-      "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.25.wotmod",
-      "version": "3.0.25",
-      "size": 230391022,
-      "sha256": "5cb1829f97cca3f3dbd0c9535babeb2bbcce03466d6f6f588b5ae2b5af83fb07",
+      "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.26.wotmod",
+      "version": "3.0.26",
+      "size": 230391085,
+      "sha256": "5fb3188da8256cc7766ea1838bea55c036b585abaec8e82c7204a3ba56e3a4ac",
       "preview": "previews/Vozdayanie.png",
       "bundled": false,
       "packageTag": "v1.3.9",
       "gifSha256": "85b0f846b2ef0be8e326d5321b614a0b020d866b19760a17ca21b02f8a5c196b",
       "pngSha256": "1345677cb35ba713a73493c3c1863a340b406cbae090bea080e2dc17f18c6ddc",
       "archive": {
-        "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.25.wotmod.zip",
+        "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.26.wotmod.zip",
         "tag": "v1.3.9",
         "size": 193391183,
-        "sha256": "1503a4501c3128c961e3d28283c5d75d9c986b4117e12e838618a7232c3fcb54"
+        "sha256": "824e707439ecb3983502e858a39dc228605ee7c4e1abefa41907b26d7cc8e6b7"
       },
       "delta": {
-        "from": "3.0.24",
-        "fromSize": 230389354,
-        "fromSha256": "827209b58484fcfec3fff548ea8106818ce8945b5acf9d79a28732bae7501936",
-        "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.25.wotmod.delta",
+        "from": "3.0.25",
+        "fromSize": 230391022,
+        "fromSha256": "5cb1829f97cca3f3dbd0c9535babeb2bbcce03466d6f6f588b5ae2b5af83fb07",
+        "file": "__EnchantressII_Camouflage_Vozdayanie_3.0.26.wotmod.delta",
         "tag": "v1.3.9",
-        "size": 190876,
-        "sha256": "c2801296cc668332c41ffe9ea6d1801879055048878bd46dfdc343c7d0a2b372"
+        "size": 184848,
+        "sha256": "39fb9f2c3ca85188c572782ffdbf5d68093aae177346452bca87d95bfc2d0945"
       }
     },
     {
@@ -794,8 +794,6 @@
       "preview": "",
       "bundled": false,
       "packageTag": "v1.3.9",
-      "gifSha256": "48af3eff401cf58eb3712ed5758a20972e5c297b4074e8942a78d3d117c40c65",
-      "pngSha256": "93772306549117cb36bcaf77df7dd8894f50de78b70cce87d9198d089dcbe60c",
       "delta": {
         "from": "1.0.19",
         "fromSize": 327575,
@@ -804,7 +802,9 @@
         "tag": "v1.3.9",
         "size": 12666,
         "sha256": "e059479efe3330eb6713ea41b1c606539142f2f1ccfc9813a9ae601609d30a56"
-      }
+      },
+      "gifSha256": "48af3eff401cf58eb3712ed5758a20972e5c297b4074e8942a78d3d117c40c65",
+      "pngSha256": "93772306549117cb36bcaf77df7dd8894f50de78b70cce87d9198d089dcbe60c"
     },
     {
       "id": "sergey.enchantress.statistics",
