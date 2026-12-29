@@ -1,5 +1,7 @@
 # Enchantress II • Модпак для World of Tanks EU
 
+**Русский** · [English](README.en.md)
+
 ## [Скачать EnchantressII_v1.3.9.exe · 4,23 МБ](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/EnchantressII_v1.3.9.exe)
 
 [Версия 1.3.9](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.3.9) · WoT EU 2.4.2.2 · Windows x64 · .NET Framework 4.8 · [SHA-256](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/SHA256SUMS.txt)
