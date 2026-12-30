@@ -11,8 +11,6 @@ Before each release, check the features of every new version against the [WoT EU
 - **Maneuvers** (Манёвры) was removed from the modpack. The installer leaves existing copies untouched.
 - **Style Preview** (Примерка стилей, LocalCamouflage 1.3.9) was removed. Installing any camouflage from release 1.1.0 moves the original Style Preview file in the same folder to `EnchantressII_Backups`.
 - **BattleChatFocus 1.0.0** is no longer needed as a separate mod. Enchantress Settings and Player Statistics now keep the chat input from losing focus. Installing either mod backs up the original BattleChatFocus file. For both BattleChatFocus and Style Preview, the installer [checks the file name, version, ID, size and SHA-256 hash](../SECURITY.en.md#packages-and-previews). Modified or renamed copies stay in place.
-- **Informer, AntiSFACDepartment and older combined alert mods** give spoken warnings about opponents. **ArtiCamera** adds an overhead view similar to the SPG view. The author chose to exclude these features.
-- **EnemyTracker, SpotChanceMarker and OnslaughtAssist** add information about opponents, firing lanes or spotting. **CleanTanks** removes 3D styles from other players’ vehicles and is excluded pending a separate review.
 - **Ram 1.0.0** replaces the marker panel from client 2.4.0.0 and requires a rebuild for the new version. **SoloTraining 1.0.0** remained experimental because the server rejected the request to start a solo training session.
 
 ## Optional packages
@@ -29,7 +27,7 @@ Before each release, check the features of every new version against the [WoT EU
 - **Update Broadcast Camera 1.0.2** illuminates the UPDATE lettering on the lens and viewfinder. It is a separate decorative 3D attachment under the **Glow** filter. It leaves the viewing angle unchanged.
 - **Guess the Location** (Угадай место, WotGuesser 1.2.1) asks you to locate a scene from a screenshot on the minimap. A data sharing notice appears before installation. The leaderboard service on Google Apps Script receives your game ID, nickname and results, including regular games completed outside tournaments. The internal module for capturing replay frames and all calls to it have been removed.
 - **DOOM Collection 1.0.4** lights up the Cacodemon’s eye and mouth. Find it under **3D Attachments** (3D-объекты) in the installer and the **Glow** filter in the game.
-- **BreakageSound 1.2.7** and **ShotSound 1.0.4** work independently of the alert mods. ShotSound lets you adjust allied and enemy gunfire separately from the master volume.
+- **BreakageSound 1.2.7** adjusts the volume of objects breaking. **ShotSound 1.0.4** lets you adjust allied and enemy gunfire independently of the game’s master volume.
 
 ## Checks after a game update
 

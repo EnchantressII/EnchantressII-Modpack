@@ -58,7 +58,7 @@ try {
     foreach ($preview in Get-ChildItem -LiteralPath 'previews' -File | Sort-Object Name) {
         if ($preview.Extension -eq '.png') { $ui += "/resource:previews/$($preview.Name),previews/$($preview.Name)" }
     }
-    $core = @('src/Feed.cs','src/PackageDelta.cs','src/Installer.cs','src/OldPackages.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
+    $core = @('/resource:src/exclusions.json,exclusions.json','src/Feed.cs','src/PackageDelta.cs','src/Installer.cs','src/OldPackages.cs','src/DiscoveryHistory.cs','src/InstallerUpdate.cs','src/PromoSession.cs')
     $engine = $core + @('src/AutoUpdate.cs','src/UpdateTask.cs','src/PromoVault.cs','src/PromoWorker.cs',
         'src/BackgroundCheck.cs','src/DesktopOptions.cs','src/ResidentTray.cs','src/UpdateNotice.cs')
     $info = 'out/ReleaseInfo.g.cs'
@@ -103,10 +103,10 @@ try {
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $buildRoot $exe)))
     $resources = $assembly.GetManifestResourceNames()
     if ($assembly.GetName().Version.ToString(3) -ne $version) { throw 'Unexpected installer version.' }
-    $allowed = @('catalog.json','Main.xaml','brand.png','gf1r3.png',$toolName) +
+    $allowed = @('catalog.json','exclusions.json','Main.xaml','brand.png','gf1r3.png',$toolName) +
         @(Get-ChildItem -LiteralPath 'previews' -File | Where-Object Extension -EQ '.png' | ForEach-Object { "previews/$($_.Name)" })
     if (Compare-Object -ReferenceObject $allowed -DifferenceObject $resources -CaseSensitive) {
-        throw 'Unexpected installer resources. Only the catalog, interface assets and uninstaller are allowed.'
+        throw 'Unexpected installer resources. Only the catalog, exclusion rules, interface assets and uninstaller are allowed.'
     }
     Build-Executable 'out/Preview.exe' ($app + $ui + '/target:winexe' + '/define:DEMO')
     $client = 'out/sandbox/Client'

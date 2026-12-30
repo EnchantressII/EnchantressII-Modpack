@@ -16,7 +16,39 @@ GAME = "2.4.2.2"
 REPO = "EnchantressII/EnchantressII-Modpack"
 ARCHIVE_THRESHOLD = 20_000_000
 ARCHIVE_FROM = (1, 2, 2)
-BAD = re.compile(r"inform(er|ator)|anti.?sfac|arti.?camera|enemy.?tracker|onslaught.?assist|spot.?chance|clean.?tanks|^_EnchantressII_", re.I)
+
+
+class PackageExclusions:
+    """Check package IDs, file names and paths inside archives without storing the names."""
+    # Keep the extra ASCII equivalents accepted by Python's re.IGNORECASE.
+    _case_map = str.maketrans('İıſK', 'iisk')
+    _prefix = re.compile(r'^_EnchantressII_', re.I)
+
+    def __init__(self, rules):
+        self.rules = [(r['length'], r['gap'], r['first'], r['last'], bytes.fromhex(r['sha256']))
+                      for r in rules]
+
+    def search(self, text):
+        if self._prefix.match(text):
+            return True
+        value = (text if text.isascii() else text.translate(self._case_map)).lower()
+        for size, gap, first, last, digest in self.rules:
+            # Only hash candidates with matching edges. An archive can have thousands of entries.
+            start = value.find(first)
+            while 0 <= start <= len(value) - size:
+                end = start + size
+                if value[end - 1] == last and hashlib.sha256(value[start:end].encode()).digest() == digest:
+                    return True
+                # A nonzero gap allows one extra character at the original separator position.
+                if gap and end < len(value) and value[end] == last and value[start + gap] != '\n':
+                    joined = value[start:start + gap] + value[start + gap + 1:end + 1]
+                    if hashlib.sha256(joined.encode()).digest() == digest:
+                        return True
+                start = value.find(first, start + 1)
+        return False
+
+
+BAD = PackageExclusions(json.loads((ROOT / 'src' / 'exclusions.json').read_text(encoding='utf-8')))
 
 
 def game_version(value):

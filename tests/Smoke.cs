@@ -70,17 +70,25 @@ namespace Pack
             SetVersion(unknown, "999.0.0");
             Check(catalog.Updates(other).Count == 0, "Unknown ID offered as an update");
 
+            var sample = new Catalog.Exclusion {
+                length = 13, first = "c", last = "e",
+                sha256 = "f69726dcfedf4e0c5c5f70c4e166ede5500db0ec13a68ee4ea4682ee7352efcb"
+            };
+            using (var hash = SHA256.Create())
+            {
+                Check(sample.Matches("prefixcatalogsamplev2", hash), "Embedded exclusion skipped");
+                Check(!sample.Matches("prefixcatalogsimplev2", hash), "Similar name excluded");
+            }
+
             other = Catalog.BuiltIn();
-            var rejected = new[] { "Informer", "ArtiCamera", "AntiSFACDepartment", "EnemyTracker",
-                "BattleChatFocus", "Maneuvers", "LocalCamouflage",
-                "OnslaughtAssist", "Spot_ChanceMarker", "CleanTanks", "SealGlow", "SoloTraining" };
+            var rejected = new[] { "BattleChatFocus", "Maneuvers", "LocalCamouflage", "SealGlow", "SoloTraining" };
             foreach (string key in rejected)
             {
                 string package = key == "LocalCamouflage" ? "__EnchantressII_" + key : "EnchantressII_" + key;
                 var test = new Item {
                     id = "enchantressii." + (key == "LocalCamouflage" ? "local_camouflage" : key.ToLowerInvariant()),
                     key = package, file = package + "_1.0.0.wotmod", version = "1.0.0",
-                    title = "Тест", description = "Новая запись", group = "Интерфейс",
+                    title = "Тест", description = "Новая запись", group = "Интерфейс", preview = "",
                     size = 1024, sha256 = new string('a',64), Release = other.tag
                 };
                 other.items = other.items.Concat(new[]{test}).ToArray();
@@ -92,7 +100,9 @@ namespace Pack
             var last = other.items.Last();
             last.key = "EnchantressII_Test";
             last.id = "enchantressii.fresh";
-            last.file = "../EnchantressII_Test_1.0.0.wotmod";
+            last.file = last.key + "_1.0.0.wotmod";
+            Check(catalog.Resolve(other, catalog.game).Contains(last), "Valid new package rejected");
+            last.file = "../" + last.file;
             Reject<InvalidDataException>(() => catalog.Resolve(other, catalog.game), "Traversal in a new package accepted");
 
             other = Catalog.BuiltIn();

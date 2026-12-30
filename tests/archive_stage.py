@@ -36,6 +36,16 @@ def rejected(operation, *args):
 
 
 def check(root):
+    rules = stage.PackageExclusions([{
+        'length': 13, 'gap': 7, 'first': 'c', 'last': 'e',
+        'sha256': 'f69726dcfedf4e0c5c5f70c4e166ede5500db0ec13a68ee4ea4682ee7352efcb',
+    }])
+    for text in ('prefixcatalogsamplev2', 'Catalog_Sample', 'res/gui/CATALOG-SAMPLE.bin',
+                 'catalog.sample', '_EnchantressII_Example'):
+        assert rules.search(text), text
+    for text in ('catalogsimple', 'catalog__sample', 'catalog\nsample', '__EnchantressII_Example'):
+        assert not rules.search(text), text
+
     source = root / 'source'
     source.mkdir()
     stage.CAT.mkdir()

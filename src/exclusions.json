@@ -1,0 +1,10 @@
+[
+  {"length": 8, "gap": 0, "first": "i", "last": "r", "sha256": "8fd9ff9ec9b4c5b4e6a9dae97131d0d2a61294083dec38fb6fd42e98fa223b71"},
+  {"length": 8, "gap": 4, "first": "a", "last": "c", "sha256": "c3a81dbcbe3bf43d9db776dfaff3f7864b5b58e8a5bdf7d797c10b4b58fc6e62"},
+  {"length": 9, "gap": 5, "first": "c", "last": "k", "sha256": "a5e016292b836a47c864dca22d33ac6d5a927115927435d21026eecdaab5efb1"},
+  {"length": 10, "gap": 4, "first": "a", "last": "a", "sha256": "6aaa8c8898548d936626704711541176950af1773fd5a694e3947c29ec0be9f2"},
+  {"length": 10, "gap": 4, "first": "s", "last": "e", "sha256": "7cd2e66de5dc4384c68b5d350aa064654f2701b790e806daf15c275e5cbcad38"},
+  {"length": 10, "gap": 0, "first": "i", "last": "r", "sha256": "ff6221b23d52993ffc1fbb1470a5cb04c795969cb6244b86fda03687d624aa3f"},
+  {"length": 12, "gap": 5, "first": "e", "last": "r", "sha256": "4d2b0976e32b4b8e372b2c7bff8967997f8fe116bcbe415216846bc70b6ead67"},
+  {"length": 15, "gap": 9, "first": "o", "last": "t", "sha256": "e536fe303999d0ba60e77f9411dc3ca269ccb614635c44058e2367ecabce6a63"}
+]

@@ -128,8 +128,36 @@ namespace Pack
         // Only the owner's curated release catalog can introduce packages. Never enumerate
         // arbitrary release attachments, local work folders or URLs provided by a manifest.
         static readonly Regex Excluded = new Regex(
-            @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|enemytracker|cleantanks|sealglow|solotraining",
+            @"battlechatfocus|maneuvers|ман[её]вры|localcamouflage|примеркастилей|sealglow|solotraining",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // The build tools check raw archive paths. Here the identity already has separators removed.
+        internal sealed class Exclusion
+        {
+            public int length;
+            public string first, last, sha256;
+
+            internal bool Matches(string identity, SHA256 hash)
+            {
+                for (int i = 0; i <= identity.Length - length; i++)
+                {
+                    if (identity[i] != first[0] || identity[i + length - 1] != last[0]) continue;
+                    byte[] bytes = Encoding.UTF8.GetBytes(identity.Substring(i, length));
+                    string digest = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "");
+                    if (string.Equals(digest, sha256, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                return false;
+            }
+        }
+
+        static Exclusion[] ReadExclusions()
+        {
+            using var reader = new StreamReader(Resource("exclusions.json"));
+            return new JavaScriptSerializer().Deserialize<Exclusion[]>(reader.ReadToEnd());
+        }
+
+        static readonly Exclusion[] Exclusions = ReadExclusions();
+
         static bool MediaHash(string value) => value == null || Regex.IsMatch(value, @"\A[0-9a-f]{64}\z");
         internal static bool Caption(string value, int limit) => !string.IsNullOrWhiteSpace(value)
             && value.Length <= limit && !value.Any(char.IsControl) && !Regex.IsMatch(value, @"[\u202A-\u202E\u2066-\u2069]");
@@ -143,8 +171,10 @@ namespace Pack
                 row.camo != (row.group == "Камуфляжи") ||
                 (!row.camo && row.key.StartsWith("__EnchantressII_Camouflage_", StringComparison.OrdinalIgnoreCase)))
                 return false;
-            string identity = Regex.Replace(row.id + " " + row.key + " " + row.title, @"[\W_]", "");
+            string identity = Regex.Replace(row.id + " " + row.key + " " + row.title, @"[\W_]", "").ToLowerInvariant();
             if (Excluded.IsMatch(identity)) return false;
+            using (var hash = SHA256.Create())
+                if (Exclusions.Any(rule => rule.Matches(identity, hash))) return false;
             string preview = row.camo ? "previews/" + row.key + ".png" : "";
             // Public staging always writes an explicit preview field. Never accept an
             // incomplete row or inline content from a different catalog.
