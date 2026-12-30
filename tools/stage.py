@@ -298,13 +298,15 @@ def megabytes(size):
     return f'{size/1e6:.3f}' if size < 100000 else f'{size/1e6:.2f}'
 
 
-def table(row):
+def table(row, english=False):
     title = row["title"]
-    preview = f'<img src="../{row["preview"]}" width="176" alt="{title}"> | ' if row["camo"] else ''
+    gif = f'../previews/{row["key"]}.gif'
+    preview = ''
     if row["camo"]:
-        preview = preview.removesuffix(' | ') + f'<br>[Смотреть GIF](../previews/{row["key"]}.gif) | '
+        label = 'View GIF' if english else 'Смотреть GIF'
+        preview = f'<img src="../{row["preview"]}" width="176" alt="{title}"><br>[{label}]({gif}) | '
     else:
-        title = f'[{title}](../previews/{row["key"]}.gif)'
+        title = f'[{title}]({gif})'
     key = row["key"].lstrip('_').removeprefix("EnchantressII_").removeprefix("Enchantress_")
     key = f'<br>{key}' if title != key else ''
     size = megabytes(row["size"])
@@ -323,11 +325,13 @@ def can_link(source, row, previous):
     return any(same_package(old, row) for old in previous['items'])
 
 
-def package_table(rows, camo=False):
-    heading = '| Превью ' if camo else ''
-    lines = [heading + '| Название | Действие | Версия | Загрузка, МБ | На диске, МБ |',
+def package_table(rows, camo=False, english=False):
+    preview = '| Preview ' if english else '| Превью '
+    columns = ('| Name | Effect | Version | Download, MB | On disk, MB |' if english else
+               '| Название | Действие | Версия | Загрузка, МБ | На диске, МБ |')
+    lines = [(preview if camo else '') + columns,
              ('|---' if camo else '') + '|---|---|---|---:|---:|']
-    return lines + [table(r) for r in sorted(rows, key=lambda r: r['title'])]
+    return lines + [table(r, english) for r in sorted(rows, key=lambda r: r['title'])]
 
 
 def new_ids(tag, rows, previous):
@@ -454,25 +458,51 @@ def stage(args):
 
 
 def write_docs(rows, game):
+    # Translate copies only. Never change the rows used to build the installer catalog.
+    source = ROOT / 'docs' / 'packages.en.json'
+    translations = read(source) if source.exists() else {}
+    translated = []
+    for row in rows:
+        title, description = translations.get(row['key'], (row['title'], row['description']))
+        translated.append(dict(row, title=title, description=description))
+    write_package_pages(rows, game, english=False)
+    write_package_pages(translated, game, english=True)
+
+
+def write_package_pages(rows, game, english):
     for camo in (True, False):
         group = [r for r in rows if r['camo'] == camo]
         if not group:
             continue
-        name = 'Камуфляжи' if camo else 'Моды'
+        page = 'CAMO' if camo else 'MODS'
         download = megabytes(sum(map(download_size, group)))
         installed = megabytes(sum(r['size'] for r in group))
-        lines = [f'# {name} EnchantressII', '',
-                 f'WoT EU {game} · Файлов в каталоге {len(group)} · Загрузка {download} МБ · На диске {installed} МБ', '']
-        if camo:
-            lines += ['Нажмите «Смотреть GIF», чтобы увидеть эффект. Для применения нужен соответствующий стиль в игре.', '']
-            lines += package_table(group, camo=True) + ['']
+        if english:
+            title = 'EnchantressII camouflages' if camo else 'EnchantressII mods'
+            languages = f'[Русский]({page}.md) · **English**'
+            summary = f'WoT EU {game} · {len(group)} files · Download {download} MB · On disk {installed} MB'
+            help_text = ('Select **View GIF** to see the effect. You need the matching style in the game to use it.'
+                         if camo else 'Select a name to preview how the mod or 3D attachment works.')
+            sections = ('Mods', '3D attachments')
+            footer = 'See the [manifest](../catalog/catalog.json) for file names and SHA-256 checksums.'
         else:
-            lines += ['Нажмите на название, чтобы открыть наглядный пример работы мода.', '']
-            for title in ('Моды', '3D-объекты'):
-                section = [r for r in group if (r['group'] == '3D-объекты') == (title == '3D-объекты')]
-                lines += [f'## {title} ({len(section)})', ''] + package_table(section) + ['']
-        lines += ['Имена файлов и SHA-256 приведены в [манифесте](../catalog/catalog.json).', '']
-        (ROOT / 'docs' / ('CAMO.md' if camo else 'MODS.md')).write_text("\n".join(lines), encoding="utf-8")
+            title = 'Камуфляжи EnchantressII' if camo else 'Моды EnchantressII'
+            languages = f'**Русский** · [English]({page}.en.md)'
+            summary = f'WoT EU {game} · Файлов в каталоге {len(group)} · Загрузка {download} МБ · На диске {installed} МБ'
+            help_text = ('Нажмите «Смотреть GIF», чтобы увидеть эффект. Для применения нужен соответствующий стиль в игре.'
+                         if camo else 'Нажмите на название, чтобы открыть наглядный пример работы мода.')
+            sections = ('Моды', '3D-объекты')
+            footer = 'Имена файлов и SHA-256 приведены в [манифесте](../catalog/catalog.json).'
+        lines = [f'# {title}', '', languages, '', summary, '', help_text, '']
+        if camo:
+            lines += package_table(group, camo=True, english=english) + ['']
+        else:
+            for objects, heading in zip((False, True), sections):
+                section = [r for r in group if (r['group'] == '3D-объекты') == objects]
+                lines += [f'## {heading} ({len(section)})', ''] + package_table(section, english=english) + ['']
+        lines += [footer, '']
+        filename = page + ('.en.md' if english else '.md')
+        (ROOT / 'docs' / filename).write_text("\n".join(lines), encoding="utf-8")
 
 
 if __name__ == "__main__":

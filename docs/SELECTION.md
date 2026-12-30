@@ -1,6 +1,8 @@
 # Отбор модов для WoT EU 2.4.2.2
 
-В [выпуске v1.1.0](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.1.0) доступны [21 мод и два 3D-объекта](MODS.md), а также [23 камуфляжа](CAMO.md). Из 46 пакетов по умолчанию отмечены только «Настройки Enchantress». Галочку можно снять.
+**Русский** · [English](SELECTION.en.md)
+
+В [выпуске v1.1.0](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.1.0) был 21 мод, два 3D-объекта и 23 камуфляжа. Из 46 пакетов по умолчанию были отмечены только «Настройки Enchantress». Галочку можно снять. Актуальный состав смотрите в списках [модов и 3D-объектов](MODS.md) и [камуфляжей](CAMO.md).
 
 Перед выпуском сверяйте функции каждой новой версии с [перечнем запрещённых модификаций WoT EU](https://worldoftanks.eu/en/content/guide/fair-play/prohibited-mods/). Решения об исключении приняты для этого модпака. Официальной оценки отдельных пакетов у нас нет.
 

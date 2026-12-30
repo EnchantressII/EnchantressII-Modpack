@@ -1,5 +1,7 @@
 # Проверки EnchantressII
 
+**Русский** · [English](TESTS.en.md)
+
 28 декабря 2026 года · Windows x64 · WoT EU 2.4.2.2
 
 [Как повторить проверки](BUILD.md) · [Моды и 3D-объекты](MODS.md) · [Камуфляжи](CAMO.md) · [Ограничения отдельных пакетов](SELECTION.md)

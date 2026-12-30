@@ -4,13 +4,13 @@
 
 ## [Download EnchantressII_v1.3.9.exe · 4.23 MB](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/EnchantressII_v1.3.9.exe)
 
-[Version 1.3.9](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/v1.3.9) · WoT EU 2.4.2.2 · Windows x64 · .NET Framework 4.8 · [SHA-256](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/SHA256SUMS.txt)
+[Version 1.3.9](docs/RELEASE.en.md) · WoT EU 2.4.2.2 · Windows x64 · .NET Framework 4.8 · [SHA-256](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/SHA256SUMS.txt)
 
-The **48 packages** in the catalog include [23 mods](docs/MODS.md), [23 camouflages](docs/CAMO.md) and [two 3D attachments](docs/objects.png).
+The **48 packages** in the catalog include [23 mods](docs/MODS.en.md), [23 camouflages](docs/CAMO.en.md) and [two 3D attachments](docs/MODS.en.md#3d-attachments-2).
 
-The installer is in Russian. This guide gives the Russian button labels alongside their English translations. Screenshots and linked project documents are in Russian.
+The installer is in Russian. This guide gives the Russian button labels alongside their English translations. Screenshots and previews show the original Russian interface.
 
-**What’s new in 1.3.9** · [Changelog](CHANGELOG.md)
+**What’s new in 1.3.9** · [Changelog](CHANGELOG.en.md)
 
 - **Smaller mod updates.** First [upgrade the installer](#upgrading-to-139), then open **Updates → Check** (Обновления → Проверить). The installer automatically [selects patches for eligible versions](#when-the-installer-downloads-a-patch) during both manual and background updates.
 - **All 23 camouflages.** After you select an animated style, you can once again browse other styles and use **Apply and Exit** (Применить и выйти). The **Special Effects** (Особые эффекты) panel no longer covers the **Skirmish** (Вылазка) window. If you already have installer 1.3.9, go to **Updates → Check** and update your installed camouflages.
@@ -27,7 +27,7 @@ You can install these mods separately on the **Mods** (Моды) tab.
 - **[Return Equipment to the Depot](previews/EnchantressII_EquipmentTransfer.gif) · 1.0.3** lets you demount equipment from one vehicle or all eligible vehicles at once. Requires free demounting through WoT Plus.
 - **[Return Camouflages and 3D Attachments to the Depot](previews/EnchantressII_ExteriorTransfer.gif) · 1.0.3** enables the **On other vehicles** (На другой технике) filter. **Remove from all** (Снять со всех) returns every available copy to the Depot, including identical 3D attachments on the same vehicle.
 
-If there are no spare copies in the Depot, left-click an item and select a vehicle or **Remove from all**. The selection screen stays open. Equip the item from the Depot as usual. [How removal works](docs/TRANSFERS.md)
+If there are no spare copies in the Depot, left-click an item and select a vehicle or **Remove from all**. The selection screen stays open. Equip the item from the Depot as usual. [How removal works](docs/TRANSFERS.en.md)
 
 ## Installation
 
@@ -60,7 +60,7 @@ The profile stays active when the window is minimized to the system tray. To res
 
 To change the **NVIDIA FPS limit** (Лимит FPS в NVIDIA), close the game and confirm the change separately. The limit applies to all game installations in this profile and persists after you exit the modpack. Removing the cap can increase heat and power consumption.
 
-Clicking the download button fetches the tools from a [separate release](https://github.com/EnchantressII/EnchantressII-Modpack/releases/tag/boost-tools-1.0.0). The modpack checks each file’s size and SHA-256 hash before running it.
+Clicking the download button fetches the tools from a [separate release](docs/BOOST.en.md). The modpack checks each file’s size and SHA-256 hash before running it.
 
 ### Cleaning up old mods
 
@@ -76,7 +76,7 @@ The installer moves removed packages to `EnchantressII_Backups` in the game fold
 
 ![Selecting camouflages](docs/installer.png)
 
-[All 23 styles](docs/styles-full.png) · [Update list](docs/updates.png) · [Mods](docs/mods-full.png) · [Sample New arrivals tab](docs/news.png)
+[All 23 styles](docs/styles-full.png) · [Update list](docs/updates.png) · [Mods](docs/mods-full.png) · [3D attachments](docs/objects.png) · [Sample New arrivals tab](docs/news.png)
 
 **Sample previews** · [Player Statistics](docs/preview-statistics.png) · [Flame](docs/preview-camo.png) · [DOOM Collection](docs/preview-doom.png)
 
@@ -84,7 +84,7 @@ All 48 packages have GIF previews. Mod previews illustrate how the features work
 
 The **3D Attachments** (3D-объекты) tab offers the DOOM Collection and the Update broadcast camera 1.0.4. Install the camera separately from the camouflage of the same name. In the game, look for it under the **Glow** (Свечение) filter.
 
-Before selecting everything, read the [features and limitations](docs/SELECTION.md). **Collect Rewards** (Сбор наград) spends the vouchers you’ve earned. **Guess the Location** (Угадай место) sends your game ID, nickname and results to a leaderboard service, including results from regular completed games.
+Before selecting everything, read the [features and limitations](docs/SELECTION.en.md). **Collect Rewards** (Сбор наград) spends the vouchers you’ve earned. **Guess the Location** (Угадай место) sends your game ID, nickname and results to a leaderboard service, including results from regular completed games.
 
 ## If the game is running
 
@@ -158,7 +158,7 @@ The **Updates** tab has three independent options. All three are off in a new pr
 
 **Minimize** (Свернуть) keeps the window on the taskbar. Clicking the X or pressing **Alt+F4** hides it in the tray even when startup is disabled. Click the tray icon to return to your selection. **Exit** closes the window, removes the icon and cancels any pending installation.
 
-With any of these options enabled, the installer checks for updates **every two hours** and two minutes after you sign in to Windows. If the game is running, the background check waits until you close it. For notifications alone, select just the first option. Without a tray icon, the background process exits after the check. [More about background tasks](docs/BACKGROUND.md)
+With any of these options enabled, the installer checks for updates **every two hours** and two minutes after you sign in to Windows. If the game is running, the background check waits until you close it. For notifications alone, select just the first option. Without a tray icon, the background process exits after the check. [More about background tasks](docs/BACKGROUND.en.md)
 
 **If automatic updates were already enabled**, launching 1.3.9 updates the background task and preserves your package list. You can leave the checkbox on.
 
@@ -178,4 +178,4 @@ After closing the installer, you can clear the cache at `%LOCALAPPDATA%\Enchantr
 
 The interface is based on WoT Replay Analyzer. Click the **EnchantressII** icon or name to open the [GF1R3 clan page](https://eu.wargaming.net/clans/wot/500185545/). This is an independent project. File integrity checks do not guarantee that each mod is compatible with the client or approved by Wargaming.
 
-[Build instructions](docs/BUILD.md) · [Tests](docs/TESTS.md) · [Version history](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits and rights](NOTICE.md)
+[Build instructions](docs/BUILD.en.md) · [Tests](docs/TESTS.en.md) · [Version history](CHANGELOG.en.md) · [Contributing](CONTRIBUTING.en.md) · [Security](SECURITY.en.md) · [Credits and rights](NOTICE.en.md)

@@ -1,12 +1,14 @@
 # Безопасность
 
+**Русский** · [English](SECURITY.en.md)
+
 Сообщайте о возможных уязвимостях владельцу проекта по закрытому каналу. Не публикуйте токены, данные аккаунта или необработанные журналы.
 
 ## Установщик
 
 Скачивайте файлы со [страницы выпусков проекта](https://github.com/EnchantressII/EnchantressII-Modpack/releases). Для установки не нужны пароль от игры, вход в GitHub или токен доступа. Установщик 1.1.0 распространяется без цифровой подписи издателя.
 
-Откройте PowerShell в папке загрузки и проверьте файл.
+Используйте имя файла и контрольную сумму из одного выпуска. Для версии 1.3.9 возьмите [SHA256SUMS.txt из выпуска 1.3.9](https://github.com/EnchantressII/EnchantressII-Modpack/releases/download/v1.3.9/SHA256SUMS.txt) и подставьте имя `EnchantressII_v1.3.9.exe`. Ниже показан пример для 1.1.0. Откройте PowerShell в папке загрузки и проверьте файл.
 
 ```powershell
 Get-FileHash -LiteralPath .\EnchantressII_v1.1.0.exe -Algorithm SHA256
