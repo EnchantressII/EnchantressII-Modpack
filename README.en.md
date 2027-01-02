@@ -14,7 +14,7 @@ The installer is in Russian. This guide gives the Russian button labels alongsid
 
 - **Smaller mod updates.** First [upgrade the installer](#upgrading-to-139), then open **Updates → Check** (Обновления → Проверить). The installer automatically [selects patches for eligible versions](#when-the-installer-downloads-a-patch) during both manual and background updates.
 - **All 23 camouflages.** After you select an animated style, you can once again browse other styles and use **Apply and Exit** (Применить и выйти). The **Special Effects** (Особые эффекты) panel no longer covers the **Skirmish** (Вылазка) window. If you already have installer 1.3.9, go to **Updates → Check** and update your installed camouflages.
-- **Marks of Excellence 1.1.3.** This fixes an issue introduced in 1.1 that blocked clicks in the Garage. Clicks now pass through the panel, and the numbers appear over the resource and Gift Terminal icons. The mod identifies icons using game data, so it works even when seasonal objects change names. Chat and the Skirmish window open above the panel.
+- **Marks of Excellence 1.1.4.** The panel no longer flickers when you open chat or rotate the camera. Clicks pass through the panel, and chat and the Skirmish window open above it. The background behind the numbers and stars is half as opaque in the Garage. The battle background is unchanged.
 
 **Double-Barrel Highlight 1.8.6** is available under **Updates → Check**. In the game, press **Alt+K** and select **Salvo / Double-Barreled Guns** (Залп / два орудия). You can hide the second aiming point, change its size and transparency, or choose a fixed color. By default, the color reflects penetration chance and transparency is set to 75%.
 
@@ -121,7 +121,7 @@ When you select an update, a red [**Delete old versions**](docs/delete-old-versi
 
 The installer checks the version, size and SHA-256 hash of each original file. If the file qualifies, it downloads a patch, reconstructs the complete `.wotmod` in the cache and verifies the result before replacing the original.
 
-Patching all 23 camouflages from the first 1.3.9 catalog takes **2.32 MB** of downloads, compared with **3.05 GB** for full packages. Updating Marks of Excellence from 1.1 to 1.1.3 takes **53.25 KB** compared with **362.41 KB**. The installer downloads full packages for camouflages from the 1.3.8 catalog and for Marks of Excellence 1.0.22 or earlier.
+Patching all 23 camouflages from the first 1.3.9 catalog takes **2.32 MB** of downloads, compared with **3.05 GB** for full packages. The Marks of Excellence patch from 1.1.3 to 1.1.4 is **15.37 KB**. The full package is **361.64 KB**. The installer downloads full packages for camouflages from the 1.3.8 catalog and for Marks of Excellence 1.1 or earlier.
 
 The installer downloads the full package on first installation. It also falls back to the full package if the original file doesn’t match or if it can’t download or verify the patch. Installers older than 1.3.9 always download full packages. Private bonus codes continue to work as before.
 

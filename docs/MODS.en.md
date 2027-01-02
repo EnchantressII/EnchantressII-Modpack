@@ -22,7 +22,7 @@ Select a name to preview how the mod or 3D attachment works.
 | **[Enchantress Settings](../previews/Enchantress_Settings.gif)**<br>Settings | Press Alt+K to adjust colors and panel positions. Hold Shift and drag a panel to move it. | 2.0.4 | 0.24 | 0.24 |
 | **[Guess the Location (WotGuesser)](../previews/EnchantressII_WotGuesser.gif)**<br>WotGuesser | Find the location shown in a screenshot. The mod sends your player ID, nickname and results to the leaderboard service, including completed games outside tournaments. | 1.2.1 | 705.78 | 713.90 |
 | **[Gunfire Sound](../previews/EnchantressII_ShotSound.gif)**<br>ShotSound | Set separate volume levels for allied and enemy gunfire. | 1.0.5 | 0.73 | 0.73 |
-| **[Marks of Excellence](../previews/EnchantressII_Marks.gif)**<br>Marks | Track your progress toward the next mark in battle and in the Garage. | 1.1.3 | 0.36 | 0.36 |
+| **[Marks of Excellence](../previews/EnchantressII_Marks.gif)**<br>Marks | Track your progress toward the next mark in battle and in the Garage. | 1.1.4 | 0.36 | 0.36 |
 | **[Mouse Sensitivity](../previews/EnchantressII_SensitivityEditor.gif)**<br>SensitivityEditor | Enter an exact value for mouse sensitivity. | 1.1.2 | 0.020 | 0.020 |
 | **[Partial Clip Warning](../previews/EnchantressII_LoadInfo.gif)**<br>LoadInfo | An “Insufficient ammo!” warning appears above the reticle if you start reloading with shells still in the clip. | 1.0.3 | 0.048 | 0.048 |
 | **[Penetration Indicator](../previews/EnchantressII_PenetrationMarker.gif)**<br>PenetrationMarker | Shows your chance of penetration and warns of ricochets. On double-barreled tanks, the indicator appears on the side of the active barrel. | 1.0.4 | 0.24 | 0.24 |
